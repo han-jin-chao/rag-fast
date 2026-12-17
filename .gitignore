@@ -40,6 +40,9 @@ logs/
 meter-kb-platform/searxng/core-data/
 # Milvus 本地数据卷（etcd / minio）体积大且为运行时产物
 milvus/volumes/
+# 本地向量库二进制 / 安装包（体积大，不入库；项目默认使用 Milvus）
+tools/qdrant-v1.20.3/
+tools/*.zip
 # 后端上传文件落盘目录
 meter-kb-platform/uploads/
 
