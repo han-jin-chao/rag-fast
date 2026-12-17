@@ -44,4 +44,4 @@ class QuotaAssignRequest(BaseModel):
     quota: int = Field(ge=0)  # 周期内可用 token 上限，0 表示不限
     username: str = ""
     period: str = Field(default="month", pattern="^(day|month|total)$")
-    status: int = Field(default=1, pattern="^(0|1)$")  # 1=启用配额限制，0=停用
+    status: int = Field(default=1, ge=0, le=1)  # 1=启用配额限制，0=停用

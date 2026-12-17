@@ -54,7 +54,7 @@ public class Requests {
 
     @Data
     public static class ChatSend {
-        @NotNull(message = "会话 id 不能为空")
+        // 允许为空：后端在缺失时自动创建会话，故不加 @NotNull
         public Long conversationId;
 
         @NotBlank(message = "问题不能为空")
@@ -155,10 +155,9 @@ public class Requests {
         public List<Long> caseIds;
     }
 
-    /** 人工评测打分 */
+    /** 人工评测打分（resultId 由路径传入，后端回填，故不加 @NotNull） */
     @Data
     public static class ManualScore {
-        @NotNull(message = "结果 id 不能为空")
         public Long resultId;
 
         /** 1-5 分，留空表示清除评分 */

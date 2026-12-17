@@ -254,6 +254,9 @@ async def finalize_node(state: AgentState) -> dict:
 def _route_after_supervisor(state: AgentState) -> str:
     """Supervisor 决策后的条件路由（含返工次数上限，防止死循环烧 token）。"""
     nxt = state.get("next") or "research"
+    # 还没有草稿时不得进入评审/定稿，否则 finalize 会输出空答案
+    if nxt in ("review", "finalize") and not (state.get("draft") or "").strip():
+        return "write"
     if nxt == "revise" and state.get("iterations", 0) >= 3:
         return "finalize"
     return nxt if nxt in ("research", "write", "review", "revise", "finalize") else "research"
