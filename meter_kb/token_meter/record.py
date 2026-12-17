@@ -13,6 +13,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from ..config import TOKEN_METER
 from .context import current
 from .store import TokenStore
+from .trim import count_tokens
 
 _store: TokenStore | None = None
 _queue: queue.Queue | None = None
@@ -139,6 +140,48 @@ def _base_row(ctx, scene: str, model: str, usage: dict, latency_ms: int,
     }
 
 
+def _flatten_prompt_text(prompts) -> str:
+    """把 LangChain 的 prompts（字符串或消息对象）拍平成纯文本。"""
+    parts: list[str] = []
+    for p in prompts or []:
+        if isinstance(p, str):
+            parts.append(p)
+            continue
+        content = getattr(p, "content", None)
+        if isinstance(content, str):
+            parts.append(content)
+        elif isinstance(content, list):
+            for c in content:
+                parts.append(str(c.get("text", "")) if isinstance(c, dict) else str(c))
+        else:
+            parts.append(str(p))
+    return "\n".join(parts)
+
+
+def _estimate_usage(response, prompts) -> dict:
+    """流式响应未回传 usage 时，用本地 tokenizer 估算 prompt / completion。"""
+    try:
+        prompt_tokens = count_tokens(_flatten_prompt_text(prompts))
+    except Exception:  # noqa: BLE001 估算失败按 0 处理，不影响主流程
+        prompt_tokens = 0
+    chunks: list[str] = []
+    for g in getattr(response, "generations", None) or []:
+        for item in g or []:
+            text = getattr(item, "text", None)
+            if not text:
+                text = getattr(item, "content", None)  # AIMessageChunk 用 content
+            chunks.append(str(text or ""))
+    try:
+        completion_tokens = count_tokens("\n".join(chunks))
+    except Exception:  # noqa: BLE001
+        completion_tokens = 0
+    return {
+        "prompt": prompt_tokens,
+        "completion": completion_tokens,
+        "total": prompt_tokens + completion_tokens,
+    }
+
+
 class UsageCallback(BaseCallbackHandler):
     """采集单次 LLM 调用的 token 用量与耗时。"""
 
@@ -146,14 +189,25 @@ class UsageCallback(BaseCallbackHandler):
         super().__init__()
         self.scene = scene
         self._starts: dict = {}
+        self._prompts: dict = {}
 
     def on_llm_start(self, serialized, prompts, *, run_id, **kwargs) -> None:
         self._starts[run_id] = time.time()
+        self._prompts[run_id] = prompts
 
     def on_llm_end(self, response, *, run_id, **kwargs) -> None:
         started = self._starts.pop(run_id, None)
+        prompts = self._prompts.pop(run_id, None)
         latency = int((time.time() - started) * 1000) if started else 0
         usage, model = _extract_usage(response)
+        if not usage.get("total") or not usage.get("completion"):
+            # 部分国产模型流式只回传部分 usage（LongCat 等）：缺失部分用本地
+            # tokenizer 估算补齐，保证 Token 中台有真实量级数据而不是恒为 0
+            est = _estimate_usage(response, prompts)
+            for key in ("prompt", "completion"):
+                if not usage.get(key) and est.get(key):
+                    usage[key] = est[key]
+            usage["total"] = usage.get("prompt", 0) + usage.get("completion", 0)
         _enqueue(_base_row(current(), self.scene, model, usage, latency))
 
     def on_llm_error(self, error, *, run_id, **kwargs) -> None:

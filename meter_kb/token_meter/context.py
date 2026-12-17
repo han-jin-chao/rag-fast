@@ -31,12 +31,21 @@ def current() -> CallContext:
 
 @contextmanager
 def call_context(**kwargs):
-    """临时设置调用上下文（with 块内有效）。"""
+    """临时设置调用上下文（with 块内有效）。
+
+    注意：流式响应 / 线程池切换后，__exit__ 可能运行在与 __enter__ 不同的
+    Context，此时 ContextVar.reset(token) 会抛 ValueError。这里做兜底，
+    避免计量埋点异常把正常回答打断。
+    """
     token = _current.set(replace(_current.get(), **kwargs))
     try:
         yield
     finally:
-        _current.reset(token)
+        try:
+            _current.reset(token)
+        except ValueError:
+            # 跨 Context 无法回滚：把当前 Context 的取值恢复为默认，避免上下文串用
+            _current.set(CallContext())
 
 
 def set_context(**kwargs) -> None:
