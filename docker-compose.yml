@@ -1,4 +1,4 @@
-# meter-kb 全栈容器编排：redis + ai-service + backend + front
+# 智衡 KnowledgeCore 全栈容器编排：redis + ai-service + backend + front
 # 依赖的 Milvus 与 SQL Server 跑在宿主机上，容器通过 host.docker.internal 访问
 #
 # 常用命令（在仓库根目录执行）：
@@ -16,7 +16,7 @@ services:
     # 不映射宿主端口：仅后端容器内部访问，避免与宿主机已有的 meter-redis 冲突
     restart: unless-stopped
 
-  # 独立 MCP Server：电表规则工具以 streamable_http 暴露，供 AI 服务及跨团队系统复用
+  # 独立 MCP Server：领域规则工具以 streamable_http 暴露，供 AI 服务及跨团队系统复用
   mcp-server:
     build:
       context: .

@@ -103,8 +103,8 @@ def ingest_progress() -> dict:
 
 @router.get("/overview")
 def overview() -> dict:
-    """平台总览：文档/向量规模、今日 Token、会话与评测数量。"""
-    files = chunks = 0
+    """平台总览：文档/向量规模、Token 消耗、MCP 状态、评测与中间件健康。"""
+    files = chunks = pending = 0
     try:
         from meter_kb.index import get_indexed_file_names
 
@@ -114,28 +114,59 @@ def overview() -> dict:
         chunks = int((stats or {}).get("row_count") or 0)
     except Exception:  # noqa: BLE001 索引未就绪时不阻断监控页
         pass
+    try:
+        pending = sum(
+            1 for r in state.knowledge_store.list_records() if not r.ingested
+        )
+    except Exception:  # noqa: BLE001
+        pass
 
-    token_today = calls = 0
+    token = {"today": 0, "week": 0, "month": 0, "calls": 0, "cacheHits": 0,
+             "cacheHitRate": 0, "prompt": 0, "completion": 0}
     try:
         from meter_kb.token_meter.store import TokenStore
 
         store = TokenStore()
-        daily = store.daily_series(days=1)
-        if daily:
-            token_today = int(daily[-1].get("totalTokens") or 0)
+        s1 = store.summary(days=1)
+        s7 = store.summary(days=7)
+        s30 = store.summary(days=30)
+        calls = int(s30.get("calls") or 0)
+        hits = int(s30.get("cacheHits") or 0)
+        token = {
+            "today": int(s1.get("totalTokens") or 0),
+            "week": int(s7.get("totalTokens") or 0),
+            "month": int(s30.get("totalTokens") or 0),
+            "calls": calls,
+            "cacheHits": hits,
+            "cacheHitRate": round(hits / calls, 4) if calls else 0,
+            "prompt": int(s30.get("promptTokens") or 0),
+            "completion": int(s30.get("completionTokens") or 0),
+        }
     except Exception:  # noqa: BLE001
         pass
 
+    mcp = state.mcp.status() if state.mcp else {
+        "connected": False, "tools": [], "error": "MCP 未初始化"
+    }
+
+    eval_info = {"runs": 0, "latestPassRate": None, "cases": 0}
     try:
         from meter_kb.ragas_eval import runner
 
-        runs = len(runner.list_runs(None, 200))
+        runs = runner.list_runs(None, 200)
+        eval_info["runs"] = len(runs)
+        for r in runs:
+            if r.get("pass_rate") is not None:
+                eval_info["latestPassRate"] = r.get("pass_rate")
+                eval_info["cases"] = r.get("case_count") or 0
+                break
     except Exception:  # noqa: BLE001
-        runs = 0
+        pass
 
     return {
-        "documents": {"files": files, "chunks": chunks},
-        "tokens": {"today": token_today},
-        "evalRuns": runs,
+        "documents": {"files": files, "chunks": chunks, "pending": pending},
+        "token": token,
+        "mcp": mcp,
+        "eval": eval_info,
         "health": health()["overall"],
     }

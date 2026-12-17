@@ -105,12 +105,49 @@ export interface UserItem {
   createTime: string;
 }
 
+/** 平台总览指标（来自 AI 服务 /ops/overview） */
+export interface PlatformOverview {
+  documents: { files: number; chunks: number; pending: number };
+  token: {
+    today: number;
+    week: number;
+    month: number;
+    calls: number;
+    cacheHits: number;
+    cacheHitRate: number;
+    prompt: number;
+    completion: number;
+  };
+  mcp: {
+    enabled?: boolean;
+    transport?: string;
+    connected: boolean;
+    server?: string;
+    tools: string[];
+    lastError?: string | null;
+    metrics?: Record<string, number>;
+  };
+  eval: { runs: number; latestPassRate: number | null; cases: number };
+  health: string;
+  error?: string;
+}
+
 /** 统计数据 */
 export interface Stats {
   userCount: number;
   fileCount: number;
   conversationCount: number;
   pendingCount: number;
+  overview?: PlatformOverview;
+  tokenStatus?: TokenStatus;
+  quota?: MyQuota;
+  health?: {
+    overall: string;
+    components?: { name: string; status: string; latencyMs: number | null; detail?: string }[];
+    alerts?: string[];
+    checkedAt?: string;
+  };
+  eval?: Record<string, unknown>;
 }
 
 // --------------------------- 评测 & 质控 --------------------------- //

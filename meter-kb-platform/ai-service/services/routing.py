@@ -51,7 +51,7 @@ def _compose_question(question: str, attachments) -> str:
 
 
 def answer_events(req: ChatRequest, answer_parts: list[str]):
-    """完整分流优先级：本地时间直答 → 投标文件审核 → 域外联网 → 域内 RAG/Agent。"""
+    """完整分流优先级：本地时间直答 → 投标文件审核 → 域外（先知识库后联网）→ 域内 RAG/Agent。"""
     original = (req.question or "").strip()
 
     # 1) 日期/时间类问题本地直答：毫秒级返回，不走 Agent 和联网
@@ -149,10 +149,26 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
             return
 
     if domain_out:
+        # 域外问题也先查知识库：命中则按知识库回答（避免"看起来无关"就跳过检索），未命中再联网
+        nodes = build_retriever(state.index, "fast").retrieve(full_question)
+        if nodes:
+            files = []
+            for n in nodes:
+                fn = n.node.metadata.get("file_name", "")
+                if fn and fn not in files:
+                    files.append(fn)
+            yield {
+                "type": "route",
+                "mode": "rag",
+                "files": files[:5],
+                "reason": "域外问题，但知识库命中相关内容，优先用知识库回答",
+            }
+            yield from rag_events(full_question, nodes, answer_parts)
+            return
         yield {
             "type": "route",
             "mode": "agent",
-            "reason": "域外问题，转 Agent 联网回答",
+            "reason": "域外问题且知识库未命中，转 Agent 联网回答",
         }
         # 域外问题用 fast 模式（不精排），并把当前系统时间注入上下文
         agent_req = req.model_copy(

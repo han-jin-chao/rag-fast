@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
 setlocal
-title meter-kb-platform 一键启动
+title 智衡 KnowledgeCore 一键启动
 rem ================================================================
-rem  电表知识库平台一键启动：Redis + AI 服务 + 后端 + 前端
+rem  智衡 企业知识中枢 一键启动：Redis + AI 服务 + 后端 + 前端
 rem  双击运行即可；各服务在独立窗口中运行，关闭窗口即停止对应服务
 rem ================================================================
 
@@ -24,7 +24,7 @@ if errorlevel 1 (
 )
 
 echo [2/4] 启动 AI 服务（FastAPI，端口 8001）...
-start "meter-kb AI Service" /D "%PLATFORM%\ai-service" cmd /k "py -X utf8 main.py"
+start "KnowledgeCore AI Service" /D "%PLATFORM%\ai-service" cmd /k "py -X utf8 main.py"
 
 echo [3/4] 启动后端（Spring Boot，端口 8080）...
 if not exist "%PLATFORM%\backend\target\meter-kb-platform-1.0.0.jar" (
@@ -37,7 +37,7 @@ if not exist "%PLATFORM%\backend\target\meter-kb-platform-1.0.0.jar" (
         exit /b 1
     )
 )
-start "meter-kb Backend" /D "%PLATFORM%\backend" cmd /k ""%JAVA_HOME%\bin\java.exe" -Dfile.encoding=UTF-8 -jar target\meter-kb-platform-1.0.0.jar"
+start "KnowledgeCore Backend" /D "%PLATFORM%\backend" cmd /k ""%JAVA_HOME%\bin\java.exe" -Dfile.encoding=UTF-8 -jar target\meter-kb-platform-1.0.0.jar"
 
 echo [4/4] 启动前端（Vite，端口 5173）...
 if not exist "%PLATFORM%\front\node_modules" (
@@ -49,7 +49,7 @@ if not exist "%PLATFORM%\front\node_modules" (
         exit /b 1
     )
 )
-start "meter-kb Frontend" /D "%PLATFORM%\front" cmd /k "npm run dev"
+start "KnowledgeCore Frontend" /D "%PLATFORM%\front" cmd /k "npm run dev"
 
 echo.
 echo 全部服务已启动：

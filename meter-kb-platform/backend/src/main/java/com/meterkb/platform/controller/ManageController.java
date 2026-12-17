@@ -103,6 +103,59 @@ public class ManageController {
 
     @GetMapping("/stats")
     public Result<Map<String, Object>> stats() {
-        return Result.ok(userService.stats());
+        Map<String, Object> data = new java.util.HashMap<>(userService.stats());
+        // 平台侧指标：向量规模 / Token 消耗 / MCP / 评测 / 中间件健康
+        data.put("overview", safeOverview());
+        data.put("tokenStatus", safeTokenStatus());
+        data.put("quota", safeQuota());
+        data.put("health", safeHealth());
+        try {
+            if (LoginUser.current().isAdmin()) {
+                data.put("eval", safeEval());
+            }
+        } catch (Exception ignored) {
+            // 未登录上下文异常时跳过评测数据
+        }
+        return Result.ok(data);
+    }
+
+    private Map<String, Object> safeOverview() {
+        try {
+            return aiClient.opsOverview();
+        } catch (Exception e) {
+            return Map.of("error", e.getMessage());
+        }
+    }
+
+    private Map<String, Object> safeTokenStatus() {
+        try {
+            return aiClient.tokenStatus();
+        } catch (Exception e) {
+            return Map.of("enabled", false, "error", e.getMessage());
+        }
+    }
+
+    private Map<String, Object> safeQuota() {
+        try {
+            return aiClient.myQuota();
+        } catch (Exception e) {
+            return Map.of("error", e.getMessage());
+        }
+    }
+
+    private Map<String, Object> safeHealth() {
+        try {
+            return aiClient.opsHealth();
+        } catch (Exception e) {
+            return Map.of("overall", "unknown", "error", e.getMessage());
+        }
+    }
+
+    private Map<String, Object> safeEval() {
+        try {
+            return aiClient.evalDashboard(10);
+        } catch (Exception e) {
+            return Map.of("error", e.getMessage());
+        }
     }
 }

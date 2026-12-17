@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Badge,
   Button,
   Card,
   Col,
+  Descriptions,
   Empty,
+  Form,
+  Input,
+  InputNumber,
   List,
+  Modal,
+  Popconfirm,
   Row,
   Select,
   Space,
@@ -16,10 +23,18 @@ import {
   Typography,
   message,
 } from 'antd';
-import { ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import {
+  DeleteOutlined,
+  ExperimentOutlined,
+  EyeOutlined,
+  PlayCircleOutlined,
+  ReloadOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import type { ColumnsType } from 'antd/es/table';
-import { optimizeApi } from '../api';
+import { evalApi, optimizeApi } from '../api';
+import type { ChatMode, EvalRun } from '../api/types';
 
 /** 指标中文名映射 */
 const METRIC_LABELS: Record<string, string> = {
@@ -34,6 +49,13 @@ const METRIC_LABELS: Record<string, string> = {
   hallucinationRate: '幻觉率',
   recallAtK: 'Recall@K',
   passRate: '通过率',
+  avgRecall: '平均召回',
+  avgPrecision: '平均精确率',
+  avgMrr: '平均 MRR',
+  avgBleu: '平均 BLEU',
+  avgRouge: '平均 ROUGE-L',
+  avgCitation: '平均引用准确率',
+  avgHallucination: '平均幻觉率',
 };
 
 const metricLabel = (key: string) => METRIC_LABELS[key] || key;
@@ -45,7 +67,13 @@ const LEVEL_COLOR: Record<string, string> = {
   low: 'blue',
 };
 
-/** 评测中心：仪表盘（趋势 / 雷达 / 分组）+ 用例得分 + 优化中心 */
+const STATUS_META: Record<string, { color: string; label: string }> = {
+  RUNNING: { color: 'processing', label: '评测中' },
+  DONE: { color: 'success', label: '已完成' },
+  FAILED: { color: 'error', label: '失败' },
+};
+
+/** 评测中心：质量仪表盘 + 方案设计与执行 + 优化中心 */
 export default function EvalCenter() {
   const [dashboard, setDashboard] = useState<Record<string, any> | null>(null);
   const [rulesData, setRulesData] = useState<Record<string, any> | null>(null);
@@ -56,6 +84,18 @@ export default function EvalCenter() {
   const [selectedRules, setSelectedRules] = useState<string[]>([]);
   const [autoEnabled, setAutoEnabled] = useState(false);
   const [autoMode, setAutoMode] = useState<'suggest' | 'apply'>('suggest');
+
+  // 方案设计与执行
+  const [form] = Form.useForm();
+  const [schemeLoading, setSchemeLoading] = useState(false);
+  const [groups, setGroups] = useState<string[]>([]);
+  const [runs, setRuns] = useState<EvalRun[]>([]);
+  const [runsTotal, setRunsTotal] = useState(0);
+  const [runPage, setRunPage] = useState(1);
+  const [runSize, setRunSize] = useState(10);
+  const [runsLoading, setRunsLoading] = useState(false);
+  const [detail, setDetail] = useState<EvalRun | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,15 +110,39 @@ export default function EvalCenter() {
     }
   }, []);
 
+  const loadRuns = useCallback(async (page = 1, size = 10) => {
+    setRunsLoading(true);
+    try {
+      const data = await evalApi.runs({ page, size });
+      setRuns(data.records);
+      setRunsTotal(data.total);
+    } finally {
+      setRunsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     load();
-  }, [load]);
+    loadRuns();
+    evalApi
+      .groups()
+      .then((gs) => setGroups(gs || []))
+      .catch(() => setGroups([]));
+  }, [load, loadRuns]);
+
+  // 有评测在跑时自动刷新批次状态
+  const hasRunning = runs.some((r) => r.status === 'RUNNING');
+  useEffect(() => {
+    if (!hasRunning) return;
+    const timer = setInterval(() => loadRuns(runPage, runSize), 3000);
+    return () => clearInterval(timer);
+  }, [hasRunning, runPage, runSize, loadRuns]);
 
   const trend: any[] = dashboard?.trend || [];
   const radar: any[] = dashboard?.radar || [];
   const latest = dashboard?.latest || null;
   const cases: any[] = latest?.cases || [];
-  const groups: Record<string, any> = dashboard?.groups || {};
+  const groupsStat: Record<string, any> = dashboard?.groups || {};
   const runCount = dashboard?.runCount ?? 0;
 
   /** 最新通过率（优先取 latest.summary，其次取趋势最后一个点） */
@@ -155,7 +219,7 @@ export default function EvalCenter() {
 
   /** 分组通过率柱状图配置 */
   const groupOption = useMemo(() => {
-    const names = Object.keys(groups);
+    const names = Object.keys(groupsStat);
     return {
       tooltip: { trigger: 'axis' as const },
       grid: { left: 44, right: 20, top: 24, bottom: 28 },
@@ -167,13 +231,13 @@ export default function EvalCenter() {
           barMaxWidth: 42,
           itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
           data: names.map((n) => {
-            const rate = groups[n]?.passRate;
+            const rate = groupsStat[n]?.passRate;
             return rate == null ? 0 : Math.round(rate * 100);
           }),
         },
       ],
     };
-  }, [groups]);
+  }, [groupsStat]);
 
   /** 用例得分表：question + 各指标 + 来源 */
   const caseMetricKeys = useMemo(() => {
@@ -218,6 +282,50 @@ export default function EvalCenter() {
     { title: '指标', dataIndex: 'metric', width: 150, render: (v: string) => metricLabel(v) },
     { title: '命中条件', dataIndex: 'condition', width: 200 },
     { title: '原因', dataIndex: 'reason', ellipsis: true },
+  ];
+
+  const runColumns: ColumnsType<EvalRun> = [
+    { title: '批次名称', dataIndex: 'name', ellipsis: true },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 100,
+      render: (s: string) => {
+        const m = STATUS_META[s] || { color: 'default', label: s };
+        return <Tag color={m.color}>{m.label}</Tag>;
+      },
+    },
+    {
+      title: '模式',
+      dataIndex: 'mode',
+      width: 90,
+      render: (m: string) => <Tag>{m}</Tag>,
+    },
+    { title: 'K', dataIndex: 'k', width: 60 },
+    { title: '用例数', dataIndex: 'caseCount', width: 90 },
+    {
+      title: '通过率',
+      dataIndex: 'passRate',
+      width: 100,
+      render: (v: number | null) => (v == null ? '-' : `${Math.round(v * 100)}%`),
+    },
+    { title: '创建时间', dataIndex: 'createTime', width: 180 },
+    {
+      title: '操作',
+      width: 150,
+      render: (_, r) => (
+        <Space>
+          <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => showDetail(r.id)}>
+            查看
+          </Button>
+          <Popconfirm title="确定删除该评测批次？" onConfirm={() => handleDeleteRun(r.id)}>
+            <Button type="link" size="small" danger icon={<DeleteOutlined />}>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
   ];
 
   /** 生成优化建议（只读） */
@@ -281,16 +389,64 @@ export default function EvalCenter() {
     }
   };
 
+  /** 执行评测方案 */
+  const handleRun = async (values: {
+    name?: string;
+    mode: ChatMode;
+    k: number;
+    group?: string;
+  }) => {
+    setSchemeLoading(true);
+    try {
+      await evalApi.createRun({
+        name: values.name,
+        mode: values.mode,
+        k: values.k,
+        group: values.group,
+      });
+      message.success('评测方案已创建，正在后台执行');
+      form.resetFields();
+      setRunPage(1);
+      await loadRuns(1, runSize);
+    } catch {
+      // 拦截器已提示
+    } finally {
+      setSchemeLoading(false);
+    }
+  };
+
+  const showDetail = async (id: number) => {
+    setDetailLoading(true);
+    try {
+      setDetail(await evalApi.runDetail(id));
+    } catch {
+      // 拦截器已提示
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const handleDeleteRun = async (id: number) => {
+    try {
+      await evalApi.deleteRun(id);
+      message.success('已删除评测批次');
+      await loadRuns(runPage, runSize);
+      await load();
+    } catch {
+      // 拦截器已提示
+    }
+  };
+
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card className="enterprise-card">
         <Space direction="vertical" size={4} style={{ width: '100%' }}>
           <div className="page-hero-title">评测中心</div>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            RAGAS 指标趋势、分组质量与评测驱动的自动优化。
+            设计评测方案、一键执行评测、查看批次结果，并用 RAGAS 指标趋势与自动优化持续改进质量。
           </Typography.Text>
           <div>
-            <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
+            <Button icon={<ReloadOutlined />} onClick={() => { load(); loadRuns(runPage, runSize); }} loading={loading}>
               刷新
             </Button>
           </div>
@@ -330,53 +486,142 @@ export default function EvalCenter() {
         </Col>
       </Row>
 
-      <Row gutter={16}>
-        <Col xs={24} lg={12}>
-          <Card title="指标趋势" className="enterprise-card">
-            {trend.length === 0 ? (
-              <Empty description="暂无评测数据" />
-            ) : (
-              <ReactECharts option={trendOption} style={{ height: 300 }} notMerge />
-            )}
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="指标雷达" className="enterprise-card">
-            {radar.length === 0 ? (
-              <Empty description="暂无评测数据" />
-            ) : (
-              <ReactECharts option={radarOption} style={{ height: 300 }} notMerge />
-            )}
-          </Card>
-        </Col>
-      </Row>
-
-      <Card title="分组通过率" className="enterprise-card">
-        {Object.keys(groups).length === 0 ? (
-          <Empty description="暂无分组数据" />
-        ) : (
-          <ReactECharts option={groupOption} style={{ height: 280 }} notMerge />
-        )}
-      </Card>
-
       <Tabs
         items={[
           {
-            key: 'cases',
-            label: '用例得分',
+            key: 'runs',
+            label: (
+              <Space>
+                <ExperimentOutlined />
+                方案设计与执行
+                {hasRunning ? <Badge status="processing" /> : null}
+              </Space>
+            ),
             children: (
-              <Card className="enterprise-card">
-                <Table
-                  rowKey={(r: any) => String(r.caseId ?? Math.random())}
-                  size="small"
-                  loading={loading}
-                  columns={caseColumns}
-                  dataSource={cases}
-                  scroll={{ x: 'max-content' }}
-                  pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 条` }}
-                  locale={{ emptyText: <Empty description="暂无用例数据" /> }}
-                />
-              </Card>
+              <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                <Card className="enterprise-card" title="评测方案配置">
+                  <Form
+                    form={form}
+                    layout="inline"
+                    onFinish={handleRun}
+                    initialValues={{ mode: 'deep' as ChatMode, k: 5 }}
+                  >
+                    <Form.Item name="name" label="方案名称">
+                      <Input placeholder="如：召回质量回归 V2" style={{ width: 200 }} />
+                    </Form.Item>
+                    <Form.Item name="mode" label="检索模式" rules={[{ required: true }]}>
+                      <Select
+                        style={{ width: 120 }}
+                        options={[
+                          { value: 'fast', label: 'fast 粗召回' },
+                          { value: 'deep', label: 'deep 精排' },
+                          { value: 'auto', label: 'auto 自动' },
+                        ]}
+                      />
+                    </Form.Item>
+                    <Form.Item name="k" label="召回 Top-K">
+                      <InputNumber min={1} max={20} style={{ width: 90 }} />
+                    </Form.Item>
+                    <Form.Item name="group" label="用例分组">
+                      <Select
+                        allowClear
+                        placeholder="全部启用用例"
+                        style={{ width: 180 }}
+                        options={groups.map((g) => ({ value: g, label: g }))}
+                      />
+                    </Form.Item>
+                    <Form.Item>
+                      <Button
+                        type="primary"
+                        htmlType="submit"
+                        icon={<PlayCircleOutlined />}
+                        loading={schemeLoading}
+                      >
+                        执行评测
+                      </Button>
+                    </Form.Item>
+                  </Form>
+                </Card>
+
+                <Card
+                  className="enterprise-card"
+                  title={`评测批次（${runsTotal}）`}
+                  extra={
+                    <Button icon={<ReloadOutlined />} onClick={() => loadRuns(runPage, runSize)}>
+                      刷新
+                    </Button>
+                  }
+                >
+                  <Table
+                    rowKey="id"
+                    size="small"
+                    loading={runsLoading}
+                    columns={runColumns}
+                    dataSource={runs}
+                    pagination={{
+                      current: runPage,
+                      pageSize: runSize,
+                      total: runsTotal,
+                      showSizeChanger: true,
+                      showTotal: (t) => `共 ${t} 个批次`,
+                      onChange: (p, s) => {
+                        setRunPage(p);
+                        setRunSize(s);
+                      },
+                    }}
+                    locale={{ emptyText: <Empty description="暂无评测批次，请在上方创建评测方案" /> }}
+                  />
+                </Card>
+              </Space>
+            ),
+          },
+          {
+            key: 'dashboard',
+            label: '质量仪表盘',
+            children: (
+              <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                <Row gutter={16}>
+                  <Col xs={24} lg={12}>
+                    <Card title="指标趋势" className="enterprise-card">
+                      {trend.length === 0 ? (
+                        <Empty description="暂无评测数据" />
+                      ) : (
+                        <ReactECharts option={trendOption} style={{ height: 300 }} notMerge />
+                      )}
+                    </Card>
+                  </Col>
+                  <Col xs={24} lg={12}>
+                    <Card title="指标雷达" className="enterprise-card">
+                      {radar.length === 0 ? (
+                        <Empty description="暂无评测数据" />
+                      ) : (
+                        <ReactECharts option={radarOption} style={{ height: 300 }} notMerge />
+                      )}
+                    </Card>
+                  </Col>
+                </Row>
+
+                <Card title="分组通过率" className="enterprise-card">
+                  {Object.keys(groupsStat).length === 0 ? (
+                    <Empty description="暂无分组数据" />
+                  ) : (
+                    <ReactECharts option={groupOption} style={{ height: 280 }} notMerge />
+                  )}
+                </Card>
+
+                <Card title="最新批次用例得分" className="enterprise-card">
+                  <Table
+                    rowKey={(r: any) => String(r.caseId ?? Math.random())}
+                    size="small"
+                    loading={loading}
+                    columns={caseColumns}
+                    dataSource={cases}
+                    scroll={{ x: 'max-content' }}
+                    pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 条` }}
+                    locale={{ emptyText: <Empty description="暂无用例数据" /> }}
+                  />
+                </Card>
+              </Space>
             ),
           },
           {
@@ -512,6 +757,96 @@ export default function EvalCenter() {
           },
         ]}
       />
+
+      <Modal
+        open={!!detail}
+        title={detail ? `评测批次：${detail.name}` : '评测批次详情'}
+        width={1000}
+        footer={null}
+        onCancel={() => setDetail(null)}
+      >
+        {detail && (
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Descriptions bordered size="small" column={4}>
+              <Descriptions.Item label="状态">
+                <Tag color={(STATUS_META[detail.status] || {}).color}>
+                  {(STATUS_META[detail.status] || {}).label || detail.status}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="模式">{detail.mode}</Descriptions.Item>
+              <Descriptions.Item label="K">{detail.k}</Descriptions.Item>
+              <Descriptions.Item label="用例数">{detail.caseCount}</Descriptions.Item>
+              <Descriptions.Item label="通过率">
+                {detail.passRate == null ? '-' : `${Math.round(detail.passRate * 100)}%`}
+              </Descriptions.Item>
+              <Descriptions.Item label="平均召回">
+                {detail.avgRecall == null ? '-' : Number(detail.avgRecall).toFixed(3)}
+              </Descriptions.Item>
+              <Descriptions.Item label="平均精确率">
+                {detail.avgPrecision == null ? '-' : Number(detail.avgPrecision).toFixed(3)}
+              </Descriptions.Item>
+              <Descriptions.Item label="平均 MRR">
+                {detail.avgMrr == null ? '-' : Number(detail.avgMrr).toFixed(3)}
+              </Descriptions.Item>
+              <Descriptions.Item label="平均 BLEU">
+                {detail.avgBleu == null ? '-' : Number(detail.avgBleu).toFixed(3)}
+              </Descriptions.Item>
+              <Descriptions.Item label="平均 ROUGE-L">
+                {detail.avgRouge == null ? '-' : Number(detail.avgRouge).toFixed(3)}
+              </Descriptions.Item>
+              <Descriptions.Item label="平均引用准确率">
+                {detail.avgCitation == null ? '-' : Number(detail.avgCitation).toFixed(3)}
+              </Descriptions.Item>
+              <Descriptions.Item label="平均幻觉率">
+                {detail.avgHallucination == null ? '-' : Number(detail.avgHallucination).toFixed(3)}
+              </Descriptions.Item>
+              <Descriptions.Item label="错误信息" span={4}>
+                {detail.errorMsg || '—'}
+              </Descriptions.Item>
+            </Descriptions>
+
+            <Table
+              rowKey={(r) => String(r.id ?? Math.random())}
+              size="small"
+              loading={detailLoading}
+              dataSource={detail.results || []}
+              scroll={{ x: 'max-content' }}
+              pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 条` }}
+              locale={{ emptyText: <Empty description="暂无明细" /> }}
+              columns={[
+                { title: '问题', dataIndex: 'question', ellipsis: true, width: 240 },
+                { title: '分组', dataIndex: 'groupName', width: 100 },
+                {
+                  title: '通过',
+                  dataIndex: 'passed',
+                  width: 80,
+                  render: (v: boolean) => <Tag color={v ? 'success' : 'error'}>{v ? '通过' : '未通过'}</Tag>,
+                },
+                {
+                  title: '召回@K',
+                  dataIndex: 'recallAtK',
+                  width: 90,
+                  render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+                },
+                {
+                  title: '幻觉率',
+                  dataIndex: 'hallucinationRate',
+                  width: 90,
+                  render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+                },
+                {
+                  title: '耗时',
+                  dataIndex: 'latencyMs',
+                  width: 90,
+                  render: (v: number | null) => (v == null ? '-' : `${v} ms`),
+                },
+                { title: '失败原因', dataIndex: 'failReason', ellipsis: true },
+                { title: '错误', dataIndex: 'errorMsg', ellipsis: true },
+              ]}
+            />
+          </Space>
+        )}
+      </Modal>
     </Space>
   );
 }

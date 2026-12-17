@@ -3,7 +3,7 @@ server:
 
 spring:
   application:
-    name: meter-kb-platform
+    name: knowledge-core-platform
   datasource:
     driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
     url: jdbc:sqlserver://localhost:1433;databaseName=meter_kb_platform;encrypt=false;trustServerCertificate=true

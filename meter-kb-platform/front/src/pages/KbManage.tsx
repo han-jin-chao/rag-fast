@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
+  Badge,
   Button,
   Card,
   Col,
+  Descriptions,
+  Empty,
   Modal,
   Popconfirm,
+  Progress,
   Row,
   Select,
   Space,
@@ -17,15 +22,19 @@ import {
   message,
 } from 'antd';
 import {
+  CheckCircleOutlined,
   ClearOutlined,
+  CloudUploadOutlined,
+  DashboardOutlined,
   DeleteOutlined,
   DownloadOutlined,
   InboxOutlined,
   ReloadOutlined,
   SyncOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import { adminKbApi, fileApi } from '../api';
+import { adminKbApi, fileApi, opsApi } from '../api';
 import type { FileItem, FileStatus, VectorFileItem, VectorStats } from '../api/types';
 
 /** 文件状态对应的 Tag 颜色与文案 */
@@ -65,6 +74,56 @@ export default function KbManage() {
   // 增量入库 / 存量同步状态
   const [ingesting, setIngesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
+
+  // 入库监控：实时进度 + 全量口径统计
+  const [progress, setProgress] = useState<Record<string, any>>({});
+  const [overview, setOverview] = useState<{
+    files: number;
+    chunks: number;
+    pending: number;
+  }>({ files: 0, chunks: 0, pending: 0 });
+
+  const chunkMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    vectors.files.forEach((f) => {
+      map[f.fileName] = f.chunks;
+    });
+    return map;
+  }, [vectors.files]);
+
+  const loadOverview = useCallback(async () => {
+    try {
+      const ov = await opsApi.overview();
+      setOverview({
+        files: ov?.documents?.files ?? 0,
+        chunks: ov?.documents?.chunks ?? 0,
+        pending: ov?.documents?.pending ?? 0,
+      });
+    } catch {
+      /* 监控数据不可用时仅影响统计展示 */
+    }
+  }, []);
+
+  const loadProgress = useCallback(async () => {
+    try {
+      setProgress(await opsApi.ingestProgress());
+    } catch {
+      /* 忽略 */
+    }
+  }, []);
+
+  useEffect(() => {
+    loadOverview();
+    loadProgress();
+  }, [loadOverview, loadProgress]);
+
+  // 入库期间每 2 秒刷新实时进度
+  useEffect(() => {
+    const running = !!progress.running;
+    if (!running) return;
+    const timer = setInterval(loadProgress, 2000);
+    return () => clearInterval(timer);
+  }, [progress.running, loadProgress]);
 
   const loadFiles = useCallback(async () => {
     setFilesLoading(true);
@@ -123,6 +182,8 @@ export default function KbManage() {
       setIngesting(false);
       loadFiles();
       loadVectors();
+      loadOverview();
+      loadProgress();
     }
   };
 
@@ -196,11 +257,28 @@ export default function KbManage() {
       },
     },
     {
-      title: '入库',
+      title: '文件入库',
       dataIndex: 'ingested',
       width: 100,
       render: (value: number) =>
         value === 1 ? <Tag color="green">已入库</Tag> : <Tag>未入库</Tag>,
+    },
+    {
+      title: '向量入库',
+      key: 'chunks',
+      width: 120,
+      render: (_, record) => {
+        const chunks = chunkMap[record.fileName] ?? 0;
+        return chunks > 0 ? (
+          <Tag color="green" icon={<CheckCircleOutlined />}>
+            {chunks} 块
+          </Tag>
+        ) : (
+          <Tag color="red" icon={<WarningOutlined />}>
+            未入库
+          </Tag>
+        );
+      },
     },
     { title: '上传时间', dataIndex: 'createTime', width: 180 },
     {
@@ -382,6 +460,114 @@ export default function KbManage() {
                   pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 个文件` }}
                   locale={{ emptyText: '向量库为空' }}
                 />
+              </Card>
+            ),
+          },
+          {
+            key: 'monitor',
+            label: (
+              <Space>
+                入库监控
+                {overview.pending > 0 ? (
+                  <Badge count={overview.pending} size="small" />
+                ) : null}
+              </Space>
+            ),
+            children: (
+              <Card
+                title={
+                  <Space>
+                    <DashboardOutlined />
+                    <span>文件 / 向量入库监控</span>
+                  </Space>
+                }
+                extra={
+                  <Space>
+                    <Button size="small" icon={<ReloadOutlined />} onClick={() => { loadOverview(); loadProgress(); }}>
+                      刷新
+                    </Button>
+                    <Button
+                      size="small"
+                      type="primary"
+                      icon={ingesting ? <ReloadOutlined spin /> : <CloudUploadOutlined />}
+                      loading={ingesting}
+                      onClick={handleIngest}
+                    >
+                      立即增量入库
+                    </Button>
+                  </Space>
+                }
+              >
+                <Row gutter={16} style={{ marginBottom: 16 }}>
+                  <Col span={6}>
+                    <Statistic title="文件总数" value={overview.files} />
+                  </Col>
+                  <Col span={6}>
+                    <Statistic title="已入库向量文件" value={vectors.fileCount} />
+                  </Col>
+                  <Col span={6}>
+                    <Statistic title="向量块总数" value={overview.chunks} />
+                  </Col>
+                  <Col span={6}>
+                    <Statistic
+                      title="待入库文件"
+                      value={overview.pending}
+                      valueStyle={{ color: overview.pending > 0 ? '#fa8c16' : undefined }}
+                    />
+                  </Col>
+                </Row>
+
+                {overview.pending > 0 ? (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    style={{ marginBottom: 16 }}
+                    message={`当前有 ${overview.pending} 个文件尚未完成向量入库`}
+                    action={
+                      <Button size="small" type="primary" loading={ingesting} onClick={handleIngest}>
+                        立即入库
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <Alert
+                    type="success"
+                    showIcon
+                    style={{ marginBottom: 16 }}
+                    message="全部文件均已完成向量入库"
+                  />
+                )}
+
+                <Card size="small" title="实时入库进度">
+                  {progress.running ? (
+                    <>
+                      <Descriptions column={2} size="small">
+                        <Descriptions.Item label="阶段">
+                          <Tag color="processing">{progress.stageText ?? progress.stage ?? 'running'}</Tag>
+                        </Descriptions.Item>
+                        <Descriptions.Item label="进度">
+                          {progress.parsed ?? 0} / {progress.total ?? 0} 文件
+                        </Descriptions.Item>
+                        <Descriptions.Item label="当前文件" span={2}>
+                          {progress.currentFile ?? progress.fileName ?? '—'}
+                        </Descriptions.Item>
+                      </Descriptions>
+                      <Progress
+                        percent={
+                          progress.total
+                            ? Math.round(((progress.parsed ?? 0) / progress.total) * 100)
+                            : 0
+                        }
+                        status="active"
+                      />
+                    </>
+                  ) : (
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description={progress.stageText ?? '当前没有正在进行的入库任务'}
+                    />
+                  )}
+                </Card>
               </Card>
             ),
           },

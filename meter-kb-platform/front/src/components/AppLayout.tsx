@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Avatar, Button, Dropdown, Layout, Menu, Space, theme } from 'antd';
 import {
+  AppstoreOutlined,
   AuditOutlined,
   CommentOutlined,
   DashboardOutlined,
@@ -12,14 +13,15 @@ import {
   LogoutOutlined,
   MonitorOutlined,
   ReadOutlined,
-  SettingOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
+  SettingOutlined,
   TeamOutlined,
   ThunderboltOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext';
+import NotificationBell from './NotificationBell';
 
 const { Header, Sider, Content } = Layout;
 
@@ -34,29 +36,68 @@ export default function AppLayout() {
 
   const isAdmin = user?.role === 'ADMIN';
 
-  // 菜单项：审核管理 / 用户管理仅管理员可见
+  // 企业级分组菜单：平台管理/评测管理仅管理员可见
   const menuItems = useMemo(() => {
-    const items = [
+    const items: any[] = [
       { key: '/dashboard', icon: <DashboardOutlined />, label: '仪表盘' },
-      { key: '/chat', icon: <CommentOutlined />, label: '智能问答' },
-      { key: '/bid-review', icon: <SafetyCertificateOutlined />, label: '投标合规审核' },
-      { key: '/skills', icon: <ReadOutlined />, label: '技能中心' },
-      { key: '/token', icon: <GoldOutlined />, label: 'Token 中台' },
-      { key: '/search', icon: <SearchOutlined />, label: '知识库检索' },
-      { key: '/files', icon: <FileTextOutlined />, label: '文件管理' },
-      { key: '/eval-dashboard', icon: <DashboardOutlined />, label: '评测中心' },
-      { key: '/agents', icon: <TeamOutlined />, label: '多 Agent' },
+      {
+        key: 'app',
+        icon: <AppstoreOutlined />,
+        label: '智能应用',
+        children: [
+          { key: '/chat', icon: <CommentOutlined />, label: '智能问答' },
+          { key: '/search', icon: <SearchOutlined />, label: '知识库检索' },
+          { key: '/bid-review', icon: <SafetyCertificateOutlined />, label: '投标合规审核' },
+          { key: '/agents', icon: <TeamOutlined />, label: '多 Agent 协作' },
+          { key: '/skills', icon: <ReadOutlined />, label: '技能中心' },
+        ],
+      },
+      {
+        key: 'knowledge',
+        icon: <DatabaseOutlined />,
+        label: '知识与数据',
+        children: [
+          { key: '/files', icon: <FileTextOutlined />, label: '文件管理' },
+          ...(isAdmin
+            ? [{ key: '/kb', icon: <DatabaseOutlined />, label: '知识库管理' }]
+            : []),
+        ],
+      },
+      ...(isAdmin
+        ? [
+            {
+              key: 'eval',
+              icon: <ExperimentOutlined />,
+              label: '评测与质控',
+              children: [
+                { key: '/eval-dashboard', icon: <DashboardOutlined />, label: '评测中心' },
+                { key: '/eval', icon: <ExperimentOutlined />, label: '评测管理' },
+              ],
+            },
+          ]
+        : []),
+      {
+        key: 'token',
+        icon: <GoldOutlined />,
+        label: 'Token 与配额',
+        children: [{ key: '/token', icon: <GoldOutlined />, label: 'Token 中台' }],
+      },
+      ...(isAdmin
+        ? [
+            {
+              key: 'platform',
+              icon: <SettingOutlined />,
+              label: '平台管理',
+              children: [
+                { key: '/config', icon: <SettingOutlined />, label: '配置中心' },
+                { key: '/audit', icon: <AuditOutlined />, label: '审核管理' },
+                { key: '/users', icon: <TeamOutlined />, label: '用户管理' },
+              ],
+            },
+          ]
+        : []),
       { key: '/ops', icon: <MonitorOutlined />, label: '运维监控' },
     ];
-    if (isAdmin) {
-      items.push(
-        { key: '/config', icon: <SettingOutlined />, label: '配置中心' },
-        { key: '/kb', icon: <DatabaseOutlined />, label: '知识库管理' },
-        { key: '/eval', icon: <ExperimentOutlined />, label: '评测管理' },
-        { key: '/audit', icon: <AuditOutlined />, label: '审核管理' },
-        { key: '/users', icon: <TeamOutlined />, label: '用户管理' }
-      );
-    }
     return items;
   }, [isAdmin]);
 
@@ -70,7 +111,7 @@ export default function AppLayout() {
       <Sider theme="dark" width={220} breakpoint="lg" collapsedWidth={64}>
         <div className="app-logo">
           <ThunderboltOutlined style={{ color: '#fadb14', fontSize: 22 }} />
-          <span className="app-logo-text">电表知识库 AI 平台</span>
+          <span className="app-logo-text">智衡 · 企业知识中枢</span>
         </div>
         <Menu
           theme="dark"
@@ -91,6 +132,7 @@ export default function AppLayout() {
             boxShadow: '0 1px 4px rgba(0,21,41,.08)',
           }}
         >
+          <NotificationBell />
           <Dropdown
             menu={{
               items: [
