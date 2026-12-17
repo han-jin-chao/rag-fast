@@ -382,4 +382,167 @@ public class AiClient {
             .bodyToMono(Map.class)
             .block(Duration.ofSeconds(30));
     }
+
+    // ==================== 运行时配置中心（管理员） ====================
+
+    /** 读取当前生效配置 + 前端 schema */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> getConfig() {
+        return withIdentity(webClient.get().uri("/config"))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(30));
+    }
+
+    /** 部分更新配置（只提交需要修改的段与键），AI 服务写入覆盖文件并热更新 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> updateConfig(Map<String, Object> patch) {
+        return withIdentity(webClient.put().uri("/config")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(patch))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(30));
+    }
+
+    /** 清空覆盖文件，恢复代码默认值 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> resetConfig() {
+        return withIdentity(webClient.delete().uri("/config"))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(30));
+    }
+
+    // ==================== 多 Agent 协作 ====================
+
+    /** 工作流拓扑（节点 / 边 / 触发条件），供前端渲染协作图 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> agentGraph() {
+        return withIdentity(webClient.get().uri("/agents/graph"))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(15));
+    }
+
+    /** 历史协作记录摘要 */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> agentRuns(int limit) {
+        return withIdentity(webClient.get()
+            .uri(uriBuilder -> uriBuilder.path("/agents/runs").queryParam("limit", limit).build()))
+            .retrieve()
+            .bodyToMono(new ParameterizedTypeReference<List<Map<String, Object>>>() {})
+            .block(Duration.ofSeconds(15));
+    }
+
+    /** 单条协作完整轨迹 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> agentRunDetail(String runId) {
+        return withIdentity(webClient.get().uri("/agents/runs/{runId}", runId))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(15));
+    }
+
+    /** 发起多 Agent 协作任务（SSE），事件为 JSON 字符串 */
+    public Flux<String> agentRunStream(String task, String mode, String threadId) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("task", task);
+        body.put("mode", mode == null ? "deep" : mode);
+        body.put("thread_id", threadId == null ? "" : threadId);
+        return withIdentity(webClient.post().uri("/agents/run")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(body))
+            .retrieve()
+            .bodyToFlux(new ParameterizedTypeReference<org.springframework.http.codec.ServerSentEvent<String>>() {})
+            .mapNotNull(event -> event.data());
+    }
+
+    // ==================== 运维监控 ====================
+
+    /** 全链路健康检查 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> opsHealth() {
+        return webClient.get().uri("/ops/health").retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(20));
+    }
+
+    /** 入库全链路进度 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> opsIngestProgress() {
+        return webClient.get().uri("/ops/ingest/progress").retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(15));
+    }
+
+    /** 平台总览指标 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> opsOverview() {
+        return webClient.get().uri("/ops/overview").retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(20));
+    }
+
+    // ==================== 评测仪表盘与优化 ====================
+
+    /** 评测仪表盘聚合 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> evalDashboard(int limit) {
+        return withIdentity(webClient.get()
+            .uri(uriBuilder -> uriBuilder.path("/eval/ragas/dashboard")
+                .queryParam("limit", limit).build()))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(30));
+    }
+
+    /** 优化规则清单 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> optimizeRules() {
+        return withIdentity(webClient.get().uri("/eval/ragas/optimize/rules"))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(15));
+    }
+
+    /** 基于某次评测生成优化建议（只读） */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> optimizeSuggest(String runId) {
+        return withIdentity(webClient.post()
+            .uri(uriBuilder -> uriBuilder.path("/eval/ragas/optimize/suggest")
+                .queryParamIfPresent("run_id",
+                    java.util.Optional.ofNullable(runId == null || runId.isBlank() ? null : runId))
+                .build())
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(Map.of()))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(30));
+    }
+
+    /** 应用优化建议到运行时配置中心（ruleIds 为空表示全部） */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> optimizeApply(String runId, List<String> ruleIds) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("run_id", runId == null ? "" : runId);
+        body.put("rule_ids", ruleIds == null ? List.of() : ruleIds);
+        return withIdentity(webClient.post().uri("/eval/ragas/optimize/apply")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(body))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(30));
+    }
+
+    /** 切换规则自动优化开关与模式 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> optimizeAuto(boolean enabled, String mode) {
+        return withIdentity(webClient.post().uri("/eval/ragas/optimize/auto")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(Map.of("enabled", enabled, "mode", mode == null ? "suggest" : mode)))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofSeconds(15));
+    }
 }

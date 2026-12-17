@@ -1,5 +1,7 @@
 """知识库运维：增量入库 / 入库状态 / 直接检索 / 文档删除。"""
 
+import json
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -15,14 +17,56 @@ from schemas import DocumentDeleteRequest, SearchRequest, VectorDeleteRequest
 
 router = APIRouter()
 
+# 全链路进度文件：解析 / 索引 / 完成各阶段实时落盘，运维监控页读取（跨进程共享）
+_PROGRESS_PATH = (
+    Path(__file__).resolve().parent.parent.parent.parent / "data" / "ingest_progress.json"
+)
+_progress_lock = threading.Lock()
+
+
+def _write_progress(**fields) -> None:
+    with _progress_lock:
+        payload = {
+            "updatedAt": datetime.now().isoformat(timespec="seconds"),
+            "running": False,
+            "stage": "idle",
+            "stageText": "空闲",
+            "parsed": 0,
+            "total": 0,
+            "files": [],
+            "message": "",
+        }
+        if _PROGRESS_PATH.exists():
+            try:
+                payload.update(json.loads(_PROGRESS_PATH.read_text(encoding="utf-8")))
+            except Exception:  # noqa: BLE001
+                pass
+        payload.update(fields)
+        _PROGRESS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _PROGRESS_PATH.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
 
 def _run_ingest() -> None:
-    """后台执行增量入库，结果写回全局状态供 /ingest/status 轮询。"""
+    """后台执行增量入库，结果与分阶段进度写入全局状态 / 进度文件供前端轮询。"""
+    _write_progress(running=True, stage="parse", stageText="扫描并解析文档", message="开始解析")
+    parsed_files: list[str] = []
     try:
+        docs_root = Path(DOCS_DIR)
+        total = sum(1 for p in docs_root.rglob("*") if p.is_file()) if docs_root.exists() else 0
+        _write_progress(total=total, parsed=0, stage="parse", stageText="解析文档内容")
+        # 解析阶段的可见反馈：先扫出待处理文件清单（add_new_documents 内部完成真正的解析+切块）
+        parsed_files = sorted(p.name for p in docs_root.rglob("*") if p.is_file()) if docs_root.exists() else []
+        _write_progress(parsed=len(parsed_files), files=parsed_files[:200], stage="index",
+                        stageText="构建向量索引")
         add_new_documents(state.index)
         result = "success"
+        _write_progress(running=False, stage="done", stageText="入库完成", parsed=len(parsed_files),
+                        files=parsed_files[:200], message="增量入库成功")
     except Exception as exc:
         result = f"failed: {exc}"
+        _write_progress(running=False, stage="error", stageText="入库失败", message=str(exc))
     with state.ingest_lock:
         state.ingest_status.update(
             running=False,
@@ -45,6 +89,28 @@ def ingest(background: BackgroundTasks):
 def ingest_status():
     with state.ingest_lock:
         return dict(state.ingest_status)
+
+
+@router.get("/ingest/progress")
+def ingest_progress():
+    """全链路入库进度：解析 → 索引 → 完成/异常，含文件清单与阶段文案。"""
+    try:
+        if _PROGRESS_PATH.exists():
+            return json.loads(_PROGRESS_PATH.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        pass
+    with state.ingest_lock:
+        status = dict(state.ingest_status)
+    return {
+        "running": status.get("running", False),
+        "stage": "idle",
+        "stageText": "空闲",
+        "parsed": 0,
+        "total": 0,
+        "files": [],
+        "message": "",
+        "updatedAt": None,
+    }
 
 
 @router.post("/search")

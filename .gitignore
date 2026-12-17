@@ -38,6 +38,10 @@ meter-kb-platform/backend/target/
 *.log
 logs/
 meter-kb-platform/searxng/core-data/
+# Milvus 本地数据卷（etcd / minio）体积大且为运行时产物
+milvus/volumes/
+# 后端上传文件落盘目录
+meter-kb-platform/uploads/
 
 # ============ IDE / 系统 ============
 .vscode/*

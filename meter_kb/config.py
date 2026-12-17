@@ -269,6 +269,9 @@ RAGAS = {
     # 评测通过后是否自动落库 + 出报告
     "persist": True,
     "report": True,
+    # 评测结果驱动的自动优化：每次评测结束后按规则给出建议，命中规则且允许自动时直接写运行时配置
+    "auto_optimize": _env("RAGAS_AUTO_OPTIMIZE", "false").strip().lower() in ("1", "true", "yes", "on"),
+    "auto_optimize_mode": _env("RAGAS_AUTO_OPTIMIZE_MODE", "suggest"),  # suggest=只建议；apply=自动应用
     # 质量门禁阈值（op 支持 >= > <= < ==），未列出的指标不参与卡点
     "gate": {
         "faithfulness": {"op": ">=", "threshold": 0.70, "weight": 1.0},
@@ -314,3 +317,246 @@ TOKEN_METER = {
     "lite_api_key": _env("TOKEN_LITE_API_KEY", API_KEY),
     "lite_temperature": float(_env("TOKEN_LITE_TEMPERATURE", "0.1")),
 }
+
+
+# ============================ 14. 运行时配置中心 ============================
+# 让管理员在页面上调整所有参数（模型 / Token / RAG / Agent），无需改代码或重启容器。
+# 覆盖文件 data/runtime_config.json（./data 已挂载进容器，可写），启动时与修改后即时生效；
+# 文件缺失表示全部使用本文件默认值。键结构与本文件各段一一对应，采用深合并（只覆盖给出的键）。
+RUNTIME_CONFIG_PATH = _env(
+    "RUNTIME_CONFIG_PATH",
+    str(Path(__file__).resolve().parent.parent / "data" / "runtime_config.json"),
+)
+
+# 前端「配置中心」渲染用的字段元数据：type ∈ string/number/boolean/secret/select
+CONFIG_SCHEMA: dict[str, dict] = {
+    "chat": {
+        "label": "大模型（对话）",
+        "fields": [
+            {"key": "model", "label": "模型名", "type": "string"},
+            {"key": "base_url", "label": "Base URL", "type": "string"},
+            {"key": "api_key", "label": "API Key", "type": "secret"},
+            {"key": "temperature", "label": "温度", "type": "number", "min": 0, "max": 2, "step": 0.05},
+            {"key": "timeout", "label": "超时(秒)", "type": "number", "min": 5, "max": 600},
+            {"key": "thinking", "label": "思考模式(费 token)", "type": "boolean"},
+            {"key": "context_window", "label": "上下文窗口", "type": "number"},
+            {"key": "num_output", "label": "最大输出 token", "type": "number"},
+        ],
+    },
+    "embedding": {
+        "label": "向量模型（Embedding）",
+        "fields": [
+            {"key": "model", "label": "模型名", "type": "string"},
+            {"key": "base_url", "label": "Base URL", "type": "string"},
+            {"key": "api_key", "label": "API Key", "type": "secret"},
+            {"key": "dim", "label": "向量维度", "type": "number"},
+            {"key": "batch_size", "label": "批量大小", "type": "number"},
+        ],
+    },
+    "rerank": {
+        "label": "重排模型（Rerank）",
+        "fields": [
+            {"key": "model", "label": "模型名", "type": "string"},
+            {"key": "base_url", "label": "Base URL", "type": "string"},
+            {"key": "timeout", "label": "超时(秒)", "type": "number"},
+        ],
+    },
+    "rag": {
+        "label": "RAG 检索参数",
+        "fields": [],
+        "children": {
+            "fast": {"label": "快速模式", "fields": [
+                {"key": "retrieve_top_k", "label": "粗召回块数", "type": "number", "min": 1, "max": 50},
+                {"key": "use_rerank", "label": "启用精排", "type": "boolean"},
+                {"key": "rerank_top_k", "label": "精排保留块数", "type": "number", "min": 1, "max": 50},
+            ]},
+            "deep": {"label": "深度模式", "fields": [
+                {"key": "retrieve_top_k", "label": "粗召回块数", "type": "number", "min": 1, "max": 100},
+                {"key": "use_rerank", "label": "启用精排", "type": "boolean"},
+                {"key": "rerank_top_k", "label": "精排保留块数", "type": "number", "min": 1, "max": 100},
+            ]},
+        },
+    },
+    "token": {
+        "label": "Token 计量与降本",
+        "fields": [
+            {"key": "enabled", "label": "开启计量埋点", "type": "boolean"},
+            {"key": "quota_enabled", "label": "开启配额拦截", "type": "boolean"},
+            {"key": "quota_default", "label": "新用户默认配额", "type": "number"},
+            {"key": "trim_context", "label": "上下文裁剪", "type": "boolean"},
+            {"key": "context_token_budget", "label": "上下文 token 预算", "type": "number", "min": 500, "max": 50000},
+            {"key": "cache_enabled", "label": "语义缓存", "type": "boolean"},
+            {"key": "cache_similarity", "label": "缓存相似度阈值", "type": "number", "min": 0.8, "max": 1, "step": 0.01},
+            {"key": "lite_model", "label": "轻量模型(留空回退)", "type": "string"},
+            {"key": "lite_temperature", "label": "轻量模型温度", "type": "number"},
+        ],
+    },
+    "ragas": {
+        "label": "评测（RAGAS）",
+        "fields": [
+            {"key": "enabled", "label": "启用 RAGAS 指标", "type": "boolean"},
+            {"key": "judge_model", "label": "评审模型", "type": "string"},
+            {"key": "concurrency", "label": "并发数", "type": "number", "min": 1, "max": 32},
+            {"key": "auto_optimize", "label": "评测后自动优化", "type": "boolean"},
+        ],
+    },
+    "agent": {
+        "label": "Agent 协作参数",
+        "fields": [
+            {"key": "max_tool_calls", "label": "单轮最大工具调用", "type": "number", "min": 1, "max": 50},
+            {"key": "recursion_limit", "label": "Agent 递归上限", "type": "number", "min": 5, "max": 100},
+            {"key": "system_prompt", "label": "系统提示词", "type": "text"},
+        ],
+    },
+}
+
+# 允许通过页面修改的顶层段（白名单，防止越权改写无关常量）
+_RUNTIME_SECTIONS = ("chat", "embedding", "rerank", "rag", "token", "ragas", "agent")
+
+
+def _deep_merge(base: dict, patch: dict) -> None:
+    """把 patch 深合并进 base（原地修改），dict 嵌套递归、其余直接覆盖。"""
+    for key, value in (patch or {}).items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            _deep_merge(base[key], value)
+        else:
+            base[key] = value
+
+
+def load_runtime_config(path: str | None = None) -> dict:
+    """读取覆盖文件；文件不存在或损坏都返回空字典（不抛异常，保证启动不受影响）。"""
+    p = Path(path or RUNTIME_CONFIG_PATH)
+    if not p.exists():
+        return {}
+    try:
+        import json
+
+        with p.open(encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception as exc:  # noqa: BLE001 损坏配置不能拖垮启动
+        print(f"[配置中心] 覆盖文件解析失败（{exc}），按默认配置运行", flush=True)
+        return {}
+
+
+def _coerce_bool(value):
+    """页面传来的布尔可能是 true/false 或字符串，统一转 bool。"""
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
+def apply_runtime_config(patch: dict | None = None) -> dict:
+    """把覆盖配置合并进当前进程的各配置段，返回实际生效的键列表。
+
+    首次导入本模块时自动调用一次；之后由配置中心 API 在保存后再次调用实现热更新。
+    """
+    patch = patch if patch is not None else load_runtime_config()
+    changed: list[str] = []
+    if not patch:
+        return changed
+
+    # 简单段：直接深合并进同名全局字典
+    simple_map = {
+        "chat": CHAT,
+        "embedding": EMBEDDING,
+        "rerank": RERANK,
+        "token": TOKEN_METER,
+        "ragas": RAGAS,
+    }
+    for name, target in simple_map.items():
+        if isinstance(patch.get(name), dict):
+            _deep_merge(target, patch[name])
+            changed.extend([f"{name}.{k}" for k in patch[name]])
+
+    # RAG 检索：两种模式重建为 RetrieveConfig（保持类型安全）
+    rag_patch = patch.get("rag")
+    if isinstance(rag_patch, dict):
+        for mode, cfg in rag_patch.items():
+            if mode in RETRIEVE_MODES and isinstance(cfg, dict):
+                old = RETRIEVE_MODES[mode]
+                RETRIEVE_MODES[mode] = RetrieveConfig(
+                    retrieve_top_k=int(cfg.get("retrieve_top_k", old.retrieve_top_k)),
+                    use_rerank=_coerce_bool(cfg.get("use_rerank", old.use_rerank)),
+                    rerank_top_k=int(cfg.get("rerank_top_k", old.rerank_top_k)),
+                )
+                changed.append(f"rag.{mode}")
+
+    # Agent / 流式参数：写入同名模块级常量
+    agent_patch = patch.get("agent")
+    if isinstance(agent_patch, dict):
+        global MAX_TOOL_CALLS, AGENT_RECURSION_LIMIT, TOOL_RESULT_PREVIEW_LEN, SYSTEM_PROMPT, RAG_SYSTEM_PROMPT
+        if "max_tool_calls" in agent_patch:
+            MAX_TOOL_CALLS = int(agent_patch["max_tool_calls"])
+            changed.append("agent.max_tool_calls")
+        if "recursion_limit" in agent_patch:
+            AGENT_RECURSION_LIMIT = int(agent_patch["recursion_limit"])
+            changed.append("agent.recursion_limit")
+        if "tool_result_preview_len" in agent_patch:
+            TOOL_RESULT_PREVIEW_LEN = int(agent_patch["tool_result_preview_len"])
+            changed.append("agent.tool_result_preview_len")
+        if "system_prompt" in agent_patch:
+            SYSTEM_PROMPT = str(agent_patch["system_prompt"])
+            changed.append("agent.system_prompt")
+        if "rag_system_prompt" in agent_patch:
+            RAG_SYSTEM_PROMPT = str(agent_patch["rag_system_prompt"])
+            changed.append("agent.rag_system_prompt")
+
+    if changed:
+        print(f"  [配置中心] 运行时覆盖生效：{', '.join(changed)}", flush=True)
+    return changed
+
+
+def save_runtime_config(patch: dict) -> dict:
+    """合并保存到覆盖文件并热更新当前进程，返回落盘内容。"""
+    merged = load_runtime_config()
+    for name in _RUNTIME_SECTIONS:
+        if isinstance(patch.get(name), dict):
+            merged.setdefault(name, {})
+            _deep_merge(merged[name], patch[name])
+    path = Path(RUNTIME_CONFIG_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    import json
+
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, indent=2)
+    apply_runtime_config(merged)
+    return merged
+
+
+def effective_config() -> dict:
+    """导出当前生效配置（含覆盖后的值），供配置中心页面回显。"""
+    return {
+        "chat": dict(CHAT),
+        "embedding": dict(EMBEDDING),
+        "rerank": dict(RERANK),
+        "rag": {
+            mode: {
+                "retrieve_top_k": cfg.retrieve_top_k,
+                "use_rerank": cfg.use_rerank,
+                "rerank_top_k": cfg.rerank_top_k,
+            }
+            for mode, cfg in RETRIEVE_MODES.items()
+        },
+        "token": dict(TOKEN_METER),
+        "ragas": {
+            "enabled": RAGAS["enabled"],
+            "judge_model": RAGAS["judge_model"],
+            "concurrency": RAGAS["concurrency"],
+            "metrics": list(RAGAS["metrics"]),
+            "auto_optimize": bool(RAGAS.get("auto_optimize")),
+            "gate": RAGAS.get("gate"),
+        },
+        "agent": {
+            "max_tool_calls": MAX_TOOL_CALLS,
+            "recursion_limit": AGENT_RECURSION_LIMIT,
+            "tool_result_preview_len": TOOL_RESULT_PREVIEW_LEN,
+            "system_prompt": SYSTEM_PROMPT,
+            "rag_system_prompt": RAG_SYSTEM_PROMPT,
+        },
+        "schema": CONFIG_SCHEMA,
+        "path": str(RUNTIME_CONFIG_PATH),
+    }
+
+
+apply_runtime_config()

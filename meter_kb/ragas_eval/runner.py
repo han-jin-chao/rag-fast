@@ -459,6 +459,17 @@ def run_ragas_evaluation(
         "reports": None,
     }
 
+    # 评测结果驱动优化：生成建议清单；auto_optimize_mode=apply 时直接写运行时配置中心
+    try:
+        from . import optimizer
+
+        run["optimization"] = optimizer.auto_optimize(run)
+        applied = run["optimization"].get("applied") or 0
+        if applied:
+            print(f"  [自动优化] 命中 {applied} 条规则，已写入运行时配置", flush=True)
+    except Exception as exc:  # noqa: BLE001 优化失败不能影响评测主流程
+        run["optimization"] = {"error": str(exc)}
+
     if persist is None:
         persist = RAGAS["persist"]
     if persist and cases:

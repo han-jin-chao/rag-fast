@@ -25,12 +25,15 @@ from fastapi import FastAPI  # noqa: E402  须先设置 sys.path 再导入
 from app_state import state  # noqa: E402
 from routers import (  # noqa: E402
     attachment,
+    agents,
     bid_review,
     chat,
+    config as config_router,
     eval as eval_router,
     eval_ragas as eval_ragas_router,
     knowledge,
     mcp as mcp_router,
+    ops,
     session,
     skills,
     token as token_router,
@@ -56,6 +59,9 @@ app.include_router(bid_review.router)
 app.include_router(skills.router)
 app.include_router(mcp_router.router)
 app.include_router(token_router.router)
+app.include_router(config_router.router)
+app.include_router(agents.router)
+app.include_router(ops.router)
 
 
 @app.get("/health")

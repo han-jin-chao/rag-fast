@@ -10,3 +10,6 @@ data/
 .git/
 .gitignore
 *.md
+# Milvus 本地数据卷不进入构建上下文
+milvus/
+meter-kb-platform/uploads/

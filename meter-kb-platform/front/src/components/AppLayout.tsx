@@ -10,7 +10,9 @@ import {
   FileTextOutlined,
   GoldOutlined,
   LogoutOutlined,
+  MonitorOutlined,
   ReadOutlined,
+  SettingOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
   TeamOutlined,
@@ -42,9 +44,13 @@ export default function AppLayout() {
       { key: '/token', icon: <GoldOutlined />, label: 'Token 中台' },
       { key: '/search', icon: <SearchOutlined />, label: '知识库检索' },
       { key: '/files', icon: <FileTextOutlined />, label: '文件管理' },
+      { key: '/eval-dashboard', icon: <DashboardOutlined />, label: '评测中心' },
+      { key: '/agents', icon: <TeamOutlined />, label: '多 Agent' },
+      { key: '/ops', icon: <MonitorOutlined />, label: '运维监控' },
     ];
     if (isAdmin) {
       items.push(
+        { key: '/config', icon: <SettingOutlined />, label: '配置中心' },
         { key: '/kb', icon: <DatabaseOutlined />, label: '知识库管理' },
         { key: '/eval', icon: <ExperimentOutlined />, label: '评测管理' },
         { key: '/audit', icon: <AuditOutlined />, label: '审核管理' },

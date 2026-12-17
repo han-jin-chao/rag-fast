@@ -1,9 +1,21 @@
-/* 全局样式 */
+/* 全局样式：主题变量 */
+:root {
+  --brand-primary: #1677ff;
+  --brand-primary-2: #0958d9;
+  --bg-body: #f0f2f5;
+  --card-radius: 12px;
+  --card-shadow: 0 2px 12px rgba(0, 21, 41, 0.06);
+  --card-shadow-hover: 0 6px 20px rgba(22, 119, 255, 0.12);
+}
+
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  /* 正文区柔和渐变，侧边栏仍为深色 */
   background: #f0f2f5;
+  background: linear-gradient(180deg, #f5f7fa 0%, #eef2f8 60%, #f0f2f5 100%);
+  background-attachment: fixed;
 }
 
 /* 侧边栏 Logo */
@@ -18,6 +30,58 @@ body {
   font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
+  /* Logo 区域深色渐变，与侧边栏区分 */
+  background: linear-gradient(135deg, rgba(22, 119, 255, 0.18), rgba(9, 88, 217, 0.05));
+}
+
+/* 侧边栏 Logo 渐变文字 */
+.app-logo-text {
+  background: linear-gradient(90deg, #ffffff 0%, #91caff 60%, #4096ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+/* 企业感卡片：圆角 + 阴影 */
+.enterprise-card {
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  border: 1px solid rgba(0, 0, 0, 0.04);
+  transition: box-shadow 0.2s ease;
+}
+
+.enterprise-card:hover {
+  box-shadow: var(--card-shadow-hover);
+}
+
+/* 顶部渐变标题 */
+.page-hero-title {
+  font-size: 20px;
+  font-weight: 700;
+  background: linear-gradient(90deg, #1677ff, #0958d9);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* 统计卡片文案（补齐既有页面使用的类名） */
+.stat-label {
+  color: #8c8c8c;
+  font-size: 13px;
+}
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: #1f1f1f;
+  line-height: 1.3;
+}
+
+.stat-sub {
+  color: #8c8c8c;
+  font-size: 12px;
 }
 
 /* 登录页背景 */

@@ -65,6 +65,9 @@ services:
       # MCP：走独立 mcp-server 容器的 streamable_http
       MCP_TRANSPORT: streamable_http
       MCP_URL: http://mcp-server:8765/mcp
+      # 运维监控的 Redis 探测目标（容器内服务名）
+      OPS_REDIS_HOST: redis
+      OPS_REDIS_PORT: "6379"
       PYTHONUNBUFFERED: "1"
     volumes:
       # 文档目录：入库 / 文件列表都读这里；与宿主机本地开发共享同一份

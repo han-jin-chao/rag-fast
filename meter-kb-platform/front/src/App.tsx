@@ -16,6 +16,10 @@ import KbManagePage from './pages/KbManage';
 import BidReviewPage from './pages/BidReview';
 import SkillsPage from './pages/Skills';
 import TokenCenterPage from './pages/TokenCenter';
+import ConfigCenterPage from './pages/ConfigCenter';
+import EvalCenterPage from './pages/EvalCenter';
+import AgentStudioPage from './pages/AgentStudio';
+import OpsMonitorPage from './pages/OpsMonitor';
 
 /** 应用根组件：antd 中文 locale + 认证上下文 + 路由 */
 export default function App() {
@@ -72,6 +76,24 @@ export default function App() {
                   </RequireAdmin>
                 }
               />
+              <Route
+                path="/config"
+                element={
+                  <RequireAdmin>
+                    <ConfigCenterPage />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="/eval-dashboard"
+                element={
+                  <RequireAdmin>
+                    <EvalCenterPage />
+                  </RequireAdmin>
+                }
+              />
+              <Route path="/agents" element={<AgentStudioPage />} />
+              <Route path="/ops" element={<OpsMonitorPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/chat" replace />} />
           </Routes>

@@ -1,5 +1,5 @@
 // 各业务模块 API，路径与字段严格遵循后端契约
-import { http } from './request';
+import { clearAuthAndRedirect, http } from './request';
 import type {
   ChatMessage,
   ChatMode,
@@ -180,3 +180,100 @@ export const tokenApi = {
   resetQuota: (userId: string) =>
     http.post<{ userId: string; reset: boolean }>(`/api/admin/quota/${userId}/reset`),
 };
+
+/** 运行时配置中心（仅 ADMIN）：页面调整全部可配置参数 */
+export const configApi = {
+  get: () => http.get<Record<string, any>>('/api/admin/config'),
+  update: (patch: Record<string, any>) =>
+    http.put<Record<string, any>>('/api/admin/config', patch),
+  reset: () => http.delete<Record<string, any>>('/api/admin/config'),
+};
+
+/** 多 Agent 协作工作台 */
+export const agentApi = {
+  graph: () => http.get<Record<string, any>>('/api/agents/graph'),
+  runs: (limit = 20) =>
+    http.get<Array<Record<string, any>>>('/api/agents/runs', { limit }),
+  runDetail: (runId: string) =>
+    http.get<Record<string, any>>(`/api/agents/runs/${runId}`),
+};
+
+/** 运维监控：健康检查 / 入库进度 / 总览 */
+export const opsApi = {
+  health: () => http.get<Record<string, any>>('/api/ops/health'),
+  ingestProgress: () => http.get<Record<string, any>>('/api/ops/ingest/progress'),
+  overview: () => http.get<Record<string, any>>('/api/ops/overview'),
+};
+
+/** 评测结果驱动优化（建议/规则/应用/自动开关） */
+export const optimizeApi = {
+  dashboard: (limit = 50) =>
+    http.get<Record<string, any>>('/api/eval/dashboard', { limit }),
+  rules: () => http.get<Record<string, any>>('/api/eval/optimize/rules'),
+  suggest: (runId?: string) =>
+    http.post<Record<string, any>>(
+      runId
+        ? `/api/eval/optimize/suggest?runId=${encodeURIComponent(runId)}`
+        : '/api/eval/optimize/suggest',
+      null,
+    ),
+  apply: (runId: string | undefined, ruleIds: string[]) =>
+    http.post<Record<string, any>>('/api/eval/optimize/apply', { run_id: runId, rule_ids: ruleIds }),
+  auto: (enabled: boolean, mode: 'suggest' | 'apply') =>
+    http.post<Record<string, any>>('/api/eval/optimize/auto', { enabled, mode }),
+};
+
+/**
+ * 发起多 Agent 协作任务（SSE）。事件类型与 /chat 相同风格：
+ * dispatch / agent_start / agent_end / tool / done / error。
+ */
+export async function agentRunStream(
+  params: { task: string; mode: 'fast' | 'deep'; threadId?: string },
+  onEvent: (event: Record<string, any>) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const token = localStorage.getItem('token');
+  const query = new URLSearchParams({ task: params.task, mode: params.mode });
+  if (params.threadId) query.set('threadId', params.threadId);
+  const response = await fetch(`/api/agents/run?${query.toString()}`, {
+    method: 'POST',
+    headers: {
+      Accept: 'text/event-stream',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    signal,
+  });
+  if (response.status === 401) {
+    clearAuthAndRedirect();
+    throw new Error('登录已过期，请重新登录');
+  }
+  if (!response.ok || !response.body) {
+    throw new Error(`请求失败（HTTP ${response.status}）`);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let sep: number;
+    while ((sep = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, sep);
+      buffer = buffer.slice(sep + 2);
+      for (const line of block.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        try {
+          const evt = JSON.parse(line.slice(5).trim());
+          onEvent(evt);
+          if (evt.type === 'done' || evt.type === 'error') {
+            reader.cancel().catch(() => undefined);
+            return;
+          }
+        } catch {
+          /* 忽略无法解析的行 */
+        }
+      }
+    }
+  }
+}

@@ -4,10 +4,13 @@
 评测执行（检索 + 生成 + LLM-as-judge）为同步阻塞操作，FastAPI 会在线程池跑。
 """
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from app_state import state
+from identity import current_principal
+from meter_kb import config as cfg
+from meter_kb.ragas_eval import optimizer as opt
 from meter_kb.ragas_eval import runner
 from meter_kb.ragas_eval.dataset import (
     cases_from_dataset,
@@ -206,3 +209,77 @@ def gate() -> dict:
     from meter_kb.ragas_eval.gate import resolve_rules
 
     return {"rules": resolve_rules(), "source": "config.RAGAS['gate']"}
+
+
+# ---------------------------------------------------------------------------- #
+# 可视化仪表盘 + 评测驱动优化
+# ---------------------------------------------------------------------------- #
+def _require_admin(p) -> None:
+    if (getattr(p, "role", "") or "").upper() != "ADMIN":
+        raise HTTPException(403, "仅管理员可执行该操作")
+
+
+class OptimizeApplyIn(BaseModel):
+    run_id: str | None = None
+    rule_ids: list[str] | None = None
+
+
+class AutoOptimizeIn(BaseModel):
+    enabled: bool = True
+    mode: str = "suggest"
+
+
+@router.get("/dashboard")
+def dashboard(limit: int = Query(50, ge=1, le=200)) -> dict:
+    """仪表盘聚合：趋势折线 / 指标雷达 / 分组统计 / 门禁与自动优化开关。"""
+    rows = runner.list_runs(None, limit)
+    return opt.build_dashboard(rows)
+
+
+@router.get("/optimize/rules")
+def optimize_rules() -> dict:
+    """优化规则清单（含触发条件与动作，供前端渲染优化面板）。"""
+    return {
+        "rules": opt.rules_status(),
+        "autoOptimize": cfg.RAGAS.get("auto_optimize"),
+        "autoOptimizeMode": cfg.RAGAS.get("auto_optimize_mode"),
+    }
+
+
+def _latest_run() -> dict | None:
+    """取最近一次评测（不限数据集）。"""
+    rows = runner.list_runs(None, 1)
+    return runner.get_run(rows[0]["id"]) if rows else None
+
+
+@router.post("/optimize/suggest")
+def optimize_suggest(run_id: str | None = Query(None)) -> dict:
+    """基于某次评测生成优化建议（只读，不落盘）。"""
+    run = runner.get_run(run_id) if run_id else _latest_run()
+    if run is None:
+        raise HTTPException(404, "没有可用的评测记录，请先跑一次评测")
+    return {"runId": run.get("runId"), "suggestions": opt.suggest(run)}
+
+
+@router.post("/optimize/apply")
+def optimize_apply(body: OptimizeApplyIn, p=Depends(current_principal)) -> dict:
+    """手动触发优化：应用指定规则（不传则全部）到运行时配置中心。"""
+    _require_admin(p)
+    run = runner.get_run(body.run_id) if body.run_id else _latest_run()
+    if run is None:
+        raise HTTPException(404, "没有可用的评测记录，请先跑一次评测")
+    suggestions = opt.suggest(run)
+    result = opt.apply_suggestions(suggestions, body.rule_ids)
+    return {"runId": run.get("runId"), **result}
+
+
+@router.post("/optimize/auto")
+def optimize_auto(body: AutoOptimizeIn, p=Depends(current_principal)) -> dict:
+    """切换「规则自动优化」开关与模式（suggest=只建议 / apply=自动落盘）。"""
+    _require_admin(p)
+    cfg.RAGAS["auto_optimize"] = bool(body.enabled)
+    cfg.RAGAS["auto_optimize_mode"] = "apply" if body.mode == "apply" else "suggest"
+    # 同步落盘到运行时覆盖文件，保证重启后仍生效
+    cfg.save_runtime_config({"ragas": {"auto_optimize": cfg.RAGAS["auto_optimize"],
+                                       "auto_optimize_mode": cfg.RAGAS["auto_optimize_mode"]}})
+    return {"autoOptimize": cfg.RAGAS["auto_optimize"], "mode": cfg.RAGAS["auto_optimize_mode"]}
