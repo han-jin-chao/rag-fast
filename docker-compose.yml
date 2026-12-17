@@ -1,0 +1,127 @@
+# meter-kb 全栈容器编排：redis + ai-service + backend + front
+# 依赖的 Milvus 与 SQL Server 跑在宿主机上，容器通过 host.docker.internal 访问
+#
+# 常用命令（在仓库根目录执行）：
+#   docker compose build          # 构建镜像
+#   docker compose up -d          # 后台启动全部
+#   docker compose logs -f ai-service
+#   docker compose restart ai-service   # 改了 Python 代码后重启生效
+#   docker compose down           # 停止并移除容器（数据卷/宿主机文件保留）
+
+services:
+  redis:
+    # 走 hub.rat.dev 镜像加速（Docker Hub 直连在国内被墙）
+    image: hub.rat.dev/library/redis:7-alpine
+    container_name: meter-redis-app
+    # 不映射宿主端口：仅后端容器内部访问，避免与宿主机已有的 meter-redis 冲突
+    restart: unless-stopped
+
+  # 独立 MCP Server：电表规则工具以 streamable_http 暴露，供 AI 服务及跨团队系统复用
+  mcp-server:
+    build:
+      context: .
+      dockerfile: meter-kb-platform/ai-service/Dockerfile
+    container_name: meter-mcp-server
+    working_dir: /app
+    command: ["python", "-X", "utf8", "-m", "meter_kb.mcp_server", "--transport", "http", "--port", "8765"]
+    ports:
+      - "8765:8765"
+    environment:
+      MCP_AUDIT_LOG: /app/data/mcp_audit.jsonl
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./data:/app/data
+      - ./meter_kb/config.py:/app/meter_kb/config.py:ro
+    healthcheck:
+      # streamable_http 对普通 GET 返回 406，curl 不带 -f 时仍算连通
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://127.0.0.1:8765/mcp"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  ai-service:
+    build:
+      context: .
+      dockerfile: meter-kb-platform/ai-service/Dockerfile
+    container_name: meter-ai-service
+    ports:
+      - "8001:8001"
+    environment:
+      # 记忆后端切到 SQL Server（不设或 sqlite 则走原 SQLite 文件）
+      MEMORY_BACKEND: sqlserver
+      MSSQL_SERVER: host.docker.internal
+      MSSQL_PORT: "1433"
+      MSSQL_DATABASE: meter_kb_platform
+      MSSQL_USER: sa
+      MSSQL_PASSWORD: sa_123
+      MSSQL_DRIVER: "ODBC Driver 18 for SQL Server"
+      # Milvus / 向量库在宿主机
+      MILVUS_URI: http://host.docker.internal:19530
+      MILVUS_TOKEN: "root:Milvus"
+      # 联网搜索走独立 compose 启动的本地 SearXNG（宿主机映射 8888）
+      SEARXNG_BASE_URL: http://host.docker.internal:8888
+      # MCP：走独立 mcp-server 容器的 streamable_http
+      MCP_TRANSPORT: streamable_http
+      MCP_URL: http://mcp-server:8765/mcp
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      # 文档目录：入库 / 文件列表都读这里；与宿主机本地开发共享同一份
+      - ./data:/app/data
+      # 唯一配置文件（模型 / 检索 / 记忆等全部配置）：改完执行 docker compose restart ai-service 即生效，无需重建镜像
+      - ./meter_kb/config.py:/app/meter_kb/config.py:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - redis
+      - mcp-server
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./meter-kb-platform/backend
+      dockerfile: Dockerfile
+    container_name: meter-backend
+    ports:
+      - "8080:8080"
+    environment:
+      # Spring Boot 宽松绑定：覆盖 application.yml 里的 localhost 中文路径
+      SPRING_DATASOURCE_URL: "jdbc:sqlserver://host.docker.internal:1433;databaseName=meter_kb_platform;encrypt=false;trustServerCertificate=true"
+      SPRING_DATASOURCE_USERNAME: sa
+      SPRING_DATASOURCE_PASSWORD: sa_123
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      APP_AI_BASE_URL: http://ai-service:8001
+      APP_UPLOAD_DIR: /app/uploads
+      APP_DOCS_DIR: /app/data/docs
+      APP_JWT_SECRET: meter-kb-platform-jwt-secret-key-2024-change-in-production
+    volumes:
+      # 上传文件持久化到宿主机
+      - ./meter-kb-platform/uploads:/app/uploads
+      # 文档目录：后端审核通过后要复制文件进来，必须可写（ai-service 通过 ./data 同样可见）
+      - ./data/docs:/app/data/docs
+      # 把本地最新打好的 jar 挂进容器：改后端 → mvn package → restart 即生效，无需重建镜像
+      - ./meter-kb-platform/backend/target/meter-kb-platform-1.0.0.jar:/app/app.jar:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - ai-service
+      - redis
+    restart: unless-stopped
+
+  front:
+    build:
+      context: ./meter-kb-platform/front
+      dockerfile: Dockerfile
+    container_name: meter-front
+    ports:
+      - "5173:80"
+    volumes:
+      # 本地 npm run build 产出的 dist 直接挂进 nginx：改前端不用重建镜像
+      - ./meter-kb-platform/front/dist:/usr/share/nginx/html:ro
+      # nginx 配置挂载，改代理/超时规则无需重建镜像
+      - ./meter-kb-platform/front/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+    restart: unless-stopped

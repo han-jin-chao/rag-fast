@@ -1,0 +1,50 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: meter-kb-platform
+  datasource:
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+    url: jdbc:sqlserver://localhost:1433;databaseName=meter_kb_platform;encrypt=false;trustServerCertificate=true
+    username: sa
+    password: sa_123
+  sql:
+    init:
+      mode: always          # 每次启动执行 schema.sql（脚本幂等，已存在的表跳过）
+      schema-locations: classpath:schema.sql
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 60MB
+  jackson:
+    default-property-inclusion: non_null
+
+mybatis-plus:
+  global-config:
+    db-config:
+      logic-delete-field: deleted   # 全局逻辑删除
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+# 业务自定义配置（AppProperties 绑定）
+app:
+  ai-base-url: http://localhost:8001
+  upload-dir: d:/韩锦超/工作任务/创新/rag-fast/meter-kb-platform/uploads
+  docs-dir: d:/韩锦超/工作任务/创新/rag-fast/data/docs
+  jwt-secret: meter-kb-platform-jwt-secret-key-2024-change-in-production
+  jwt-expire-hours: 24
+
+logging:
+  level:
+    com.meterkb.platform: info

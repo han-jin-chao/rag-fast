@@ -1,0 +1,191 @@
+package com.meterkb.platform.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import lombok.Data;
+
+import java.util.List;
+
+/** 请求体 DTO 集合。参数校验注解在系统边界生效，非法请求直接返回 400。 */
+public class Requests {
+
+    private Requests() {
+    }
+
+    @Data
+    public static class Login {
+        @NotBlank(message = "用户名不能为空")
+        public String username;
+
+        @NotBlank(message = "密码不能为空")
+        public String password;
+    }
+
+    @Data
+    public static class Register {
+        @NotBlank(message = "用户名不能为空")
+        @Size(min = 3, max = 20, message = "用户名长度须为 3-20 位")
+        public String username;
+
+        @NotBlank(message = "密码不能为空")
+        @Size(min = 6, max = 32, message = "密码长度须为 6-32 位")
+        public String password;
+
+        public String nickname;
+    }
+
+    @Data
+    public static class ConversationCreate {
+        public String title;
+
+        @Pattern(regexp = "fast|deep|auto", message = "模式只能是 fast、deep 或 auto")
+        public String mode;
+    }
+
+    @Data
+    public static class ConversationUpdate {
+        public String title;
+
+        @Pattern(regexp = "fast|deep|auto", message = "模式只能是 fast、deep 或 auto")
+        public String mode;
+    }
+
+    @Data
+    public static class ChatSend {
+        @NotNull(message = "会话 id 不能为空")
+        public Long conversationId;
+
+        @NotBlank(message = "问题不能为空")
+        public String question;
+
+        @Pattern(regexp = "fast|deep|auto", message = "模式只能是 fast、deep 或 auto")
+        public String mode;
+    }
+
+    @Data
+    public static class FileAudit {
+        @NotNull(message = "审核结果不能为空")
+        public Boolean approved;
+
+        public String remark;
+    }
+
+    /** 知识库管理：按文件名删除向量 */
+    @Data
+    public static class KbVectorDelete {
+        @NotBlank(message = "文件名不能为空")
+        public String fileName;
+    }
+
+    @Data
+    public static class UserStatus {
+        @NotNull(message = "状态不能为空")
+        public Integer status;
+    }
+
+    @Data
+    public static class UserRole {
+        @NotBlank(message = "角色不能为空")
+        @Pattern(regexp = "USER|ADMIN|REVIEWER", message = "角色只能是 USER、ADMIN 或 REVIEWER")
+        public String role;
+    }
+
+    @Data
+    public static class UserDepartment {
+        @Size(max = 50, message = "部门名称最长 50 字")
+        public String department;
+    }
+
+    @Data
+    public static class UserPassword {
+        @NotBlank(message = "密码不能为空")
+        @Size(min = 6, max = 32, message = "密码长度须为 6-32 位")
+        public String password;
+    }
+
+    @Data
+    public static class Search {
+        @NotBlank(message = "查询内容不能为空")
+        public String query;
+
+        @Pattern(regexp = "fast|deep", message = "模式只能是 fast 或 deep")
+        public String mode;
+
+        /** 检索范围：content=按内容（默认），title=按标题 */
+        @Pattern(regexp = "content|title", message = "检索范围只能是 content 或 title")
+        public String scope;
+    }
+
+    /** 新增 / 编辑评测用例 */
+    @Data
+    public static class EvalCaseSave {
+        @NotBlank(message = "问题不能为空")
+        public String question;
+
+        /** 业务分组，如 故障类/协议类/校准规范类 */
+        public String groupName;
+
+        /** 预期标准答案，用于 BLEU / ROUGE */
+        public String expectedAnswer;
+
+        /** 期望召回文档，多个用逗号分隔 */
+        public String expectedDocs;
+
+        /** true/false 是否参与评测，留空视为 true */
+        public Boolean enabled;
+    }
+
+    /** 发起一次批量评测 */
+    @Data
+    public static class EvalRunCreate {
+        public String name;
+
+        @Pattern(regexp = "fast|deep", message = "模式只能是 fast 或 deep")
+        public String mode;
+
+        /** 检索指标截止位，默认 5 */
+        public Integer k;
+
+        /** 按分组筛选用例，可空表示全部 */
+        public String group;
+
+        /** 指定用例 id 列表，可空表示按分组/全部 */
+        public List<Long> caseIds;
+    }
+
+    /** 人工评测打分 */
+    @Data
+    public static class ManualScore {
+        @NotNull(message = "结果 id 不能为空")
+        public Long resultId;
+
+        /** 1-5 分，留空表示清除评分 */
+        public Integer score;
+
+        /** 错误类型：幻觉/召回错误/上下文丢失/答案正确等 */
+        public String errorType;
+
+        public String comment;
+    }
+
+    /** Token 配额分配 / 调整（管理员） */
+    @Data
+    public static class TokenQuota {
+        @NotBlank(message = "用户 id 不能为空")
+        public String userId;
+
+        /** 周期内可用 token 上限，0 表示不限 */
+        @NotNull(message = "配额不能为空")
+        public Integer quota;
+
+        public String username;
+
+        @Pattern(regexp = "day|month|total", message = "周期只能是 day、month 或 total")
+        public String period;
+
+        /** 1=启用配额限制，0=停用 */
+        public Integer status;
+    }
+}

@@ -1,0 +1,182 @@
+// 各业务模块 API，路径与字段严格遵循后端契约
+import { http } from './request';
+import type {
+  ChatMessage,
+  ChatMode,
+  Conversation,
+  EvalCase,
+  EvalResultItem,
+  EvalRun,
+  FileItem,
+  LoginResult,
+  PageData,
+  SearchResult,
+  Stats,
+  TokenDailyPoint,
+  TokenOverview,
+  TokenQuota,
+  TokenStatus,
+  TokenSummary,
+  TokenUsageRecord,
+  MyQuota,
+  UserInfo,
+  UserItem,
+  VectorStats,
+} from './types';
+
+/** 认证相关 */
+export const authApi = {
+  login: (data: { username: string; password: string }) =>
+    http.post<LoginResult>('/api/auth/login', data),
+  register: (data: { username: string; password: string; nickname: string }) =>
+    http.post<null>('/api/auth/register', data),
+  logout: () => http.post<null>('/api/auth/logout'),
+  me: () => http.get<UserInfo>('/api/auth/me'),
+};
+
+/** 会话相关（一个会话 = 一份独立 AI 记忆） */
+export const conversationApi = {
+  list: () => http.get<Conversation[]>('/api/conversations'),
+  create: (data?: { title?: string; mode?: ChatMode }) =>
+    http.post<Conversation>('/api/conversations', data ?? {}),
+  update: (id: number, data: { title?: string; mode?: ChatMode }) =>
+    http.put<Conversation>(`/api/conversations/${id}`, data),
+  remove: (id: number) => http.delete<null>(`/api/conversations/${id}`),
+  messages: (id: number) =>
+    http.get<ChatMessage[]>(`/api/conversations/${id}/messages`),
+};
+
+/** 文件相关 */
+export const fileApi = {
+  upload: (file: File) => http.upload<FileItem>('/api/files', file),
+  list: (params: { status?: string; page: number; size: number }) =>
+    http.get<PageData<FileItem>>('/api/files', params),
+  remove: (id: number) => http.delete<null>(`/api/files/${id}`),
+  download: (id: number, fileName: string) =>
+    http.download(`/api/files/${id}/download`, fileName),
+  /** 预览文件全文纯文本 */
+  content: (id: number) =>
+    http.get<{ fileName: string; content: string; format: string; truncated: boolean }>(
+      `/api/files/${id}/content`,
+    ),
+  /** 全部已登记文件名：用于识别 AI 回答中的来源文件并生成预览链接 */
+  names: () => http.get<string[]>('/api/files/names'),
+  /** 检索结果按 fileName 预览全文（不依赖文件登记 id，游离文件也可用） */
+  documentContent: (fileName: string) =>
+    http.get<{ fileName: string; content: string; format: string; truncated: boolean; source: string }>(
+      '/api/search/document-content',
+      { file_name: fileName },
+    ),
+};
+
+/** 审核相关（仅 ADMIN） */
+export const auditApi = {
+  pending: (params: { page: number; size: number }) =>
+    http.get<PageData<FileItem>>('/api/files/pending', params),
+  audit: (id: number, data: { approved: boolean; remark?: string }) =>
+    http.post<null>(`/api/files/${id}/audit`, data),
+};
+
+/** 知识库检索 */
+export const searchApi = {
+  search: (data: { query: string; mode: ChatMode; scope: 'content' | 'title' }) =>
+    http.post<SearchResult[]>('/api/search', data),
+};
+
+/** 用户管理（仅 ADMIN） */
+export const userApi = {
+  list: (params: { page: number; size: number; keyword?: string }) =>
+    http.get<PageData<UserItem>>('/api/users', params),
+  updateStatus: (id: number, status: 0 | 1) =>
+    http.put<null>(`/api/users/${id}/status`, { status }),
+  updateRole: (id: number, role: 'USER' | 'ADMIN' | 'REVIEWER') =>
+    http.put<null>(`/api/users/${id}/role`, { role }),
+  updateDepartment: (id: number, department: string) =>
+    http.put<null>(`/api/users/${id}/department`, { department }),
+  resetPassword: (id: number, password: string) =>
+    http.put<null>(`/api/users/${id}/password`, { password }),
+};
+
+/** 统计 */
+// --------------------------- 知识库管理（管理员） --------------------------- //
+
+/** 管理端知识库接口：全部文件、向量库清单、删向量、清空向量、触发增量入库 */
+export const adminKbApi = {
+  files: (params: { status?: string; page: number; size: number }) =>
+    http.get<PageData<FileItem>>('/api/admin/kb/files', params),
+  vectors: () => http.get<VectorStats>('/api/admin/kb/vectors'),
+  deleteVector: (fileName: string) =>
+    http.post<void>('/api/admin/kb/vectors/delete', { fileName }),
+  clearVectors: () => http.post<void>('/api/admin/kb/vectors/clear'),
+  ingest: () => http.post<void>('/api/admin/kb/ingest'),
+  ingestStatus: () =>
+    http.get<{ running: boolean; lastResult?: string; lastTime?: string }>(
+      '/api/admin/kb/ingest-status',
+    ),
+  /** 把向量库中已有但无记录的存量语料补登到文件管理 */
+  syncFiles: () => http.post<number>('/api/admin/kb/sync-files'),
+  removeFile: (id: number) => http.delete<void>(`/api/admin/kb/files/${id}`),
+};
+
+export const statsApi = {
+  get: () => http.get<Stats>('/api/stats'),
+};
+
+/** 评测 & 质控（仅 ADMIN） */
+export const evalApi = {
+  groups: () => http.get<string[]>('/api/eval/groups'),
+  cases: (params: { group?: string; keyword?: string; page: number; size: number }) =>
+    http.get<PageData<EvalCase>>('/api/eval/cases', params),
+  createCase: (data: Partial<EvalCase>) => http.post<EvalCase>('/api/eval/cases', data),
+  updateCase: (id: number, data: Partial<EvalCase>) =>
+    http.put<EvalCase>(`/api/eval/cases/${id}`, data),
+  deleteCase: (id: number) => http.delete<null>(`/api/eval/cases/${id}`),
+
+  runs: (params: { page: number; size: number }) =>
+    http.get<PageData<EvalRun>>('/api/eval/runs', params),
+  runDetail: (id: number) => http.get<EvalRun>(`/api/eval/runs/${id}`),
+  createRun: (data: {
+    name?: string;
+    mode: ChatMode;
+    k?: number;
+    group?: string;
+    caseIds?: number[];
+  }) => http.post<EvalRun>('/api/eval/runs', data),
+  deleteRun: (id: number) => http.delete<null>(`/api/eval/runs/${id}`),
+
+  score: (
+    resultId: number,
+    data: { score?: number; errorType?: string; comment?: string },
+  ) => http.put<EvalResultItem>(`/api/eval/results/${resultId}/score`, data),
+};
+
+/** Token 计量与配额中台 */
+export const tokenApi = {
+  /** 计量与降本开关 */
+  status: () => http.get<TokenStatus>('/api/token/status'),
+  /** 管理员总览：全局用量 + 配额清单 */
+  overview: (days = 30) => http.get<TokenOverview>('/api/token/overview', { days }),
+  /** 用量汇总（管理员可传 userId 查他人） */
+  summary: (days = 30, userId?: string) =>
+    http.get<TokenSummary>('/api/token/usage/summary', { days, userId }),
+  /** 调用明细流水 */
+  records: (params: { limit?: number; offset?: number; scene?: string }) =>
+    http.get<{ records: TokenUsageRecord[] }>('/api/token/usage/records', params),
+  /** 按天用量曲线 */
+  daily: (days = 30) => http.get<{ series: TokenDailyPoint[] }>('/api/token/usage/daily', { days }),
+  /** 我的配额 */
+  myQuota: () => http.get<MyQuota>('/api/quota'),
+  /** 全部用户配额（管理员） */
+  quotaList: () => http.get<{ quotas: TokenQuota[] }>('/api/admin/quota'),
+  /** 管理员分配 / 调整配额 */
+  assignQuota: (data: {
+    userId: string;
+    quota: number;
+    username?: string;
+    period?: string;
+    status?: number;
+  }) => http.post<{ quota: TokenQuota; operator: string }>('/api/admin/quota', data),
+  /** 管理员把某用户当前周期已用量清零 */
+  resetQuota: (userId: string) =>
+    http.post<{ userId: string; reset: boolean }>(`/api/admin/quota/${userId}/reset`),
+};

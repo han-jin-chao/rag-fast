@@ -1,0 +1,296 @@
+// 与后端 API 契约对应的类型定义
+
+/** 统一响应结构 */
+export interface ApiResponse<T = unknown> {
+  code: number;
+  message: string;
+  data: T;
+}
+
+/** 分页数据结构 */
+export interface PageData<T> {
+  records: T[];
+  total: number;
+}
+
+/** 用户信息 */
+export interface UserInfo {
+  id: number;
+  username: string;
+  nickname: string;
+  role: 'USER' | 'ADMIN' | 'REVIEWER';
+  department?: string;
+}
+
+/** 登录返回 */
+export interface LoginResult {
+  token: string;
+  user: UserInfo;
+}
+
+/** 聊天模式 */
+export type ChatMode = 'fast' | 'deep' | 'auto';
+
+/** 会话 */
+export interface Conversation {
+  id: number;
+  title: string;
+  mode: ChatMode;
+  createTime: string;
+  updateTime: string;
+}
+
+/** 历史消息 */
+export interface ChatMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  /** Agent 工具调用 / 分流 / 告警轨迹（JSON 反序列化后的数组） */
+  trace?: any[];
+  createTime: string;
+}
+
+/** 文件状态 */
+export type FileStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'INGESTED';
+
+/** 文件记录 */
+export interface FileItem {
+  id: number;
+  fileName: string;
+  fileSize: number;
+  status: FileStatus;
+  auditRemark?: string;
+  ingested?: number;
+  /** 上传人昵称（管理端列表返回） */
+  uploaderName?: string;
+  createTime: string;
+}
+
+// --------------------------- 知识库管理（管理员） --------------------------- //
+
+/** 向量库中的单个文件 */
+export interface VectorFileItem {
+  fileName: string;
+  /** 该文件的向量块数 */
+  chunks: number;
+}
+
+/** 向量库统计 */
+export interface VectorStats {
+  files: VectorFileItem[];
+  fileCount: number;
+  chunkCount: number;
+}
+
+/** 检索结果条目 */
+/** 知识库检索结果：文件级聚合（每个文件一条），可预览全文 / 下载 */
+export interface SearchResult {
+  fileName: string;
+  /** KbFile.id，游离文件（未走上传流程）为 null；预览/下载按 fileName 进行，不依赖此字段 */
+  fileId: number | null;
+  score: number;
+  /** 命中片段（内容检索=最高分块文本；标题检索为空） */
+  snippet: string;
+  matchType: 'content' | 'title';
+}
+
+/** 用户管理记录 */
+export interface UserItem {
+  id: number;
+  username: string;
+  nickname: string;
+  role: 'USER' | 'ADMIN' | 'REVIEWER';
+  department?: string;
+  status: 0 | 1;
+  createTime: string;
+}
+
+/** 统计数据 */
+export interface Stats {
+  userCount: number;
+  fileCount: number;
+  conversationCount: number;
+  pendingCount: number;
+}
+
+// --------------------------- 评测 & 质控 --------------------------- //
+
+/** 评测用例 */
+export interface EvalCase {
+  id: number;
+  groupName: string;
+  question: string;
+  expectedAnswer?: string;
+  /** 期望召回文档，多个用逗号分隔 */
+  expectedDocs?: string;
+  /** 1 参与评测 / 0 停用 */
+  enabled: number;
+  createTime: string;
+}
+
+export type EvalRunStatus = 'RUNNING' | 'DONE' | 'FAILED';
+
+/** 分组统计 */
+export interface EvalGroupStat {
+  total: number;
+  passed: number;
+  passRate: number | null;
+  avgRecall: number | null;
+  avgHallucination: number | null;
+}
+
+/** 评测聚合指标（来自 AI 服务） */
+export interface EvalMetrics {
+  total: number;
+  passed: number;
+  passRate: number | null;
+  avgRecall: number | null;
+  avgPrecision: number | null;
+  avgMrr: number | null;
+  avgBleu: number | null;
+  avgRouge: number | null;
+  avgCitation: number | null;
+  avgHallucination: number | null;
+  byGroup: Record<string, EvalGroupStat>;
+  mode?: string;
+  k?: number;
+  totalLatencyMs?: number;
+}
+
+/** 评测逐条结果 */
+export interface EvalResultItem {
+  id: number;
+  runId: number;
+  caseId: number | null;
+  groupName: string;
+  question: string;
+  expectedAnswer?: string;
+  expectedDocs?: string;
+  rankedDocs?: string;
+  answer: string;
+  recallAtK: number | null;
+  precisionAtK: number | null;
+  mrr: number | null;
+  hitAtK: number | null;
+  citationAccuracy: number | null;
+  hallucinationRate: number | null;
+  unsupported?: string;
+  bleu: number | null;
+  rougeL: number | null;
+  passed: boolean;
+  failReason?: string | null;
+  errorMsg?: string | null;
+  latencyMs: number | null;
+  manualScore?: number | null;
+  manualErrorType?: string | null;
+  manualComment?: string | null;
+}
+
+/** 评测批次（results 仅详情接口返回） */
+export interface EvalRun {  id: number;
+  name: string;
+  status: EvalRunStatus;
+  mode: ChatMode;
+  k: number;
+  caseCount: number;
+  passCount: number;
+  passRate: number | null;
+  avgRecall: number | null;
+  avgPrecision: number | null;
+  avgMrr: number | null;
+  avgBleu: number | null;
+  avgRouge: number | null;
+  avgCitation: number | null;
+  avgHallucination: number | null;
+  errorMsg?: string | null;
+  createTime: string;
+  results: EvalResultItem[] | null;
+}
+
+// --------------------------- Token 计量与配额中台 --------------------------- //
+
+/** Token 计量开关与降本策略 */
+export interface TokenStatus {
+  enabled: boolean;
+  quotaEnabled: boolean;
+  quotaPeriod: string;
+  quotaDefault: number;
+  trimContext: boolean;
+  contextTokenBudget: number;
+  cacheEnabled: boolean;
+  cacheSimilarity: number;
+  dbPath: string;
+  role: string;
+}
+
+/** 用量汇总 */
+export interface TokenSummary {
+  days: number;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cacheHits: number;
+  byScene: { scene: string; calls: number; tokens: number }[];
+  byUser: { user_id: string; username: string; tokens: number; calls: number }[];
+}
+
+/** 调用明细流水（一条 = 一次模型调用） */
+export interface TokenUsageRecord {
+  id: number;
+  ts: number;
+  user_id: string;
+  username: string;
+  role: string;
+  department: string;
+  scene: string;
+  mode: string;
+  thread_id: string;
+  run_id: string;
+  model: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  latency_ms: number;
+  cache_hit: number;
+}
+
+/** 按天用量 */
+export interface TokenDailyPoint {
+  day: string;
+  tokens: number;
+  calls: number;
+}
+
+/** 用户配额 */
+export interface TokenQuota {
+  user_id: string;
+  username: string;
+  quota: number;
+  used: number;
+  period: string;
+  period_key: string;
+  status: number;
+  effectiveUsed: number;
+  remaining: number;
+}
+
+/** 我的配额与周期余量 */
+export interface MyQuota {
+  allowed: boolean;
+  userId: string;
+  quota: number;
+  used: number;
+  estimated: number;
+  remaining: number;
+  period: string;
+  periodKey: string;
+  enabled: boolean;
+}
+
+/** 管理员总览 */
+export interface TokenOverview {
+  status: TokenStatus;
+  summary: TokenSummary;
+  quotas: TokenQuota[];
+}

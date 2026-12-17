@@ -1,0 +1,58 @@
+# ============ Python ============
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ============ 数据与密钥（运行时产物，不入库） ============
+data/
+meter_kb/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+tokens.db
+llm.json
+.env
+.env.*
+!.env.example
+
+# ============ Node / 前端构建 ============
+node_modules/
+meter-kb-platform/front/dist/
+meter-kb-platform/front/.vite/
+*.tsbuildinfo
+
+# ============ Java 构建 ============
+meter-kb-platform/backend/target/
+.meter-m2/
+.m2/
+
+# ============ Docker / 本地运行 ============
+*.log
+logs/
+meter-kb-platform/searxng/core-data/
+
+# ============ IDE / 系统 ============
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# ============ 截图 / 临时 ============
+.screenshots/
+*.tmp
+tmp/
+temp/
+%TEMP%/

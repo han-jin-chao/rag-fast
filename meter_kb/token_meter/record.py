@@ -1,0 +1,179 @@
+"""LLM 调用埋点：LangChain 回调采集 token，异步入库。
+
+统一在 meter_kb/llm.py 的 make_chat_llm() 注入 UsageCallback，
+一次改造即可覆盖 agent / 摘要压缩 / 技能 / 投标审核 / 视觉 / 评测等全部调用点。
+"""
+
+import queue
+import threading
+import time
+
+from langchain_core.callbacks import BaseCallbackHandler
+
+from ..config import TOKEN_METER
+from .context import current
+from .store import TokenStore
+
+_store: TokenStore | None = None
+_queue: queue.Queue | None = None
+_flush_thread: threading.Thread | None = None
+_dropped = 0
+_lock = threading.Lock()
+
+
+def configure(db_path: str | None = None, queue_size: int | None = None,
+             flush_interval: float | None = None, flush_batch: int | None = None) -> TokenStore:
+    """初始化存储与后台落库线程（幂等）。"""
+    global _store, _queue, _flush_thread
+    with _lock:
+        if _store is None:
+            _store = TokenStore(db_path or TOKEN_METER["db_path"])
+        if _queue is None:
+            _queue = queue.Queue(maxsize=int(queue_size or TOKEN_METER["queue_size"]))
+        if _flush_thread is None or not _flush_thread.is_alive():
+            interval = float(flush_interval or TOKEN_METER["flush_interval"])
+            batch = int(flush_batch or TOKEN_METER["flush_batch"])
+
+            def _loop() -> None:
+                while True:
+                    time.sleep(interval)
+                    drain(batch)
+
+            _flush_thread = threading.Thread(
+                target=_loop, daemon=True, name="token-meter-flush"
+            )
+            _flush_thread.start()
+    return _store
+
+
+def get_store() -> TokenStore | None:
+    return _store
+
+
+def is_enabled() -> bool:
+    return bool(TOKEN_METER.get("enabled"))
+
+
+def _enqueue(row: dict) -> None:
+    global _dropped
+    if _queue is None:
+        return
+    try:
+        _queue.put_nowait(row)
+    except queue.Full:
+        _dropped += 1
+
+
+def drain(batch: int | None = None) -> int:
+    """把队列批量写入库，返回写入条数。"""
+    global _dropped
+    if _store is None or _queue is None:
+        return 0
+    batch = int(batch or TOKEN_METER["flush_batch"])
+    rows = []
+    while len(rows) < batch:
+        try:
+            rows.append(_queue.get_nowait())
+        except queue.Empty:
+            break
+    n = _store.insert_many(rows)
+    if _dropped:
+        print(f"  [Token] 队列溢出，丢弃 {_dropped} 条用量记录", flush=True)
+        _dropped = 0
+    return n
+
+
+def _as_int(obj, *keys) -> int:
+    for k in keys:
+        v = obj.get(k) if isinstance(obj, dict) else getattr(obj, k, None)
+        if isinstance(v, int):
+            return v
+    return 0
+
+
+def _extract_usage(response) -> tuple[dict, str]:
+    """从 LangChain LlmResult 提取 token 用量，兼容流式/非流式与多种元数据位置。"""
+    tu: dict = {}
+    model = ""
+    llm_output = getattr(response, "llm_output", None) or {}
+    if isinstance(llm_output, dict):
+        tu = llm_output.get("token_usage") or {}
+        model = llm_output.get("model_name") or ""
+    for gens in getattr(response, "generations", None) or []:
+        for gen in gens or []:
+            msg = getattr(gen, "message", None)
+            rm = (getattr(msg, "response_metadata", None) or {}) if msg is not None else {}
+            gi = getattr(gen, "generation_info", None) or {}
+            if not tu:
+                tu = rm.get("token_usage") or {}
+            if not tu:
+                tu = gi.get("usage_metadata") or gi.get("token_usage") or {}
+            if not model:
+                model = rm.get("model_name") or gi.get("model_name") or ""
+    prompt = _as_int(tu, "prompt_tokens", "input_tokens")
+    completion = _as_int(tu, "completion_tokens", "output_tokens")
+    total = _as_int(tu, "total_tokens")
+    if total == 0 and (prompt or completion):
+        total = prompt + completion
+    return {"prompt": prompt, "completion": completion, "total": total}, model
+
+
+def _base_row(ctx, scene: str, model: str, usage: dict, latency_ms: int,
+              cache_hit: bool = False) -> dict:
+    return {
+        "ts": time.time(),
+        "user_id": ctx.user_id or "anonymous",
+        "username": ctx.username or "",
+        "role": ctx.role or "USER",
+        "department": ctx.department or "",
+        "scene": scene or ctx.scene or "",
+        "mode": ctx.mode or "",
+        "thread_id": ctx.thread_id or "",
+        "run_id": ctx.run_id or "",
+        "model": model or "",
+        "prompt_tokens": usage.get("prompt", 0),
+        "completion_tokens": usage.get("completion", 0),
+        "total_tokens": usage.get("total", 0),
+        "latency_ms": latency_ms,
+        "cache_hit": 1 if cache_hit else 0,
+    }
+
+
+class UsageCallback(BaseCallbackHandler):
+    """采集单次 LLM 调用的 token 用量与耗时。"""
+
+    def __init__(self, scene: str = ""):
+        super().__init__()
+        self.scene = scene
+        self._starts: dict = {}
+
+    def on_llm_start(self, serialized, prompts, *, run_id, **kwargs) -> None:
+        self._starts[run_id] = time.time()
+
+    def on_llm_end(self, response, *, run_id, **kwargs) -> None:
+        started = self._starts.pop(run_id, None)
+        latency = int((time.time() - started) * 1000) if started else 0
+        usage, model = _extract_usage(response)
+        _enqueue(_base_row(current(), self.scene, model, usage, latency))
+
+    def on_llm_error(self, error, *, run_id, **kwargs) -> None:
+        started = self._starts.pop(run_id, None)
+        latency = int((time.time() - started) * 1000) if started else 0
+        _enqueue(_base_row(current(), self.scene, "", {"prompt": 0, "completion": 0, "total": 0},
+                           latency))
+
+
+def record_cache_hit(scene: str = "", question: str = "") -> None:
+    """缓存命中：不消耗 LLM token，但留一条记录用于统计命中率与节省量。"""
+    if not is_enabled():
+        return
+    _enqueue(_base_row(current(), scene, "cache", {"prompt": 0, "completion": 0, "total": 0}, 0,
+                       cache_hit=True))
+
+
+def record_manual(scene: str, model: str, usage: dict, latency_ms: int = 0,
+                  cache_hit: bool = False) -> None:
+    """供非 LangChain 路径手动记账（如 ragas judge）。"""
+    if not is_enabled():
+        return
+    _enqueue(_base_row(current(), scene, model, usage, latency_ms, cache_hit))

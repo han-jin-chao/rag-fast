@@ -1,0 +1,181 @@
+"""分流策略：本地直答 / 投标审核 / 域内域外路由 / auto 模式 RAG 与 Agent 选择。
+
+从 routers/chat.py 抽离，属业务策略层：改分流规则只需动本文件，不碰 SSE 传输代码。
+"""
+
+from app_state import state
+from meter_kb.bid_review import build_kb_context, is_bid_review_request, review_stream
+from meter_kb.clock import answer_time_question, now_context
+from meter_kb.config import BID_REVIEW_DOC_CHARS, MAX_ATTACHMENT_CHARS
+from meter_kb.domain import is_meter_domain
+from meter_kb.retriever import build_retriever
+from meter_kb.skills import Principal, needs_human_confirmation
+from meter_kb.skills import registry as skill_registry
+from schemas import ChatRequest
+from services.agent_stream import agent_events
+from services.rag_direct import rag_events
+
+
+def _attachment_text(attachments, max_chars: int = MAX_ATTACHMENT_CHARS) -> str:
+    """拼接附件文本并做总长度截断，避免超长附件撑爆上下文与记忆压缩。"""
+    parts: list[str] = []
+    budget = max_chars
+    for a in attachments or []:
+        if not isinstance(a, dict) or not a.get("text"):
+            continue
+        if budget <= 0:
+            break
+        raw = str(a["text"])
+        piece = raw[:budget]
+        budget -= len(piece)
+        if len(piece) < len(raw):
+            piece += "\n…（附件内容过长已截断）"
+        parts.append(f"### 附件：{a.get('fileName', '未命名')}\n{piece}")
+    return "\n\n".join(parts)
+
+
+def _attachment_names(attachments) -> list[str]:
+    return [
+        str(a.get("fileName", ""))
+        for a in (attachments or [])
+        if isinstance(a, dict) and a.get("fileName")
+    ]
+
+
+def _compose_question(question: str, attachments) -> str:
+    """把附件文本拼到问题后面，供本轮检索与回答参考（不写入知识库）。"""
+    attach = _attachment_text(attachments)
+    if not attach:
+        return question
+    return question + "\n\n【用户附件内容（仅本轮回答参考，不写入知识库）】\n" + attach
+
+
+def answer_events(req: ChatRequest, answer_parts: list[str]):
+    """完整分流优先级：本地时间直答 → 投标文件审核 → 域外联网 → 域内 RAG/Agent。"""
+    original = (req.question or "").strip()
+
+    # 1) 日期/时间类问题本地直答：毫秒级返回，不走 Agent 和联网
+    time_answer = answer_time_question(original)
+    if time_answer:
+        yield {
+            "type": "route",
+            "mode": "rag",
+            "reason": "本地时间直答（不调用模型与联网）",
+        }
+        answer_parts.append(time_answer)
+        yield {"type": "delta", "content": time_answer}
+        return
+
+    # 2) 投标文件 / 技术规范书合规审核：上传文档 + 审核意图时进入结构化审核流程
+    names = _attachment_names(req.attachments)
+    bid_doc = _attachment_text(req.attachments, BID_REVIEW_DOC_CHARS)
+    if not bid_doc and len(original) > 400:
+        bid_doc = original  # 长文本直接粘贴在提问里
+    if is_bid_review_request(original, names, has_document=bool(bid_doc)):
+        if bid_doc:
+            bid_skill = skill_registry.get("bid_review")
+            if bid_skill is not None and needs_human_confirmation(bid_skill):
+                msg = (
+                    "投标文件合规审核属于需人工确认的高风险流程，普通对话中不能自动执行。"
+                    "请前往左侧「投标合规审核」菜单上传文件，勾选确认后由复核员或管理员运行。"
+                )
+                yield {
+                    "type": "route",
+                    "mode": "agent",
+                    "reason": "投标审核需人工确认，已转独立审核菜单",
+                }
+                answer_parts.append(msg)
+                yield {"type": "delta", "content": msg}
+                return
+            yield {
+                "type": "route",
+                "mode": "agent",
+                "reason": "投标文件/技术规范书合规审核",
+            }
+            kb_context = build_kb_context(build_retriever(state.index, "fast"), bid_doc)
+            for chunk in review_stream(original, bid_doc, kb_context):
+                answer_parts.append(chunk)
+                yield {"type": "delta", "content": chunk}
+            return
+        msg = (
+            "请先上传需要审核的投标文件 / 技术规范书（支持 docx、pdf、xlsx、txt 等格式），"
+            "再发送「审核」请求。"
+        )
+        answer_parts.append(msg)
+        yield {"type": "delta", "content": msg}
+        return
+
+    full_question = _compose_question(original, req.attachments)
+    req = req.model_copy(update={"question": full_question})
+    domain_out = not is_meter_domain(original)
+
+    # 2.5) 企业技能前置确定性路由：命中触发词后强制加载技能，并隔离可用工具白名单
+    if not domain_out:
+        principal = Principal(
+            user_id=req.user_id,
+            username=req.username,
+            role=req.role,
+            department=req.department,
+        )
+        matched = [
+            (skill, score)
+            for skill, score in skill_registry.match(original, principal=principal)
+            if skill.id != "bid_review"
+        ]
+        if matched:
+            skill = matched[0][0]
+            if needs_human_confirmation(skill):
+                msg = (
+                    f"「{skill.name}」属于需人工确认的流程，已阻止在普通对话中自动执行。"
+                    f"请前往左侧「技能中心」打开该技能，核对输入后由有权限的人员确认运行。"
+                )
+                yield {
+                    "type": "route",
+                    "mode": "agent",
+                    "reason": f"命中企业技能：{skill.name}（需人工确认，转技能中心）",
+                }
+                answer_parts.append(msg)
+                yield {"type": "delta", "content": msg}
+                return
+            skill_mode = "deep" if req.mode == "deep" else "fast"
+            yield {
+                "type": "route",
+                "mode": "agent",
+                "reason": f"命中企业技能：{skill.name}（前置强制加载，工具白名单隔离）",
+            }
+            yield from agent_events(
+                req, skill_mode, answer_parts, domain_out=False, skill=skill
+            )
+            return
+
+    if domain_out:
+        yield {
+            "type": "route",
+            "mode": "agent",
+            "reason": "域外问题，转 Agent 联网回答",
+        }
+        # 域外问题用 fast 模式（不精排），并把当前系统时间注入上下文
+        agent_req = req.model_copy(
+            update={"question": f"[{now_context()}]\n{full_question}"}
+        )
+        yield from agent_events(agent_req, "fast", answer_parts, domain_out=True)
+        return
+    if req.mode == "auto":
+        nodes = build_retriever(state.index, "fast").retrieve(req.question)
+        if nodes:
+            files = []
+            for n in nodes:
+                fn = n.node.metadata.get("file_name", "")
+                if fn and fn not in files:
+                    files.append(fn)
+            yield {"type": "route", "mode": "rag", "files": files[:5]}
+            yield from rag_events(req.question, nodes, answer_parts)
+        else:
+            yield {
+                "type": "route",
+                "mode": "agent",
+                "reason": "知识库无直接命中，转 Agent 多步排查",
+            }
+            yield from agent_events(req, "deep", answer_parts, domain_out=False)
+    else:
+        yield from agent_events(req, req.mode, answer_parts, domain_out=False)

@@ -1,0 +1,117 @@
+# meter-kb 全栈部署 —— 目标服务器版（172.16.10.14）
+# 与本地版 docker-compose.yml 的区别：
+#   1. Milvus / SQL Server 不在本机，在开发机 172.0.0.216 → 所有 host.docker.internal 换成 172.0.0.216
+#   2. .meter-kb 挂载从 Windows 绝对路径改成项目内相对路径 ./.meter-kb（Linux 不认 C:\...）
+#   3. 其余逻辑与本地版完全一致
+#
+# 用法（在 172.16.10.14 上、项目根目录执行）：
+#   docker compose -f docker-compose.server.yml build
+#   docker compose -f docker-compose.server.yml up -d
+#   docker compose -f docker-compose.server.yml logs -f ai-service
+
+services:
+  redis:
+    image: hub.rat.dev/library/redis:7-alpine
+    container_name: meter-redis-app
+    restart: unless-stopped
+
+  # 独立 MCP Server：电表规则工具以 streamable_http 暴露，供 AI 服务及跨团队系统复用
+  mcp-server:
+    build:
+      context: .
+      dockerfile: meter-kb-platform/ai-service/Dockerfile
+    container_name: meter-mcp-server
+    working_dir: /app
+    command: ["python", "-X", "utf8", "-m", "meter_kb.mcp_server", "--transport", "http", "--port", "8765"]
+    ports:
+      - "8765:8765"
+    environment:
+      MCP_AUDIT_LOG: /app/data/mcp_audit.jsonl
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./data:/app/data
+      - ./meter_kb/config.py:/app/meter_kb/config.py:ro
+    healthcheck:
+      # streamable_http 对普通 GET 返回 406，curl 不带 -f 时仍算连通
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://127.0.0.1:8765/mcp"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  ai-service:
+    build:
+      context: .
+      dockerfile: meter-kb-platform/ai-service/Dockerfile
+    container_name: meter-ai-service
+    ports:
+      - "8001:8001"
+    environment:
+      MEMORY_BACKEND: sqlserver
+      MSSQL_SERVER: 172.0.0.216          # 改①：开发机 SQL Server
+      MSSQL_PORT: "1433"
+      MSSQL_DATABASE: meter_kb_platform
+      MSSQL_USER: sa
+      MSSQL_PASSWORD: sa_123
+      MSSQL_DRIVER: "ODBC Driver 18 for SQL Server"
+      MILVUS_URI: http://172.0.0.216:19530   # 改②：开发机 Milvus
+      MILVUS_TOKEN: "root:Milvus"
+      # MCP：走独立 mcp-server 容器的 streamable_http
+      MCP_TRANSPORT: streamable_http
+      MCP_URL: http://mcp-server:8765/mcp
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./data:/app/data
+      # 唯一配置文件（模型 / 检索 / 记忆等全部配置）；改完 docker compose -f docker-compose.server.yml restart ai-service 即生效
+      - ./meter_kb/config.py:/app/meter_kb/config.py:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - redis
+      - mcp-server
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./meter-kb-platform/backend
+      dockerfile: Dockerfile
+    container_name: meter-backend
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:sqlserver://172.0.0.216:1433;databaseName=meter_kb_platform;encrypt=false;trustServerCertificate=true"   # 改④
+      SPRING_DATASOURCE_USERNAME: sa
+      SPRING_DATASOURCE_PASSWORD: sa_123
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      APP_AI_BASE_URL: http://ai-service:8001
+      APP_UPLOAD_DIR: /app/uploads
+      APP_DOCS_DIR: /app/data/docs
+      APP_JWT_SECRET: meter-kb-platform-jwt-secret-key-2024-change-in-production
+    volumes:
+      - ./meter-kb-platform/uploads:/app/uploads
+      # 文档目录：后端审核通过后要复制文件进来，必须可写（ai-service 通过 ./data 同样可见）
+      - ./data/docs:/app/data/docs
+      - ./meter-kb-platform/backend/target/meter-kb-platform-1.0.0.jar:/app/app.jar:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - ai-service
+      - redis
+    restart: unless-stopped
+
+  front:
+    build:
+      context: ./meter-kb-platform/front
+      dockerfile: Dockerfile
+    container_name: meter-front
+    ports:
+      - "5173:80"
+    volumes:
+      - ./meter-kb-platform/front/dist:/usr/share/nginx/html:ro
+      # nginx 配置挂载：容器重建 backend 后自动刷新 DNS，避免 502
+      - ./meter-kb-platform/front/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
