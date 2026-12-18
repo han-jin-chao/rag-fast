@@ -214,7 +214,7 @@ python -X utf8 -m meter_kb.token_meter.benchmark
 
 ## 7. 上线步骤
 
-1. **镜像重建**：`meter_kb` 与 `ai-service` 有代码改动，需重建 `meter-ai-service` 镜像；后端新增 `TokenController` 需重建 backend 镜像。
+1. **镜像重建**：改 Python / `meter_kb` → `docker compose up -d --build ai-service`；改后端 → `docker compose up -d --build backend`（多阶段构建，无需本地 Maven）。
 2. **开启计量**：保持默认（已开），观察 1~2 天用量数据。
 3. **调优**：按全局看板确认裁剪预算与缓存阈值的实际收益。
 4. **开启限额**：确认数据合理后 `TOKEN_QUOTA_ENABLED=true`，按部门/角色分配配额。
