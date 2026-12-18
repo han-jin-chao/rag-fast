@@ -40,8 +40,9 @@ springdoc:
 # 业务自定义配置（AppProperties 绑定）
 app:
   ai-base-url: http://localhost:8001
-  upload-dir: d:/韩锦超/工作任务/创新/rag-fast/meter-kb-platform/uploads
-  docs-dir: d:/韩锦超/工作任务/创新/rag-fast/data/docs
+  # 本地开发默认相对 backend 目录；Docker 部署由 APP_UPLOAD_DIR / APP_DOCS_DIR 覆盖
+  upload-dir: ${APP_UPLOAD_DIR:../uploads}
+  docs-dir: ${APP_DOCS_DIR:../../data/docs}
   jwt-secret: meter-kb-platform-jwt-secret-key-2024-change-in-production
   jwt-expire-hours: 24
 

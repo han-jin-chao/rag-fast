@@ -45,11 +45,15 @@ public class ChatController {
             @RequestParam("conversationId") Long conversationId,
             @RequestParam("question") String question,
             @RequestParam(value = "mode", required = false) String mode,
+            @RequestParam(value = "evalMode", required = false) Boolean evalMode,
+            @RequestParam(value = "multi", required = false) Boolean multi,
             @RequestParam(value = "files", required = false) List<MultipartFile> files) {
         Requests.ChatSend req = new Requests.ChatSend();
         req.setConversationId(conversationId);
         req.setQuestion(question);
         req.setMode(mode == null || mode.isBlank() ? "auto" : mode);
+        req.setEvalMode(Boolean.TRUE.equals(evalMode));
+        req.setMulti(Boolean.TRUE.equals(multi));
         List<Map<String, String>> attachments = aiClient.extractAttachments(
                 files == null ? List.of() : files);
         return chatService.stream(req, attachments);

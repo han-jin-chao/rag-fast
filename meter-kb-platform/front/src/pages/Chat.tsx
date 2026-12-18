@@ -10,6 +10,7 @@ import {
   Segmented,
   Space,
   Spin,
+  Switch,
   Tag,
   Tooltip,
   Typography,
@@ -17,20 +18,25 @@ import {
   message,
 } from 'antd';
 import {
+  ClusterOutlined,
   CommentOutlined,
   DeleteOutlined,
   DownloadOutlined,
+  ExperimentOutlined,
   PaperClipOutlined,
   PlusOutlined,
   SendOutlined,
   StopOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { conversationApi, fileApi } from '../api';
+import { chatEvalApi, conversationApi, fileApi } from '../api';
 import { chatStream, chatStreamAttachments, type ChatStreamEvent } from '../api/chat';
 import type { ChatMode, Conversation } from '../api/types';
+import { useAuth } from '../context/AuthContext';
+import EvalRunReportModal from '../components/EvalRunReportModal';
 
 /** 文件名在文本中的命中区间 */
 interface NameHit {
@@ -152,7 +158,27 @@ interface ToolTrace {
   reason?: string;
   warn?: string;
   valid?: boolean;
+  /** 多 Agent 协作：角色名（调度/检索/撰写/评审） */
+  agent?: string;
+  /** 多 Agent 协作：事件类型（dispatch / agent_start / agent_end / tool） */
+  kind?: string;
+  /** 多 Agent 协作：事件文本 */
+  text?: string;
+  /** 多 Agent 协作：调度决策的下一跳 */
+  next?: string;
+  /** 命中的企业技能名称 / 版本（历史消息回显用） */
+  skillName?: string;
+  skillVersion?: string;
 }
+
+/** 多 Agent 事件类型 → 中文说明 */
+const MA_KIND_LABELS: Record<string, string> = {
+  dispatch: '任务分发',
+  agent_start: '角色开始',
+  agent_end: '角色完成',
+  tool: '取证/工具',
+  warn: '告警',
+};
 
 /** 页面本地消息结构（历史消息 + 流式消息统一渲染） */
 interface LocalMessage {
@@ -163,6 +189,14 @@ interface LocalMessage {
   /** 用户本轮附带的附件名（仅本地展示） */
   attachments?: string[];
   streaming?: boolean;
+  /** 评测轨迹 id（评测模式开启时由后端回传/回填） */
+  traceId?: number;
+  /** 该轨迹是否已沉淀为用例 */
+  promoted?: boolean;
+  /** 该轮用户问题（仅 assistant 消息，用于沉淀用例时展示） */
+  question?: string;
+  /** 本轮命中的企业技能（用于在回答上方显示「已加载技能」标签） */
+  skill?: { name: string; version: string };
 }
 
 let msgSeq = 0;
@@ -194,6 +228,16 @@ function renderTraceLabel(tool: ToolTrace) {
     return (
       <Typography.Text type="warning" style={{ fontSize: 12 }}>
         {tool.warn}
+      </Typography.Text>
+    );
+  }
+  if (tool.agent) {
+    const kindLabel = MA_KIND_LABELS[tool.kind ?? ''] ?? tool.kind ?? '';
+    return (
+      <Typography.Text style={{ fontSize: 12 }}>
+        <ClusterOutlined /> {tool.agent}
+        {kindLabel ? ` · ${kindLabel}` : ''}
+        {tool.next ? ` → ${tool.next}` : ''}
       </Typography.Text>
     );
   }
@@ -231,6 +275,9 @@ function renderTraceContent(tool: ToolTrace) {
       </Typography.Text>
     );
   }
+  if (tool.agent) {
+    return <pre style={tracePreStyle}>{tool.text || '（无内容）'}</pre>;
+  }
   if (tool.mode && !tool.name) {
     return (
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -258,9 +305,28 @@ export default function ChatPage() {
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [mode, setMode] = useState<ChatMode>('fast');
+  // 评测模式：开启后本轮问答会被记录为评测轨迹，可一键沉淀为回归用例（记住上次选择）
+  const [evalMode, setEvalMode] = useState(
+    () => localStorage.getItem('chat.evalMode') === '1'
+  );
+  // 多 Agent 协作模式：开启后本轮问题交给「调度/检索/撰写/评审」多角色协作图处理（记住上次选择）
+  const [multi, setMulti] = useState(
+    () => localStorage.getItem('chat.multi') === '1'
+  );
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
+
+  // 沉淀用例弹窗
+  const [promoteTarget, setPromoteTarget] = useState<LocalMessage | null>(null);
+  const [promoteGroup, setPromoteGroup] = useState('通用');
+  const [promoteAnswer, setPromoteAnswer] = useState('');
+  const [promoteSubmitting, setPromoteSubmitting] = useState(false);
+
+  // 一键评测本次对话（仅管理员）：把当前会话的评测轨迹跑成评测批次
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [convReportRunId, setConvReportRunId] = useState<number | null>(null);
 
   // 来源文件预览
   const [preview, setPreview] = useState<{ fileName: string } | null>(null);
@@ -276,24 +342,39 @@ export default function ChatPage() {
   const currentIdRef = useRef<number | null>(null);
   // 当前进行中的流所属会话 id
   const activeConvIdRef = useRef<number | null>(null);
+  // 本轮问题：评测模式下用于回填轨迹 id
+  const pendingQuestionRef = useRef<string>('');
 
   const current = conversations.find((c) => c.id === currentId) ?? null;
 
   // 加载历史消息并切换到指定会话
   const selectConversation = useCallback(async (conv: Conversation) => {
+    // 切换会话时中止上一轮生成：旧流事件与评测轨迹回填不再落到新会话
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+      activeConvIdRef.current = -1;
+    }
     setCurrentId(conv.id);
     setMode(conv.mode);
     setHistoryLoading(true);
     try {
       const history = await conversationApi.messages(conv.id);
       setMessages(
-        history.map((m) => ({
-          key: `history-${m.id}`,
-          role: m.role,
-          content: m.content,
-          // 历史消息回显后端落库的 Agent 决策轨迹（工具调用 / 分流 / 告警）
-          tools: (m.trace as ToolTrace[]) || [],
-        }))
+        history.map((m) => {
+          const traceTools = (m.trace as ToolTrace[]) || [];
+          // 从落库轨迹里恢复本轮命中的技能，保证刷新/重进后仍显示「已加载技能」
+          const skillEntry = traceTools.find((t) => t.skillName);
+          return {
+            key: `history-${m.id}`,
+            role: m.role,
+            content: m.content,
+            tools: traceTools,
+            skill: skillEntry?.skillName
+              ? { name: skillEntry.skillName, version: skillEntry.skillVersion ?? '' }
+              : undefined,
+          };
+        })
       );
     } finally {
       setHistoryLoading(false);
@@ -321,6 +402,15 @@ export default function ChatPage() {
     loadConversations(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 开关选择写入本地存储，切换页面/刷新后保持
+  useEffect(() => {
+    localStorage.setItem('chat.evalMode', evalMode ? '1' : '0');
+  }, [evalMode]);
+
+  useEffect(() => {
+    localStorage.setItem('chat.multi', multi ? '1' : '0');
+  }, [multi]);
 
   // 加载已登记文件名清单（失败不阻塞问答）
   useEffect(() => {
@@ -412,9 +502,12 @@ export default function ChatPage() {
     }
     switch (event.type) {
       case 'route':
-        // 路由分流：告知本轮走的是纯 RAG 直答还是 Agent
+        // 路由分流：告知本轮走的是纯 RAG 直答还是 Agent；命中技能时记录技能标签
         updateLastAssistant((m) => ({
           ...m,
+          skill: event.skillName
+            ? { name: event.skillName, version: event.skillVersion ?? '' }
+            : m.skill,
           tools: [
             ...m.tools,
             {
@@ -424,6 +517,8 @@ export default function ChatPage() {
                 (event.files && event.files.length
                   ? `命中 ${event.files.length} 个文件`
                   : ''),
+              skillName: event.skillName,
+              skillVersion: event.skillVersion,
             },
           ],
         }));
@@ -466,12 +561,31 @@ export default function ChatPage() {
           return { ...m, tools };
         });
         break;
+      case 'ma':
+        // 多 Agent 协作事件：调度决策 / 角色起止 / 取证工具，按角色追加到轨迹
+        updateLastAssistant((m) => ({
+          ...m,
+          tools: [
+            ...m.tools,
+            {
+              agent: event.agent,
+              kind: event.kind,
+              text: event.text,
+              next: event.next,
+            },
+          ],
+        }));
+        break;
       case 'delta':
         // 回答增量文本，逐字追加
         updateLastAssistant((m) => ({ ...m, content: m.content + event.content }));
         break;
       case 'done':
         updateLastAssistant((m) => ({ ...m, streaming: false }));
+        break;
+      case 'eval_trace':
+        // 评测轨迹已记录：把 traceId 挂到本轮回答上（流可能已因 done 提前结束，缺失时由 send 回填）
+        updateLastAssistant((m) => (m.traceId ? m : { ...m, traceId: event.id }));
         break;
       case 'error':
         message.error(event.message || '回答生成失败');
@@ -480,11 +594,73 @@ export default function ChatPage() {
     }
   };
 
+  /** 评测模式下：流结束后回填本轮问题对应的轨迹 id（done 事件可能先于轨迹事件到达） */
+  const attachLatestTrace = async (question: string) => {
+    try {
+      const data = await chatEvalApi.list({ page: 1, size: 10 });
+      const trace = data.records.find((t) => t.question === question);
+      if (!trace) return;
+      setMessages((prev) => {
+        const next = [...prev];
+        for (let i = next.length - 1; i >= 0; i--) {
+          if (next[i].role === 'assistant' && !next[i].traceId && !next[i].streaming) {
+            next[i] = { ...next[i], traceId: trace.id, promoted: trace.promoted };
+            break;
+          }
+        }
+        return next;
+      });
+    } catch {
+      /* 回填失败不影响问答 */
+    }
+  };
+
+  /** 把评测轨迹沉淀为评测用例 */
+  const handlePromote = async () => {
+    if (!promoteTarget?.traceId) return;
+    setPromoteSubmitting(true);
+    try {
+      const res = await chatEvalApi.promote({
+        traceId: promoteTarget.traceId,
+        groupName: promoteGroup || '通用',
+        expectedAnswer: promoteAnswer || undefined,
+      });
+      message.success(`已沉淀为用例 #${res.caseId}（${res.groupName}）`);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.traceId === promoteTarget.traceId ? { ...m, promoted: true } : m
+        )
+      );
+      setPromoteTarget(null);
+      setPromoteAnswer('');
+    } catch (e) {
+      message.error((e as Error).message || '沉淀用例失败');
+    } finally {
+      setPromoteSubmitting(false);
+    }
+  };
+
+  /** 一键评测本次对话：后端把本会话的评测轨迹跑成评测批次 */
+  const handleEvalConversation = async () => {
+    if (currentId == null) {
+      message.warning('请先发送一条消息，再评测本次对话');
+      return;
+    }
+    try {
+      const run = await chatEvalApi.evaluateConversation(currentId);
+      setConvReportRunId(run.id);
+    } catch {
+      // 拦截器已提示
+    }
+  };
+
   // 发送消息：有附件走 multipart 链路，附件由后端解析后随本轮问题一起参与检索与回答
   const handleSend = async () => {
     const question = input.trim();
     if (!question || sending) return;
     const files = attachments;
+    // 多 Agent 协作只区分 fast / deep；auto 统一按 deep 处理
+    const sendMode: ChatMode = multi ? (mode === 'auto' ? 'deep' : mode) : mode;
 
     // 没有会话时先自动创建一个
     let convId = currentId;
@@ -502,6 +678,7 @@ export default function ChatPage() {
     setAttachments([]);
     setSending(true);
     activeConvIdRef.current = convId;
+    pendingQuestionRef.current = question;
     // 追加用户消息与 assistant 占位消息
     setMessages((prev) => [
       ...prev,
@@ -512,7 +689,7 @@ export default function ChatPage() {
         tools: [],
         attachments: files.length > 0 ? files.map((f) => f.name) : undefined,
       },
-      { key: nextKey(), role: 'assistant', content: '', tools: [], streaming: true },
+      { key: nextKey(), role: 'assistant', content: '', tools: [], streaming: true, question },
     ]);
 
     const controller = new AbortController();
@@ -520,13 +697,13 @@ export default function ChatPage() {
     try {
       if (files.length > 0) {
         await chatStreamAttachments(
-          { conversationId: convId, question, mode, files },
+          { conversationId: convId, question, mode: sendMode, files, evalMode, multi },
           handleEvent,
           controller.signal
         );
       } else {
         await chatStream(
-          { conversationId: convId, question, mode },
+          { conversationId: convId, question, mode: sendMode, evalMode, multi },
           handleEvent,
           controller.signal
         );
@@ -537,7 +714,14 @@ export default function ChatPage() {
         message.error((error as Error).message || '发送失败，请稍后重试');
       }
     } finally {
-      updateLastAssistant((m) => ({ ...m, streaming: false }));
+      // 已切走会话（或主动停止后切换）：本轮结果不再回填到当前消息列表
+      const stillCurrent = activeConvIdRef.current === convId;
+      if (stillCurrent && evalMode) {
+        await attachLatestTrace(question);
+      }
+      if (stillCurrent) {
+        updateLastAssistant((m) => ({ ...m, streaming: false }));
+      }
       setSending(false);
       abortRef.current = null;
       // 刷新会话列表（标题/更新时间可能变化），保持当前选中
@@ -656,15 +840,69 @@ export default function ChatPage() {
               新的对话
             </Typography.Text>
           )}
-          <Segmented
-            value={mode}
-            onChange={(value) => handleModeChange(value as ChatMode)}
-            options={[
-              { label: '快速模式', value: 'fast' },
-              { label: '智能模式', value: 'auto' },
-              { label: '深度模式', value: 'deep' },
-            ]}
-          />
+          <Space size={12}>
+            <Tooltip title="开启后，每轮问答会自动记录评测轨迹，回答下方出现「存为用例」按钮，可一键沉淀为回归用例">
+              <Space size={6}>
+                <Switch
+                  size="small"
+                  checked={evalMode}
+                  onChange={setEvalMode}
+                  disabled={sending}
+                />
+                <Typography.Text style={{ fontSize: 13 }}>评测模式</Typography.Text>
+              </Space>
+            </Tooltip>
+            <Tooltip title="由调度 Agent 分派任务，检索 Agent 并行取证，撰写 Agent 生成答案，评审 Agent 核查并可退回返工；协作轨迹与答案会实时显示在本对话中，并随会话保存。详细介绍见「多 Agent 协作工作台」。">
+              <Space size={6}>
+                <ClusterOutlined />
+                <Switch
+                  size="small"
+                  checked={multi}
+                  disabled={sending}
+                  onChange={(checked) => {
+                    setMulti(checked);
+                    // 多 Agent 协作不支持附件：开启时清空已选附件，避免带附件进入协作链路
+                    if (checked && attachments.length > 0) {
+                      setAttachments([]);
+                      message.info('已清空附件：多 Agent 协作模式暂不支持附件');
+                    }
+                  }}
+                />
+                <Typography.Text style={{ fontSize: 13 }}>多 Agent 协作</Typography.Text>
+              </Space>
+            </Tooltip>
+            <Tooltip title="打开多 Agent 协作工作台：查看工作流拓扑、发起协作、回放历史轨迹">
+              <Button
+                size="small"
+                type="link"
+                style={{ padding: 0 }}
+                onClick={() => navigate('/agents')}
+              >
+                协作工作台
+              </Button>
+            </Tooltip>
+            <Segmented
+              value={mode}
+              onChange={(value) => handleModeChange(value as ChatMode)}
+              options={[
+                { label: '快速模式', value: 'fast' },
+                { label: '智能模式', value: 'auto' },
+                { label: '深度模式', value: 'deep' },
+              ]}
+            />
+            {user?.role === 'ADMIN' && (
+              <Tooltip title="把本会话在评测模式下记录的问答，一键跑成一次评测批次">
+                <Button
+                  size="small"
+                  icon={<ExperimentOutlined />}
+                  onClick={handleEvalConversation}
+                  disabled={currentId == null}
+                >
+                  评测本次对话
+                </Button>
+              </Tooltip>
+            )}
+          </Space>
         </div>
 
         <div className="chat-messages">
@@ -697,6 +935,15 @@ export default function ChatPage() {
               ) : (
                 <div className="msg-row assistant" key={msg.key}>
                   <div style={{ maxWidth: '100%' }}>
+                    {/* 技能标签：本轮由某个企业技能驱动时在回答上方醒目标示 */}
+                    {msg.skill && (
+                      <div className="msg-tools">
+                        <Tag color="cyan">
+                          已加载技能：{msg.skill.name}
+                          {msg.skill.version ? ` v${msg.skill.version}` : ''}
+                        </Tag>
+                      </div>
+                    )}
                     {/* 工具调用轨迹：小字折叠展示在回答上方（实时事件与历史 trace 共用） */}
                     {msg.tools.length > 0 && (
                       <div className="msg-tools">
@@ -802,6 +1049,31 @@ export default function ChatPage() {
                         <Typography.Text type="secondary">（无回答内容）</Typography.Text>
                       )}
                     </div>
+                    {evalMode && msg.traceId && !msg.streaming && (
+                      <div style={{ marginTop: 6 }}>
+                        {msg.promoted ? (
+                          <Tag color="green">已沉淀为评测用例</Tag>
+                        ) : (
+                          <Space size={8}>
+                            <Button
+                              size="small"
+                              type="link"
+                              style={{ padding: 0 }}
+                              onClick={() => {
+                                setPromoteTarget(msg);
+                                setPromoteGroup('通用');
+                                setPromoteAnswer('');
+                              }}
+                            >
+                              存为用例
+                            </Button>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              已记录评测轨迹 #{msg.traceId}
+                            </Typography.Text>
+                          </Space>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )
@@ -837,7 +1109,9 @@ export default function ChatPage() {
             placeholder={
               sending
                 ? 'AI 正在回答中…'
-                : '输入问题，Enter 发送，Shift+Enter 换行；可附带图片或文档'
+                : multi
+                  ? '多 Agent 协作：输入任务，调度/检索/撰写/评审将协同完成，轨迹实时显示'
+                  : '输入问题，Enter 发送，Shift+Enter 换行；可附带图片或文档'
             }
             autoSize={{ minRows: 1, maxRows: 5 }}
             disabled={sending}
@@ -848,6 +1122,10 @@ export default function ChatPage() {
               multiple
               showUploadList={false}
               beforeUpload={(file) => {
+                if (multi) {
+                  message.warning('多 Agent 协作模式暂不支持附件，如需附带资料请关闭该模式');
+                  return false;
+                }
                 if (file.size > MAX_ATTACH_BYTES) {
                   message.error(`「${file.name}」超过 15MB，无法作为附件`);
                   return false;
@@ -860,8 +1138,8 @@ export default function ChatPage() {
                 return false;
               }}
             >
-              <Tooltip title="附带图片或文档">
-                <Button icon={<PaperClipOutlined />} disabled={sending}>
+              <Tooltip title={multi ? '多 Agent 协作模式暂不支持附件' : '附带图片或文档'}>
+                <Button icon={<PaperClipOutlined />} disabled={sending || multi}>
                   附件
                 </Button>
               </Tooltip>
@@ -958,6 +1236,54 @@ export default function ChatPage() {
           </>
         ) : null}
       </Modal>
+
+      {/* 评测轨迹沉淀为用例 */}
+      <Modal
+        open={!!promoteTarget}
+        title="存为评测用例"
+        onCancel={() => setPromoteTarget(null)}
+        onOk={handlePromote}
+        confirmLoading={promoteSubmitting}
+        okText="沉淀用例"
+        destroyOnClose
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%', marginTop: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            问题：
+            <Typography.Text strong>{promoteTarget?.question ?? ''}</Typography.Text>
+          </Typography.Text>
+          <div>
+            <Typography.Text style={{ fontSize: 13 }}>归属分组</Typography.Text>
+            <Input
+              value={promoteGroup}
+              onChange={(e) => setPromoteGroup(e.target.value)}
+              placeholder="如：故障类 / 协议类 / 校准规范类 / 安全合规类"
+              style={{ marginTop: 4 }}
+            />
+          </div>
+          <div>
+            <Typography.Text style={{ fontSize: 13 }}>
+              预期标准答案（可选，留空则用本次回答作为回归基线）
+            </Typography.Text>
+            <Input.TextArea
+              value={promoteAnswer}
+              onChange={(e) => setPromoteAnswer(e.target.value)}
+              autoSize={{ minRows: 3, maxRows: 6 }}
+              style={{ marginTop: 4 }}
+            />
+          </div>
+        </Space>
+      </Modal>
+
+      <EvalRunReportModal
+        runId={convReportRunId}
+        title="本次对话评测结果"
+        onClose={() => setConvReportRunId(null)}
+        onViewReport={() => {
+          setConvReportRunId(null);
+          navigate('/eval-dashboard');
+        }}
+      />
     </div>
   );
 }

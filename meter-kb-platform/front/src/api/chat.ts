@@ -5,7 +5,16 @@ import type { ChatMode } from './types';
 
 /** SSE 事件类型（与后端契约一致） */
 export type ChatStreamEvent =
-  | { type: 'route'; mode: 'rag' | 'agent'; files?: string[]; reason?: string }
+  | {
+      type: 'route';
+      mode: 'rag' | 'agent';
+      files?: string[];
+      reason?: string;
+      skillId?: string;
+      skillName?: string;
+      skillVersion?: string;
+      allowedTools?: string[];
+    }
   | { type: 'tool'; name: string; args?: string; step?: number; valid?: boolean; reason?: string }
   | { type: 'tool_result'; preview: string }
   | {
@@ -14,12 +23,27 @@ export type ChatStreamEvent =
       skillName?: string;
       message: string;
     }
+  // 技能执行标识：本轮/本次由哪个企业技能驱动
+  | { type: 'skill'; skillId: string; skillName: string; skillVersion: string }
   | { type: 'warn'; message: string }
   | { type: 'delta'; content: string }
   | {
       type: 'done';
       toolCalls?: number;
       actionStats?: { total: number; legal: number; illegal: number; legalRate: number | null };
+    }
+  // 评测模式：后端记录完本轮轨迹后回传，前端据此支持一键沉淀用例
+  | { type: 'eval_trace'; id: number; conversationId: string }
+  // 多 Agent 协作：调度/角色起止/工具/告警事件（kind 为原始事件类型）
+  | {
+      type: 'ma';
+      agent?: string;
+      kind?: string;
+      text?: string;
+      next?: string;
+      evidence?: number;
+      passed?: boolean;
+      score?: number;
     }
   | { type: 'error'; message: string };
 
@@ -70,7 +94,13 @@ export async function readStream(
  * 通过 AbortController 的 signal 支持"停止"按钮中断。
  */
 export async function chatStream(
-  params: { conversationId: number; question: string; mode: ChatMode },
+  params: {
+    conversationId: number;
+    question: string;
+    mode: ChatMode;
+    evalMode?: boolean;
+    multi?: boolean;
+  },
   onEvent: (event: ChatStreamEvent) => void,
   signal: AbortSignal
 ): Promise<void> {
@@ -105,7 +135,14 @@ export async function chatStream(
  * 附件由后端转给 AI 服务解析（文档转文本、图片走视觉模型）后再进入同一 SSE 链路。
  */
 export async function chatStreamAttachments(
-  params: { conversationId: number; question: string; mode: ChatMode; files: File[] },
+  params: {
+    conversationId: number;
+    question: string;
+    mode: ChatMode;
+    files: File[];
+    evalMode?: boolean;
+    multi?: boolean;
+  },
   onEvent: (event: ChatStreamEvent) => void,
   signal: AbortSignal
 ): Promise<void> {
@@ -114,6 +151,8 @@ export async function chatStreamAttachments(
   formData.append('conversationId', String(params.conversationId));
   formData.append('question', params.question);
   formData.append('mode', params.mode);
+  if (params.evalMode) formData.append('evalMode', 'true');
+  if (params.multi) formData.append('multi', 'true');
   params.files.forEach((file) => formData.append('files', file));
 
   const response = await fetch('/api/chat/stream-attachments', {

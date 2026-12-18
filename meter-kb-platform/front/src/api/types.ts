@@ -61,6 +61,8 @@ export interface FileItem {
   status: FileStatus;
   auditRemark?: string;
   ingested?: number;
+  /** 该文件在向量库中的块数（个人文件页也会返回） */
+  chunks?: number;
   /** 上传人昵称（管理端列表返回） */
   uploaderName?: string;
   createTime: string;
@@ -162,6 +164,43 @@ export interface EvalCase {
   expectedDocs?: string;
   /** 1 参与评测 / 0 停用 */
   enabled: number;
+  /** 来源：manual 人工创建 / chat 对话评测轨迹沉淀 */
+  source?: 'manual' | 'chat';
+  createTime: string;
+}
+
+/** 评测方案：可复用的一组评测参数 */
+export interface EvalPlan {
+  id: number;
+  name: string;
+  mode: ChatMode;
+  k: number;
+  groupName: string;
+  passThreshold?: number | null;
+  weightsJson?: string;
+  caseIdsJson?: string;
+  createTime: string;
+}
+
+/** 分组预设：业务分组的用途说明 + 当前用例数 */
+export interface EvalGroupPreset {
+  name: string;
+  description: string;
+  caseCount: number;
+}
+
+/** 对话评测轨迹 */
+export interface ChatEvalTrace {
+  id: number;
+  conversationId?: string;
+  messageId?: number;
+  question: string;
+  answer?: string;
+  sources: string[];
+  mode?: string;
+  latencyMs?: number;
+  promoted: boolean;
+  username?: string;
   createTime: string;
 }
 
@@ -240,6 +279,8 @@ export interface EvalRun {  id: number;
   avgCitation: number | null;
   avgHallucination: number | null;
   errorMsg?: string | null;
+  planId?: number | null;
+  planName?: string | null;
   createTime: string;
   results: EvalResultItem[] | null;
 }

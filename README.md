@@ -24,20 +24,30 @@
 
 ## 二、快速开始（Docker Compose）
 
-前置：Docker Desktop；宿主机已启动 Milvus 2.6（`localhost:19530`）与 SQL Server 1433。
+前置：Docker Desktop；宿主机已启动 SQL Server（1433）、Milvus 2.6（19530）与 SearXNG（8888）。
+后端 / 前端镜像在容器内完成 Maven / npm 构建（多阶段构建），**无需本地安装 JDK、Maven、Node，也无需先执行 `mvn package` / `npm run build`**。
 
 ```bash
-git clone <repo-url> rag-fast && cd rag-fast
+git clone <repo-url> rag-fast
+cd rag-fast
 
-# 1) 构建并启动平台（redis + ai-service + backend + front）
+# 1) 在宿主机 SQL Server 上建库（只需执行一次；也可用 SSMS 执行）
+sqlcmd -S localhost -U sa -P "<sa密码>" \
+  -Q "IF DB_ID('meter_kb_platform') IS NULL CREATE DATABASE meter_kb_platform"
+
+# 2) 启动 Redis（后端与 AI 服务共用）
+docker compose up -d redis
+
+# 3) 构建并启动全部服务（redis / ai-service / mcp-server / backend / front）
 docker compose build
 docker compose up -d
 
-# 2) 打开前端
-#    http://localhost:5173   管理员 admin / admin123（登录后请立即改密）
+# 4) 打开页面
+#    前端 http://localhost:5173   管理员 admin / admin123（登录后请立即改密）
+#    后端接口文档 http://localhost:8080/swagger-ui.html
 ```
 
-服务端口：前端 5173 · 后端 8080 · AI 服务 8001 · MCP 8765。
+服务端口：前端 5173 · 后端 8080 · AI 服务 8001 · MCP 8765（均映射到宿主机）。
 Milvus 用仓库根 `milvus/docker-compose.yml` 启动，SearXNG 用 `meter-kb-platform/searxng/docker-compose.yml`。
 
 ## 三、本地开发（可选）
@@ -67,7 +77,8 @@ cd meter-kb-platform/front && npm install && npm run dev
 ## 五、安全与密钥
 
 - 所有模型密钥集中在 [`meter_kb/config.py`](meter_kb/config.py)，并在「配置中心」页面可改（仅 ADMIN）。
-- `data/`、`target/`、`node_modules/` 等运行产物已在 `.gitignore` 排除，仓库不含任何密钥文件副本之外的敏感数据。
+- 本仓库为公开仓库，`config.py` 中的 API Key 属于示例值，**请替换为你自己的 Key 后再使用**；若沿用已推送的 Key，建议立即到服务商控制台轮换。
+- `data/`、`target/`、`node_modules/` 等运行产物已在 `.gitignore` 排除，仓库不含运行数据与构建产物。
 - 生产部署请务必修改：JWT 密钥、SQL Server sa 密码、管理员默认密码、config.py 中的 API Key。
 
 ## 六、测试账号
@@ -89,7 +100,7 @@ rag-fast/
 ├── meter-kb-platform/
 │   ├── ai-service/           # FastAPI（路由 + Docker）
 │   ├── backend/              # Spring Boot 平台后端
-│   └── front/                # React 前端（dist 挂载 nginx）
+│   └── front/                # React 前端（多阶段构建，产物进 Nginx）
 ├── docker-compose.yml        # 平台编排
 ├── milvus/docker-compose.yml # 向量库
 └── docs/                     # 方案与设计文档

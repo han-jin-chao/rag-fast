@@ -1,18 +1,49 @@
 @echo off
 chcp 65001 >nul
-setlocal
+setlocal enabledelayedexpansion
 title 智衡 KnowledgeCore 一键启动
 rem ================================================================
 rem  智衡 企业知识中枢 一键启动：Redis + AI 服务 + 后端 + 前端
 rem  双击运行即可；各服务在独立窗口中运行，关闭窗口即停止对应服务
+rem  依赖：Docker Desktop、JDK 17、Maven、Node.js 均已加入 PATH
 rem ================================================================
 
 set "ROOT=%~dp0"
 set "PLATFORM=%ROOT%meter-kb-platform"
-set "DOCKER=C:\Users\Administrator\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe"
-set "JAVA_HOME=D:\dev-tools\jdk17"
-set "MVN=D:\dev-tools\apache-maven-3.9.9\bin\mvn.cmd"
-set "MAVEN_SETTINGS=D:\dev-tools\maven-settings.xml"
+
+rem ---------- 探测基础命令（不再写死本机路径） ----------
+where docker >nul 2>&1
+if errorlevel 1 (
+    echo [错误] 未找到 docker，请安装 Docker Desktop 并确保 docker 在 PATH 中
+    pause
+    exit /b 1
+)
+set "DOCKER=docker"
+
+where java >nul 2>&1
+if errorlevel 1 (
+    echo [错误] 未找到 java，请安装 JDK 17 并确保 java 在 PATH 中
+    pause
+    exit /b 1
+)
+for /f "delims=" %%i in ('where java') do (
+    set "JAVA_BIN=%%~dpi"
+    set "JAVA_HOME=%%~dpi.."
+    goto :java_found
+)
+:java_found
+
+where mvn >nul 2>&1
+if errorlevel 1 (
+    echo [错误] 未找到 mvn，请安装 Maven 并确保 mvn 在 PATH 中
+    pause
+    exit /b 1
+)
+set "MVN=mvn"
+
+rem 可选：使用用户目录下的 Maven settings（存在才传 -s）
+set "MAVEN_SETTINGS_ARG="
+if exist "%USERPROFILE%\.m2\settings.xml" set "MAVEN_SETTINGS_ARG=-s %USERPROFILE%\.m2\settings.xml"
 
 echo.
 echo [1/4] 启动 Redis ...
@@ -29,15 +60,14 @@ start "KnowledgeCore AI Service" /D "%PLATFORM%\ai-service" cmd /k "py -X utf8 m
 echo [3/4] 启动后端（Spring Boot，端口 8080）...
 if not exist "%PLATFORM%\backend\target\meter-kb-platform-1.0.0.jar" (
     echo     首次运行，正在编译后端 ...
-    set "JAVA_HOME=%JAVA_HOME%"
-    call "%MVN%" -q -s "%MAVEN_SETTINGS%" -f "%PLATFORM%\backend\pom.xml" package -DskipTests
+    call "%MVN%" -q %MAVEN_SETTINGS_ARG% -f "%PLATFORM%\backend\pom.xml" package -DskipTests
     if errorlevel 1 (
         echo     [错误] 后端编译失败，请检查上方错误信息
         pause
         exit /b 1
     )
 )
-start "KnowledgeCore Backend" /D "%PLATFORM%\backend" cmd /k ""%JAVA_HOME%\bin\java.exe" -Dfile.encoding=UTF-8 -jar target\meter-kb-platform-1.0.0.jar"
+start "KnowledgeCore Backend" /D "%PLATFORM%\backend" cmd /k ""%JAVA_BIN%java.exe" -Dfile.encoding=UTF-8 -jar target\meter-kb-platform-1.0.0.jar"
 
 echo [4/4] 启动前端（Vite，端口 5173）...
 if not exist "%PLATFORM%\front\node_modules" (

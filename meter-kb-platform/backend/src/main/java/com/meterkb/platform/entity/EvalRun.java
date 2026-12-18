@@ -37,4 +37,7 @@ public class EvalRun extends BaseEntity {
     private String metricsJson;
     private String errorMsg;
     private Long createdBy;
+    /** 关联的评测方案（临时发起时为空） */
+    private Long planId;
+    private String planName;
 }

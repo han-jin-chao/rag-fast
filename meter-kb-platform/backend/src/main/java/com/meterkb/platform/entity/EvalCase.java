@@ -21,4 +21,6 @@ public class EvalCase extends BaseEntity {
     private String expectedDocs;
     /** 1 参与评测 / 0 停用 */
     private Integer enabled;
+    /** 来源：manual 人工创建 / chat 对话评测轨迹沉淀 */
+    private String source;
 }

@@ -22,6 +22,8 @@ llm.json
 .env
 .env.*
 !.env.example
+# SearXNG 的 .env 仅含镜像版本与端口（无密钥），纳入版本管理以便拉取后直接启动
+!meter-kb-platform/searxng/.env
 
 # ============ Node / 前端构建 ============
 node_modules/

@@ -87,10 +87,16 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
                 answer_parts.append(msg)
                 yield {"type": "delta", "content": msg}
                 return
+            bid_active = bid_skill is not None and bid_skill.status == "active"
+            bid_skill_name = bid_skill.name if bid_active else "投标文件合规审核"
+            bid_skill_version = bid_skill.version if bid_active else 0
             yield {
                 "type": "route",
                 "mode": "agent",
-                "reason": "投标文件/技术规范书合规审核",
+                "reason": f"投标文件/技术规范书合规审核（已加载技能：{bid_skill_name}）",
+                "skillId": "bid_review",
+                "skillName": bid_skill_name,
+                "skillVersion": bid_skill_version,
             }
             kb_context = build_kb_context(build_retriever(state.index, "fast"), bid_doc)
             for chunk in review_stream(original, bid_doc, kb_context):
@@ -133,6 +139,9 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
                     "type": "route",
                     "mode": "agent",
                     "reason": f"命中企业技能：{skill.name}（需人工确认，转技能中心）",
+                    "skillId": skill.id,
+                    "skillName": skill.name,
+                    "skillVersion": skill.version,
                 }
                 answer_parts.append(msg)
                 yield {"type": "delta", "content": msg}
@@ -142,6 +151,10 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
                 "type": "route",
                 "mode": "agent",
                 "reason": f"命中企业技能：{skill.name}（前置强制加载，工具白名单隔离）",
+                "skillId": skill.id,
+                "skillName": skill.name,
+                "skillVersion": skill.version,
+                "allowedTools": list(skill.allowed_tools),
             }
             yield from agent_events(
                 req, skill_mode, answer_parts, domain_out=False, skill=skill

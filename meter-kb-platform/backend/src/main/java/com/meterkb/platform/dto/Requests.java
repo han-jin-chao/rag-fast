@@ -62,6 +62,12 @@ public class Requests {
 
         @Pattern(regexp = "fast|deep|auto", message = "模式只能是 fast、deep 或 auto")
         public String mode;
+
+        /** 评测模式：开启后自动记录本轮问答轨迹，供评测中心沉淀为用例 */
+        public Boolean evalMode = false;
+
+        /** 多 Agent 协作模式：开启后本轮问题交给「调度/检索/撰写/评审」多角色协作图处理 */
+        public Boolean multi = false;
     }
 
     @Data
@@ -135,6 +141,48 @@ public class Requests {
 
         /** true/false 是否参与评测，留空视为 true */
         public Boolean enabled;
+
+        /** 来源：manual 人工创建 / chat 对话沉淀，留空视为 manual */
+        public String source;
+    }
+
+    /** 评测方案：保存一组可复用的评测参数 */
+    @Data
+    public static class EvalPlanSave {
+        public Long id;
+
+        @NotBlank(message = "方案名称不能为空")
+        public String name;
+
+        @Pattern(regexp = "fast|deep|auto", message = "模式只能是 fast、deep 或 auto")
+        public String mode;
+
+        /** 检索指标截止位，默认 5 */
+        public Integer k;
+
+        /** 限定分组，可空表示全部 */
+        public String groupName;
+
+        /** 通过率阈值（0-1） */
+        public Double passThreshold;
+
+        /** 指标权重 JSON */
+        public String weightsJson;
+
+        /** 方案绑定的用例 id 列表 */
+        public List<Long> caseIds;
+    }
+
+    /** 把对话评测轨迹沉淀为评测用例 */
+    @Data
+    public static class PromoteChatCase {
+        public Long traceId;
+
+        /** 归属分组 */
+        public String groupName;
+
+        /** 可补充预期标准答案 */
+        public String expectedAnswer;
     }
 
     /** 发起一次批量评测 */
@@ -142,7 +190,7 @@ public class Requests {
     public static class EvalRunCreate {
         public String name;
 
-        @Pattern(regexp = "fast|deep", message = "模式只能是 fast 或 deep")
+        @Pattern(regexp = "fast|deep|auto", message = "模式只能是 fast、deep 或 auto")
         public String mode;
 
         /** 检索指标截止位，默认 5 */
@@ -153,6 +201,12 @@ public class Requests {
 
         /** 指定用例 id 列表，可空表示按分组/全部 */
         public List<Long> caseIds;
+
+        /** 关联的评测方案，可空 */
+        public Long planId;
+
+        /** 方案名快照，便于批次列表展示 */
+        public String planName;
     }
 
     /** 人工评测打分（resultId 由路径传入，后端回填，故不加 @NotNull） */

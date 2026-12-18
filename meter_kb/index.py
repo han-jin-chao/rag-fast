@@ -1,6 +1,6 @@
 """文档读取 + Milvus 索引生命周期（建 / 载 / 增）。"""
 
-from time import perf_counter
+from time import perf_counter, sleep
 
 from llama_index.core import (
     Settings,
@@ -35,13 +35,30 @@ def load_documents():
     ).load_data()
 
 
-def make_milvus_client() -> MilvusClient:
-    try:
-        return MilvusClient(uri=MILVUS_URI, token=MILVUS_TOKEN)
-    except Exception as exc:
-        raise RuntimeError(
-            f"无法连接 Milvus ({MILVUS_URI})，请先启动 Milvus 2.6 并确认 19530 端口可用。"
-        ) from exc
+def make_milvus_client(retries: int = 60, delay: float = 2.0) -> MilvusClient:
+    """创建 Milvus 客户端。
+
+    Milvus 跑在宿主机 / 独立容器，可能比本服务慢启动；启动即失败会导致容器
+    崩溃重启循环（后端调用 ai-service 报 Connection refused）。这里主动探测并
+    等待就绪，避免因启动时序问题退出。
+    """
+    last_exc: Exception | None = None
+    for attempt in range(1, retries + 1):
+        try:
+            client = MilvusClient(uri=MILVUS_URI, token=MILVUS_TOKEN)
+            # 主动探测一次，避免懒连接假成功
+            client.has_collection(collection_name=MILVUS_COLLECTION)
+            if attempt > 1:
+                print(f"  [Milvus] 第 {attempt} 次尝试已就绪：{MILVUS_URI}", flush=True)
+            return client
+        except Exception as exc:
+            last_exc = exc
+            print(f"  [Milvus] 等待就绪 ({attempt}/{retries})：{MILVUS_URI}", flush=True)
+            sleep(delay)
+    raise RuntimeError(
+        f"无法连接 Milvus ({MILVUS_URI})，已重试 {retries} 次，"
+        "请确认 Milvus 2.6 已启动且 19530 端口可用。"
+    ) from last_exc
 
 
 def make_vector_store(overwrite: bool = False) -> MilvusVectorStore:

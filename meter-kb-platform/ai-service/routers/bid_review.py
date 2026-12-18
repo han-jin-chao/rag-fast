@@ -67,6 +67,15 @@ def review_bid(
         try:
             if skill is not None:
                 authorize_skill(skill, principal)
+                # 技能执行标识：告知前端本次审核由哪个企业技能驱动
+                yield _sse(
+                    {
+                        "type": "skill",
+                        "skillId": skill.id,
+                        "skillName": skill.name,
+                        "skillVersion": skill.version,
+                    }
+                )
                 require_confirmation(skill, principal, req.confirmed)
             kb_context = build_kb_context(
                 build_retriever(state.index, "fast"), req.document_text

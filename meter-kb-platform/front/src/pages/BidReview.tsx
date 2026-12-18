@@ -32,6 +32,8 @@ export default function BidReviewPage() {
   const [running, setRunning] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
+  // 本次审核命中的企业技能（由后端在 SSE 中下发），用于在报告上方醒目标识
+  const [skillInfo, setSkillInfo] = useState<{ name: string; version: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const handleStart = async () => {
@@ -47,6 +49,7 @@ export default function BidReviewPage() {
     setRunning(true);
     setReport('');
     setError('');
+    setSkillInfo(null);
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -56,6 +59,8 @@ export default function BidReviewPage() {
         (event) => {
           if (event.type === 'delta' && event.content) {
             setReport((prev) => prev + event.content);
+          } else if (event.type === 'skill') {
+            setSkillInfo({ name: event.skillName, version: event.skillVersion });
           } else if (event.type === 'error') {
             setError(event.message || '审核失败');
           }
@@ -178,6 +183,15 @@ export default function BidReviewPage() {
       </Card>
 
       <Card title="审核报告">
+        {skillInfo && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={`本次审核由技能《${skillInfo.name}》 v${skillInfo.version} 执行`}
+            description="该技能提供版本化的审核规范与字数上限，输出沿用稳定的审核报告格式。"
+          />
+        )}
         {report ? (
           <div className="markdown-body">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{report}</ReactMarkdown>

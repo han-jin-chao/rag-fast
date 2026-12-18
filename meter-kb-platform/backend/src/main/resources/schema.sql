@@ -157,3 +157,50 @@ CREATE TABLE eval_result (
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_eval_result_run')
 CREATE INDEX idx_eval_result_run ON eval_result (run_id);
+
+-- ==================== 评测增强：来源 / 方案 / 对话评测轨迹 ====================
+-- 用例来源：manual 人工创建 / chat 由对话评测轨迹沉淀
+IF COL_LENGTH('eval_case','source') IS NULL
+ALTER TABLE eval_case ADD source VARCHAR(20) NOT NULL DEFAULT 'manual';
+
+-- 批次可关联某个评测方案（临时发起时为空）
+IF COL_LENGTH('eval_run','plan_id') IS NULL
+ALTER TABLE eval_run ADD plan_id BIGINT NULL;
+IF COL_LENGTH('eval_run','plan_name') IS NULL
+ALTER TABLE eval_run ADD plan_name VARCHAR(128) NULL;
+
+-- 评测方案：把模式 / 召回位 / 通过阈值 / 指标权重 / 用例范围沉淀为可复用方案
+IF OBJECT_ID('eval_plan', 'U') IS NULL
+CREATE TABLE eval_plan (
+    id             BIGINT        IDENTITY(1,1) PRIMARY KEY,
+    name           NVARCHAR(128) NOT NULL,
+    mode           VARCHAR(20)   NOT NULL DEFAULT 'deep',   -- fast/deep/auto
+    k              INT           NOT NULL DEFAULT 5,
+    group_name     NVARCHAR(64)  NULL,                       -- 限定分组，空为全部分组
+    pass_threshold FLOAT         NULL,                       -- 通过率阈值（0-1）
+    weights_json   NVARCHAR(1000) NULL,                      -- 指标权重（JSON）
+    case_ids_json  NVARCHAR(2000) NULL,                      -- 方案绑定的用例 id 列表（JSON）
+    created_by     BIGINT        NULL,
+    deleted        INT           NOT NULL DEFAULT 0,
+    create_time    DATETIME2     NULL,
+    update_time    DATETIME2     NULL
+);
+
+-- 对话评测轨迹：开启评测模式后自动记录每次问答，可一键沉淀为回归用例
+IF OBJECT_ID('chat_eval_trace', 'U') IS NULL
+CREATE TABLE chat_eval_trace (
+    id              BIGINT        IDENTITY(1,1) PRIMARY KEY,
+    conversation_id VARCHAR(64)   NULL,
+    message_id      BIGINT        NULL,
+    question        NVARCHAR(1000) NULL,
+    answer          NVARCHAR(MAX) NULL,
+    sources_json    NVARCHAR(2000) NULL,                     -- 来源文件名列表（JSON）
+    mode            VARCHAR(20)   NULL,                      -- 该轮使用的对话模式
+    latency_ms      BIGINT        NULL,
+    promoted        INT           NOT NULL DEFAULT 0,         -- 是否已沉淀为用例
+    user_id         BIGINT        NULL,
+    username        NVARCHAR(64)  NULL,
+    deleted         INT           NOT NULL DEFAULT 0,
+    create_time     DATETIME2     NULL,
+    update_time     DATETIME2     NULL
+);

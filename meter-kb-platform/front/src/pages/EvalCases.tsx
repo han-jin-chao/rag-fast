@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   Form,
@@ -11,12 +12,14 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
+  Typography,
   message,
 } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { evalApi } from '../api';
-import type { EvalCase } from '../api/types';
+import type { EvalCase, EvalGroupPreset } from '../api/types';
 
 interface CaseForm {
   groupName: string;
@@ -34,8 +37,10 @@ export default function EvalCasesPage() {
   const [size, setSize] = useState(10);
   const [loading, setLoading] = useState(false);
   const [group, setGroup] = useState<string | undefined>();
+  const [source, setSource] = useState<string | undefined>();
   const [keyword, setKeyword] = useState('');
   const [groups, setGroups] = useState<string[]>([]);
+  const [presets, setPresets] = useState<EvalGroupPreset[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<EvalCase | null>(null);
@@ -44,13 +49,19 @@ export default function EvalCasesPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await evalApi.cases({ group, keyword: keyword || undefined, page, size });
+      const data = await evalApi.cases({
+        group,
+        source,
+        keyword: keyword || undefined,
+        page,
+        size,
+      });
       setRecords(data.records);
       setTotal(data.total);
     } finally {
       setLoading(false);
     }
-  }, [group, keyword, page, size]);
+  }, [group, source, keyword, page, size]);
 
   const loadGroups = useCallback(async () => {
     try {
@@ -60,13 +71,22 @@ export default function EvalCasesPage() {
     }
   }, []);
 
+  const loadPresets = useCallback(async () => {
+    try {
+      setPresets(await evalApi.groupPresets());
+    } catch {
+      /* 忽略预设加载失败 */
+    }
+  }, []);
+
   useEffect(() => {
     load();
   }, [load]);
 
   useEffect(() => {
     loadGroups();
-  }, [loadGroups]);
+    loadPresets();
+  }, [loadGroups, loadPresets]);
 
   // 打开新增弹窗
   const openCreate = () => {
@@ -109,17 +129,20 @@ export default function EvalCasesPage() {
       await evalApi.updateCase(editing.id, payload);
       message.success('已更新用例');
     } else {
-      await evalApi.createCase(payload);
+      // 人工录入的用例标记来源，便于与对话沉淀的用例区分
+      await evalApi.createCase({ ...payload, source: 'manual' });
       message.success('已新增用例');
     }
     setModalOpen(false);
     load();
+    loadPresets();
   };
 
   const handleDelete = async (id: number) => {
     await evalApi.deleteCase(id);
     message.success('已删除用例');
     load();
+    loadPresets();
   };
 
   const columns: ColumnsType<EvalCase> = [
@@ -130,6 +153,13 @@ export default function EvalCasesPage() {
       render: (v: string) => <Tag color="blue">{v}</Tag>,
     },
     { title: '问题', dataIndex: 'question', ellipsis: true },
+    {
+      title: '来源',
+      dataIndex: 'source',
+      width: 110,
+      render: (v: string) =>
+        v === 'chat' ? <Tag color="purple">对话沉淀</Tag> : <Tag color="blue">人工录入</Tag>,
+    },
     { title: '预期答案', dataIndex: 'expectedAnswer', ellipsis: true, width: 260 },
     { title: '期望召回文档', dataIndex: 'expectedDocs', ellipsis: true, width: 220 },
     {
@@ -162,7 +192,7 @@ export default function EvalCasesPage() {
     <Card
       title="评测用例集"
       extra={
-        <Space>
+        <Space wrap>
           <Select
             style={{ width: 140 }}
             placeholder="全部分组"
@@ -173,6 +203,20 @@ export default function EvalCasesPage() {
               setPage(1);
             }}
             options={groups.map((g) => ({ label: g, value: g }))}
+          />
+          <Select
+            style={{ width: 130 }}
+            placeholder="全部来源"
+            allowClear
+            value={source}
+            onChange={(v) => {
+              setSource(v);
+              setPage(1);
+            }}
+            options={[
+              { label: '人工录入', value: 'manual' },
+              { label: '对话沉淀', value: 'chat' },
+            ]}
           />
           <Input.Search
             placeholder="搜索问题关键词"
@@ -188,6 +232,36 @@ export default function EvalCasesPage() {
         </Space>
       }
     >
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 12 }}
+        message="用例分组怎么用？"
+        description={
+          <Space direction="vertical" size={4} style={{ width: '100%' }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              分组 = 业务场景。评测时按分组执行，可定位「哪一类问题退化了」；分组通过率会进入质量仪表盘。
+              点击下方分组可直接筛选用例。
+            </Typography.Text>
+            <Space wrap size={[8, 8]}>
+              {presets.map((p) => (
+                <Tooltip key={p.name} title={p.description}>
+                  <Tag
+                    color="blue"
+                    style={{ cursor: 'pointer', marginInlineEnd: 0 }}
+                    onClick={() => {
+                      setGroup(p.name);
+                      setPage(1);
+                    }}
+                  >
+                    {p.name} · {p.caseCount} 条
+                  </Tag>
+                </Tooltip>
+              ))}
+            </Space>
+          </Space>
+        }
+      />
       <Table
         rowKey="id"
         loading={loading}

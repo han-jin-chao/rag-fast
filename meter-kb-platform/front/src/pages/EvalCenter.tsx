@@ -16,25 +16,31 @@ import {
   Row,
   Select,
   Space,
+  Steps,
   Switch,
   Table,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
 import {
+  BugOutlined,
   DeleteOutlined,
   ExperimentOutlined,
   EyeOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
+  SaveOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import type { ColumnsType } from 'antd/es/table';
 import { evalApi, optimizeApi } from '../api';
-import type { ChatMode, EvalRun } from '../api/types';
+import type { ChatMode, EvalGroupPreset, EvalPlan, EvalRun } from '../api/types';
+import EvalCasesPage from './EvalCases';
+import EvalRunReportModal from '../components/EvalRunReportModal';
 
 /** 指标中文名映射 */
 const METRIC_LABELS: Record<string, string> = {
@@ -97,6 +103,25 @@ export default function EvalCenter() {
   const [detail, setDetail] = useState<EvalRun | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
+  // 页签受控 + 一键评测结果弹窗
+  const [tabKey, setTabKey] = useState('cases');
+  const [reportRunId, setReportRunId] = useState<number | null>(null);
+  const [quickGroup, setQuickGroup] = useState<string | undefined>(undefined);
+  const [quickLoading, setQuickLoading] = useState(false);
+
+  // 评测方案库（参数可复用）
+  const [plans, setPlans] = useState<EvalPlan[]>([]);
+  const [selectedPlanId, setSelectedPlanId] = useState<number | undefined>();
+  const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [planName, setPlanName] = useState('');
+  const [planSaving, setPlanSaving] = useState(false);
+  const [presets, setPresets] = useState<EvalGroupPreset[]>([]);
+
+  // Bad Case 复盘
+  const [badCases, setBadCases] = useState<any[]>([]);
+  const [badCaseOpen, setBadCaseOpen] = useState(false);
+  const [badLoading, setBadLoading] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -121,14 +146,32 @@ export default function EvalCenter() {
     }
   }, []);
 
+  const loadPlans = useCallback(async () => {
+    try {
+      setPlans(await evalApi.plans());
+    } catch {
+      setPlans([]);
+    }
+  }, []);
+
+  const loadPresets = useCallback(async () => {
+    try {
+      setPresets(await evalApi.groupPresets());
+    } catch {
+      setPresets([]);
+    }
+  }, []);
+
   useEffect(() => {
     load();
     loadRuns();
+    loadPlans();
+    loadPresets();
     evalApi
       .groups()
       .then((gs) => setGroups(gs || []))
       .catch(() => setGroups([]));
-  }, [load, loadRuns]);
+  }, [load, loadRuns, loadPlans, loadPresets]);
 
   // 有评测在跑时自动刷新批次状态
   const hasRunning = runs.some((r) => r.status === 'RUNNING');
@@ -144,6 +187,7 @@ export default function EvalCenter() {
   const cases: any[] = latest?.cases || [];
   const groupsStat: Record<string, any> = dashboard?.groups || {};
   const runCount = dashboard?.runCount ?? 0;
+  const caseTotal = presets.reduce((s, p) => s + p.caseCount, 0);
 
   /** 最新通过率（优先取 latest.summary，其次取趋势最后一个点） */
   const passRate = useMemo(() => {
@@ -287,6 +331,13 @@ export default function EvalCenter() {
   const runColumns: ColumnsType<EvalRun> = [
     { title: '批次名称', dataIndex: 'name', ellipsis: true },
     {
+      title: '评测方案',
+      dataIndex: 'planName',
+      width: 150,
+      render: (v: string) =>
+        v ? <Tag color="geekblue">{v}</Tag> : <span style={{ color: '#999' }}>临时执行</span>,
+    },
+    {
       title: '状态',
       dataIndex: 'status',
       width: 100,
@@ -389,6 +440,25 @@ export default function EvalCenter() {
     }
   };
 
+  /** 一键评测：默认参数直接发起，结果在弹窗中轮询展示 */
+  const handleQuickRun = async () => {
+    if (caseTotal === 0) {
+      message.warning('暂无启用的评测用例，请先在用例集中创建或从对话沉淀');
+      return;
+    }
+    setQuickLoading(true);
+    try {
+      const run = await evalApi.quickRun(quickGroup);
+      setReportRunId(run.id);
+      loadRuns(1, runSize);
+      load();
+    } catch {
+      // 拦截器已提示
+    } finally {
+      setQuickLoading(false);
+    }
+  };
+
   /** 执行评测方案 */
   const handleRun = async (values: {
     name?: string;
@@ -403,6 +473,8 @@ export default function EvalCenter() {
         mode: values.mode,
         k: values.k,
         group: values.group,
+        planId: selectedPlanId,
+        planName: selectedPlanId ? undefined : values.name,
       });
       message.success('评测方案已创建，正在后台执行');
       form.resetFields();
@@ -412,6 +484,88 @@ export default function EvalCenter() {
       // 拦截器已提示
     } finally {
       setSchemeLoading(false);
+    }
+  };
+
+  /** 选择已保存方案：自动带入模式 / Top-K / 分组 */
+  const handleApplyPlan = async (id?: number) => {
+    if (!id) {
+      setSelectedPlanId(undefined);
+      return;
+    }
+    try {
+      const p = await evalApi.planDetail(id);
+      setSelectedPlanId(p.id);
+      form.setFieldsValue({
+        name: p.name,
+        mode: p.mode,
+        k: p.k,
+        group: p.groupName || undefined,
+      });
+      message.success(`已载入方案「${p.name}」，可直接执行`);
+    } catch {
+      // 拦截器已提示
+    }
+  };
+
+  /** 把当前表单参数保存为可复用方案 */
+  const handleSavePlan = async () => {
+    if (!planName.trim()) {
+      message.warning('请填写方案名称');
+      return;
+    }
+    const values = form.getFieldsValue();
+    setPlanSaving(true);
+    try {
+      await evalApi.createPlan({
+        name: planName.trim(),
+        mode: values.mode || 'deep',
+        k: values.k ?? 5,
+        groupName: values.group,
+        caseIds: [],
+      });
+      message.success('方案已保存，可在「已保存方案」中复用');
+      setPlanModalOpen(false);
+      setPlanName('');
+      await loadPlans();
+    } catch {
+      // 拦截器已提示
+    } finally {
+      setPlanSaving(false);
+    }
+  };
+
+  /** 删除方案 */
+  const handleDeletePlan = async (id: number) => {
+    try {
+      await evalApi.deletePlan(id);
+      if (selectedPlanId === id) setSelectedPlanId(undefined);
+      message.success('已删除评测方案');
+      await loadPlans();
+    } catch {
+      // 拦截器已提示
+    }
+  };
+
+  /** 提取最近批次的未通过用例，用于 Bad Case 复盘 */
+  const openBadCases = async () => {
+    if (!latest?.runId) {
+      message.info('暂无评测批次，请先执行一次评测');
+      return;
+    }
+    setBadLoading(true);
+    try {
+      const d = await evalApi.runDetail(latest.runId);
+      const failed = (d.results || []).filter((r: any) => !r.passed);
+      setBadCases(failed);
+      setBadCaseOpen(true);
+      if (failed.length === 0) {
+        message.success('最近批次全部通过，没有 Bad Case');
+      }
+    } catch {
+      // 拦截器已提示
+    } finally {
+      setBadLoading(false);
     }
   };
 
@@ -445,11 +599,71 @@ export default function EvalCenter() {
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             设计评测方案、一键执行评测、查看批次结果，并用 RAGAS 指标趋势与自动优化持续改进质量。
           </Typography.Text>
-          <div>
-            <Button icon={<ReloadOutlined />} onClick={() => { load(); loadRuns(runPage, runSize); }} loading={loading}>
+          <Steps
+            size="small"
+            style={{ marginTop: 12, maxWidth: 900 }}
+            items={[
+              {
+                title: '① 沉淀用例',
+                description: caseTotal > 0 ? `${caseTotal} 条用例` : '从对话或文件沉淀',
+                status: caseTotal > 0 ? 'finish' : 'process',
+              },
+              {
+                title: '② 选择方案',
+                description: plans.length > 0 ? `${plans.length} 个已保存` : '参数可保存复用',
+                status: plans.length > 0 ? 'finish' : 'wait',
+              },
+              {
+                title: '③ 执行评测',
+                description: runCount > 0 ? `${runCount} 个批次` : '一键发起',
+                status: runCount > 0 ? 'finish' : 'wait',
+              },
+              {
+                title: '④ Bad Case 复盘',
+                description: passRate == null ? '待评测' : `通过率 ${passRate}%`,
+                status: passRate != null ? 'finish' : 'wait',
+              },
+              {
+                title: '⑤ 优化闭环',
+                description: autoEnabled ? '已开启自动优化' : '生成建议并应用',
+                status: autoEnabled ? 'finish' : 'wait',
+              },
+            ]}
+          />
+          <Space style={{ flexWrap: 'wrap' }} size={[12, 8]}>
+            <Select
+              allowClear
+              value={quickGroup}
+              onChange={(v) => setQuickGroup(v)}
+              style={{ width: 200 }}
+              placeholder="全部启用用例"
+              options={groups.map((g) => ({ value: g, label: g }))}
+            />
+            <Button
+              type="primary"
+              icon={<ThunderboltOutlined />}
+              loading={quickLoading}
+              disabled={caseTotal === 0}
+              onClick={handleQuickRun}
+            >
+              一键评测
+            </Button>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => {
+                load();
+                loadRuns(runPage, runSize);
+              }}
+              loading={loading}
+            >
               刷新
             </Button>
-          </div>
+            {caseTotal === 0 && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                暂无启用用例，先到「用例集」创建或从对话沉淀
+              </Typography.Text>
+            )}
+          </Space>
         </Space>
       </Card>
 
@@ -487,7 +701,19 @@ export default function EvalCenter() {
       </Row>
 
       <Tabs
+        activeKey={tabKey}
+        onChange={setTabKey}
         items={[
+          {
+            key: 'cases',
+            label: (
+              <Space>
+                <ExperimentOutlined />
+                用例集
+              </Space>
+            ),
+            children: <EvalCasesPage />,
+          },
           {
             key: 'runs',
             label: (
@@ -506,12 +732,21 @@ export default function EvalCenter() {
                     onFinish={handleRun}
                     initialValues={{ mode: 'deep' as ChatMode, k: 5 }}
                   >
-                    <Form.Item name="name" label="方案名称">
+                    <Form.Item
+                      name="name"
+                      label="批次名称"
+                      tooltip="本次评测批次的名称，仅用于历史对比"
+                    >
                       <Input placeholder="如：召回质量回归 V2" style={{ width: 200 }} />
                     </Form.Item>
-                    <Form.Item name="mode" label="检索模式" rules={[{ required: true }]}>
+                    <Form.Item
+                      name="mode"
+                      label="检索模式"
+                      rules={[{ required: true }]}
+                      tooltip="fast 仅向量粗召回；deep 混合检索+重排；auto 自动选择"
+                    >
                       <Select
-                        style={{ width: 120 }}
+                        style={{ width: 130 }}
                         options={[
                           { value: 'fast', label: 'fast 粗召回' },
                           { value: 'deep', label: 'deep 精排' },
@@ -519,10 +754,18 @@ export default function EvalCenter() {
                         ]}
                       />
                     </Form.Item>
-                    <Form.Item name="k" label="召回 Top-K">
+                    <Form.Item
+                      name="k"
+                      label="召回 Top-K"
+                      tooltip="召回文档条数：越大召回越全，但上下文噪声越高"
+                    >
                       <InputNumber min={1} max={20} style={{ width: 90 }} />
                     </Form.Item>
-                    <Form.Item name="group" label="用例分组">
+                    <Form.Item
+                      name="group"
+                      label="用例分组"
+                      tooltip="按业务场景分组执行，便于定位是哪类问题退化；不选则跑全部启用用例"
+                    >
                       <Select
                         allowClear
                         placeholder="全部启用用例"
@@ -541,6 +784,65 @@ export default function EvalCenter() {
                       </Button>
                     </Form.Item>
                   </Form>
+
+                  <Space style={{ marginTop: 12 }} wrap size={[12, 8]}>
+                    <span>已保存方案：</span>
+                    <Select
+                      style={{ width: 220 }}
+                      allowClear
+                      placeholder="选择方案，自动带入参数"
+                      value={selectedPlanId}
+                      onChange={handleApplyPlan}
+                      options={plans.map((p) => ({ value: p.id, label: p.name }))}
+                    />
+                    <Button
+                      danger
+                      disabled={!selectedPlanId}
+                      onClick={() => selectedPlanId && handleDeletePlan(selectedPlanId)}
+                    >
+                      删除方案
+                    </Button>
+                    <Button
+                      icon={<SaveOutlined />}
+                      onClick={() => {
+                        setPlanName(form.getFieldValue('name') || '');
+                        setPlanModalOpen(true);
+                      }}
+                    >
+                      保存为方案
+                    </Button>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      方案 = 一组可复用的检索参数（模式 / Top-K / 分组），执行时自动关联到批次，便于横向对比。
+                    </Typography.Text>
+                  </Space>
+                </Card>
+
+                <Card
+                  className="enterprise-card"
+                  size="small"
+                  title="业务分组说明（点击即可按该分组执行）"
+                >
+                  <Space wrap size={[8, 8]}>
+                    {presets.length === 0 ? (
+                      <Typography.Text type="secondary">暂无分组预设</Typography.Text>
+                    ) : (
+                      presets.map((p) => (
+                        <Tooltip key={p.name} title={p.description}>
+                          <Button
+                            onClick={() => form.setFieldValue('group', p.name)}
+                            style={{ marginBottom: 8 }}
+                          >
+                            {p.name} · {p.caseCount} 条
+                          </Button>
+                        </Tooltip>
+                      ))
+                    )}
+                  </Space>
+                  <div>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      分组通过率会汇总到「质量仪表盘」，用于快速定位是哪一类业务问题退化了。
+                    </Typography.Text>
+                  </div>
                 </Card>
 
                 <Card
@@ -607,6 +909,26 @@ export default function EvalCenter() {
                   ) : (
                     <ReactECharts option={groupOption} style={{ height: 280 }} notMerge />
                   )}
+                </Card>
+
+                <Card
+                  className="enterprise-card"
+                  title="Bad Case 复盘"
+                  extra={
+                    <Button
+                      icon={<BugOutlined />}
+                      loading={badLoading}
+                      disabled={!latest?.runId}
+                      onClick={openBadCases}
+                    >
+                      提取最近批次未通过用例
+                    </Button>
+                  }
+                >
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    从最近一次评测中提取未通过用例，定位是召回缺失、答案错误还是引用错误；
+                    修复后可回到「用例集」补充期望召回文档，形成回归基线。
+                  </Typography.Text>
                 </Card>
 
                 <Card title="最新批次用例得分" className="enterprise-card">
@@ -847,6 +1169,90 @@ export default function EvalCenter() {
           </Space>
         )}
       </Modal>
+
+      <Modal
+        title="保存为评测方案"
+        open={planModalOpen}
+        onOk={handleSavePlan}
+        onCancel={() => setPlanModalOpen(false)}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={planSaving}
+        destroyOnClose
+      >
+        <Form layout="vertical">
+          <Form.Item label="方案名称" required>
+            <Input
+              value={planName}
+              onChange={(e) => setPlanName(e.target.value)}
+              placeholder="如：召回质量回归基线"
+              maxLength={64}
+            />
+          </Form.Item>
+        </Form>
+        <Alert
+          type="info"
+          showIcon
+          message="保存后可在「已保存方案」中一键复用；评测批次会自动记录方案名称，便于横向对比不同参数的效果。"
+        />
+      </Modal>
+
+      <Modal
+        title="Bad Case 复盘（最近批次未通过用例）"
+        open={badCaseOpen}
+        width={1000}
+        footer={null}
+        onCancel={() => setBadCaseOpen(false)}
+      >
+        <Table
+          rowKey={(r: any) => String(r.id ?? Math.random())}
+          size="small"
+          loading={badLoading}
+          dataSource={badCases}
+          scroll={{ x: 'max-content' }}
+          pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 条` }}
+          locale={{ emptyText: <Empty description="最近批次没有未通过用例" /> }}
+          columns={[
+            { title: '问题', dataIndex: 'question', ellipsis: true, width: 240 },
+            { title: '分组', dataIndex: 'groupName', width: 100 },
+            {
+              title: '召回@K',
+              dataIndex: 'recallAtK',
+              width: 90,
+              render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+            },
+            {
+              title: '幻觉率',
+              dataIndex: 'hallucinationRate',
+              width: 90,
+              render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+            },
+            {
+              title: '耗时',
+              dataIndex: 'latencyMs',
+              width: 90,
+              render: (v: number | null) => (v == null ? '-' : `${v} ms`),
+            },
+            { title: '失败原因', dataIndex: 'failReason', ellipsis: true },
+            { title: '错误', dataIndex: 'errorMsg', ellipsis: true },
+          ]}
+        />
+      </Modal>
+
+      <EvalRunReportModal
+        runId={reportRunId}
+        title="一键评测结果"
+        onClose={() => {
+          setReportRunId(null);
+          loadRuns(runPage, runSize);
+          load();
+        }}
+        onViewReport={() => {
+          setReportRunId(null);
+          setTabKey('dashboard');
+        }}
+        viewReportLabel="查看质量仪表盘"
+      />
     </Space>
   );
 }

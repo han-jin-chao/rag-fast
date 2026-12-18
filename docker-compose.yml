@@ -103,9 +103,8 @@ services:
       # 上传文件持久化到宿主机
       - ./meter-kb-platform/uploads:/app/uploads
       # 文档目录：后端审核通过后要复制文件进来，必须可写（ai-service 通过 ./data 同样可见）
+      # jar 已构建进镜像（多阶段构建），无需挂载本地 target
       - ./data/docs:/app/data/docs
-      # 把本地最新打好的 jar 挂进容器：改后端 → mvn package → restart 即生效，无需重建镜像
-      - ./meter-kb-platform/backend/target/meter-kb-platform-1.0.0.jar:/app/app.jar:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -121,9 +120,7 @@ services:
     ports:
       - "5173:80"
     volumes:
-      # 本地 npm run build 产出的 dist 直接挂进 nginx：改前端不用重建镜像
-      - ./meter-kb-platform/front/dist:/usr/share/nginx/html:ro
-      # nginx 配置挂载，改代理/超时规则无需重建镜像
+      # dist 已构建进镜像（多阶段构建）；仅挂载 nginx 配置，改代理/超时规则无需重建镜像
       - ./meter-kb-platform/front/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - backend

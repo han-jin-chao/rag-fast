@@ -8,10 +8,8 @@ import LoginPage from './pages/Login';
 import DashboardPage from './pages/Dashboard';
 import ChatPage from './pages/Chat';
 import SearchPage from './pages/Search';
-import FilesPage from './pages/Files';
 import AuditPage from './pages/Audit';
 import UsersPage from './pages/Users';
-import EvalPage from './pages/Eval';
 import KbManagePage from './pages/KbManage';
 import BidReviewPage from './pages/BidReview';
 import SkillsPage from './pages/Skills';
@@ -43,7 +41,8 @@ export default function App() {
               <Route path="/skills" element={<SkillsPage />} />
               <Route path="/token" element={<TokenCenterPage />} />
               <Route path="/search" element={<SearchPage />} />
-              <Route path="/files" element={<FilesPage />} />
+              {/* 文件管理已并入知识库页，旧链接做重定向 */}
+              <Route path="/files" element={<Navigate to="/kb" replace />} />
               <Route
                 path="/audit"
                 element={
@@ -60,22 +59,7 @@ export default function App() {
                   </RequireAdmin>
                 }
               />
-              <Route
-                path="/eval"
-                element={
-                  <RequireAdmin>
-                    <EvalPage />
-                  </RequireAdmin>
-                }
-              />
-              <Route
-                path="/kb"
-                element={
-                  <RequireAdmin>
-                    <KbManagePage />
-                  </RequireAdmin>
-                }
-              />
+              <Route path="/kb" element={<KbManagePage />} />
               <Route
                 path="/config"
                 element={

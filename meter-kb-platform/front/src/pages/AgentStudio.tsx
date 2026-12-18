@@ -55,6 +55,22 @@ const EVENT_LABELS: Record<string, string> = {
 const statusColor = (s: string) =>
   s === 'ok' || s === 'DONE' ? 'green' : s === 'error' || s === 'FAILED' ? 'red' : 'orange';
 
+/** 角色分工说明（使用指南用） */
+const ROLE_GUIDE = [
+  { name: '调度 Agent', desc: '解析任务、决定派发给谁、判断是否需要返工' },
+  { name: '检索 Agent', desc: '并行检索知识库 + 联网搜索，聚合为带来源的证据包' },
+  { name: '撰写 Agent', desc: '只依据证据生成结构化答案（结论 / 依据 / 来源）' },
+  { name: '评审 Agent', desc: '对照证据做事实核查，未通过则退回返工（最多 3 次）' },
+];
+
+/** 示例任务：点击即可填入输入框 */
+const EXAMPLE_TASKS = [
+  '分析某型号电表黑屏故障的常见原因，并给出排查步骤',
+  '对比国网与南网在电表通信协议上的主要差异',
+  '梳理电表检定规程中关于误差限的要求，并列出依据文件',
+  '某台区出现批量电表离线，给出排查思路与处理建议',
+];
+
 /** 把 SSE 事件规整为统一的轨迹事件结构 */
 const normalizeEvent = (evt: Record<string, any>): AgentEvent => ({
   ...evt,
@@ -297,6 +313,75 @@ export default function AgentStudio() {
             <Button icon={<SyncOutlined />} onClick={() => { loadGraph(); loadRuns(); }}>
               刷新
             </Button>
+          </div>
+        </Space>
+      </Card>
+
+      <Card size="small" title="使用指南">
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+          <div>
+            <Typography.Text strong>四个角色如何协作</Typography.Text>
+            <div style={{ marginTop: 8 }}>
+              <Space direction="vertical" size={6}>
+                {ROLE_GUIDE.map((r) => (
+                  <div key={r.name}>
+                    <Tag color="blue">{r.name}</Tag>
+                    <Typography.Text style={{ fontSize: 13 }}>{r.desc}</Typography.Text>
+                  </div>
+                ))}
+              </Space>
+            </div>
+          </div>
+
+          <div>
+            <Typography.Text strong>怎么操作</Typography.Text>
+            <div style={{ marginTop: 8 }}>
+              <Typography.Text style={{ fontSize: 13 }}>
+                ① 在下方的「发起协作」中输入任务（或直接点示例任务）；
+                ② 选择「快速」或「深度」模式；
+                ③ 点击「发起协作」，右侧将实时显示调度与角色轨迹；
+                ④ 协作完成后答案会展示在轨迹末尾，并在「历史记录」中可回放完整过程。
+              </Typography.Text>
+            </div>
+          </div>
+
+          <div>
+            <Typography.Text strong>两种模式的区别</Typography.Text>
+            <div style={{ marginTop: 8 }}>
+              <Space size={16}>
+                <Typography.Text style={{ fontSize: 13 }}>
+                  <Tag>快速</Tag>检索范围更小、响应更快，适合简单查询。
+                </Typography.Text>
+                <Typography.Text style={{ fontSize: 13 }}>
+                  <Tag color="geekblue">深度</Tag>更大检索范围并启用精排，适合复杂分析（默认）。
+                </Typography.Text>
+              </Space>
+            </div>
+          </div>
+
+          <div>
+            <Typography.Text strong>示例任务（点击填入）</Typography.Text>
+            <div style={{ marginTop: 8 }}>
+              <Space wrap size={8}>
+                {EXAMPLE_TASKS.map((t) => (
+                  <Button
+                    key={t}
+                    size="small"
+                    type="dashed"
+                    onClick={() => setTask(t)}
+                  >
+                    {t}
+                  </Button>
+                ))}
+              </Space>
+            </div>
+          </div>
+
+          <div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              也可以在左侧「对话」页开启「多 Agent 协作」开关，直接在对话中发起同样的多角色协作，
+              轨迹与答案会随会话保存，无需跳转本页。
+            </Typography.Text>
           </div>
         </Space>
       </Card>

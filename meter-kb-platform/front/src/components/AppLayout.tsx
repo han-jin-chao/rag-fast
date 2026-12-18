@@ -8,7 +8,6 @@ import {
   DashboardOutlined,
   DatabaseOutlined,
   ExperimentOutlined,
-  FileTextOutlined,
   GoldOutlined,
   LogoutOutlined,
   MonitorOutlined,
@@ -57,10 +56,7 @@ export default function AppLayout() {
         icon: <DatabaseOutlined />,
         label: '知识与数据',
         children: [
-          { key: '/files', icon: <FileTextOutlined />, label: '文件管理' },
-          ...(isAdmin
-            ? [{ key: '/kb', icon: <DatabaseOutlined />, label: '知识库管理' }]
-            : []),
+          { key: '/kb', icon: <DatabaseOutlined />, label: '知识库' },
         ],
       },
       ...(isAdmin
@@ -71,7 +67,6 @@ export default function AppLayout() {
               label: '评测与质控',
               children: [
                 { key: '/eval-dashboard', icon: <DashboardOutlined />, label: '评测中心' },
-                { key: '/eval', icon: <ExperimentOutlined />, label: '评测管理' },
               ],
             },
           ]

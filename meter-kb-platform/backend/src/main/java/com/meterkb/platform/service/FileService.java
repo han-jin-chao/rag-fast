@@ -109,7 +109,31 @@ public class FileService extends ServiceImpl<FileMapper, KbFile> {
         }
         wrapper.orderByDesc(KbFile::getCreateTime);
         Page<KbFile> result = page(new Page<>(page, size), wrapper);
-        return new PageResult<>(toVoList(result.getRecords()), result.getTotal());
+        return new PageResult<>(withChunks(toVoList(result.getRecords())), result.getTotal());
+    }
+
+    /** 给文件列表补上「向量块数」，让个人文件页也能看到入库进度（与知识库管理口径一致） */
+    private List<Map<String, Object>> withChunks(List<Map<String, Object>> vos) {
+        if (vos.isEmpty()) {
+            return vos;
+        }
+        Map<String, Integer> chunkMap = new HashMap<>();
+        try {
+            for (Map<String, Object> vf : aiClient.listVectorFiles()) {
+                Object name = vf.get("fileName");
+                Object chunks = vf.get("chunks");
+                if (name != null && chunks instanceof Number n) {
+                    chunkMap.put(String.valueOf(name), n.intValue());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("获取向量块数失败：{}", e.getMessage());
+        }
+        for (Map<String, Object> vo : vos) {
+            Object name = vo.get("fileName");
+            vo.put("chunks", name == null ? 0 : chunkMap.getOrDefault(String.valueOf(name), 0));
+        }
+        return vos;
     }
 
     public PageResult<Map<String, Object>> pendingPage(int page, int size) {

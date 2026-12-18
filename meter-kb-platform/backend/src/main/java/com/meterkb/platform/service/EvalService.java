@@ -6,13 +6,17 @@ import com.meterkb.platform.common.BusinessException;
 import com.meterkb.platform.common.PageResult;
 import com.meterkb.platform.dto.Requests;
 import com.meterkb.platform.entity.EvalCase;
+import com.meterkb.platform.entity.EvalPlan;
 import com.meterkb.platform.entity.EvalRun;
 import com.meterkb.platform.mapper.EvalCaseMapper;
+import com.meterkb.platform.mapper.EvalPlanMapper;
 import com.meterkb.platform.mapper.EvalRunMapper;
 import com.meterkb.platform.security.LoginUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -27,13 +31,15 @@ public class EvalService {
 
     private final EvalCaseMapper caseMapper;
     private final EvalRunMapper runMapper;
+    private final EvalPlanMapper planMapper;
     private final EvalResultService evalResultService;
     private final EvalRunner evalRunner;
 
     // ------------------------------------------------------------------ //
     // 用例管理
     // ------------------------------------------------------------------ //
-    public PageResult<Map<String, Object>> pageCases(String group, String keyword, int page, int size) {
+    public PageResult<Map<String, Object>> pageCases(
+            String group, String keyword, String source, int page, int size) {
         LoginUser.requireAdmin();
         LambdaQueryWrapper<EvalCase> wrapper = new LambdaQueryWrapper<>();
         if (group != null && !group.isBlank()) {
@@ -42,11 +48,44 @@ public class EvalService {
         if (keyword != null && !keyword.isBlank()) {
             wrapper.like(EvalCase::getQuestion, keyword);
         }
+        if (source != null && !source.isBlank()) {
+            wrapper.eq(EvalCase::getSource, source);
+        }
         wrapper.orderByDesc(EvalCase::getCreateTime);
         Page<EvalCase> result = caseMapper.selectPage(new Page<>(page, size), wrapper);
         return new PageResult<>(
                 result.getRecords().stream().map(this::caseVo).toList(),
                 result.getTotal());
+    }
+
+    /** 分组预设：内置业务分组的用途说明 + 当前用例数，供前端引导用户理解分组价值 */
+    public List<Map<String, Object>> groupPresets() {
+        LoginUser.requireAdmin();
+        Map<String, Long> counts = caseMapper.selectList(new LambdaQueryWrapper<EvalCase>()
+                        .select(EvalCase::getGroupName))
+                .stream()
+                .map(EvalCase::getGroupName)
+                .filter(g -> g != null && !g.isBlank())
+                .collect(java.util.stream.Collectors.groupingBy(g -> g, java.util.stream.Collectors.counting()));
+        List<Map<String, String>> presets = List.of(
+                Map.of("name", "故障类", "description",
+                        "电表/终端常见故障现象、原因与处理步骤，验证诊断类问答的召回与处置建议是否准确。"),
+                Map.of("name", "协议类", "description",
+                        "通信协议（DL/T645、IEC 62056 等）帧结构、字段含义与常见问题，验证协议细节检索。"),
+                Map.of("name", "校准规范类", "description",
+                        "检定规程/校准规范中的指标、方法与判定阈值，验证数值与规程条款的准确引用。"),
+                Map.of("name", "安全合规类", "description",
+                        "安全操作、合规要求与责任边界，验证高风险问题的合规表述与拒答能力。"),
+                Map.of("name", "通用", "description",
+                        "不属于以上业务类别的常规问题，作为基础问答能力基线。")
+        );
+        return presets.stream().map(p -> {
+            Map<String, Object> vo = new HashMap<>();
+            vo.put("name", p.get("name"));
+            vo.put("description", p.get("description"));
+            vo.put("caseCount", counts.getOrDefault(p.get("name"), 0L));
+            return vo;
+        }).toList();
     }
 
     /** 全部分组名（去重），供前端筛选 */
@@ -90,6 +129,8 @@ public class EvalService {
         c.setExpectedAnswer(req.expectedAnswer);
         c.setExpectedDocs(req.expectedDocs);
         c.setEnabled(req.enabled == null || req.enabled ? 1 : 0);
+        // 来源：默认人工创建；由对话评测轨迹沉淀时为 chat
+        c.setSource(req.source == null || req.source.isBlank() ? "manual" : req.source.trim());
     }
 
     public EvalCase caseNotNull(Long id) {
@@ -108,6 +149,7 @@ public class EvalService {
         vo.put("expectedAnswer", c.getExpectedAnswer());
         vo.put("expectedDocs", c.getExpectedDocs());
         vo.put("enabled", c.getEnabled());
+        vo.put("source", c.getSource() == null ? "manual" : c.getSource());
         vo.put("createTime", c.getCreateTime());
         return vo;
     }
@@ -132,9 +174,53 @@ public class EvalService {
         run.setK(k);
         run.setCaseCount(cases.size());
         run.setCreatedBy(LoginUser.current().id());
-        runMapper.insert(run);
-
+        // 关联评测方案：优先用请求里的方案名，否则回查方案表快照
+        if (req.planId != null) {
+            run.setPlanId(req.planId);
+            EvalPlan plan = planMapper.selectById(req.planId);
+            run.setPlanName(plan == null ? null : plan.getName());
+        }
+        if (run.getPlanName() == null && req.planName != null && !req.planName.isBlank()) {
+            run.setPlanName(req.planName.trim());
+        }
         List<Map<String, Object>> aiCases = cases.stream().map(this::toAiCase).toList();
+        return startRun(run, aiCases, mode, k);
+    }
+
+    /** 一键评测：默认 deep / k=5，对全部或指定分组的启用用例直接发起评测 */
+    public Map<String, Object> quickRun(String group) {
+        Requests.EvalRunCreate req = new Requests.EvalRunCreate();
+        req.mode = "deep";
+        req.k = 5;
+        req.group = group;
+        req.name = "一键评测 " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("MM-dd HH:mm"));
+        return createRun(req);
+    }
+
+    /** 用显式用例发起评测（供对话评测等内部场景复用），返回批次信息 */
+    public Map<String, Object> createRunFromCases(
+            List<Map<String, Object>> aiCases, String name, String mode, int k, String planName) {
+        LoginUser.requireAdmin();
+        if (aiCases == null || aiCases.isEmpty()) {
+            throw new BusinessException("没有可用的评测用例");
+        }
+        EvalRun run = new EvalRun();
+        run.setName(name);
+        run.setStatus(EvalRun.RUNNING);
+        run.setMode(mode);
+        run.setK(k);
+        run.setCaseCount(aiCases.size());
+        run.setCreatedBy(LoginUser.current().id());
+        if (planName != null && !planName.isBlank()) {
+            run.setPlanName(planName.trim());
+        }
+        return startRun(run, aiCases, mode, k);
+    }
+
+    /** 落库批次并异步执行，返回批次视图 */
+    private Map<String, Object> startRun(
+            EvalRun run, List<Map<String, Object>> aiCases, String mode, int k) {
+        runMapper.insert(run);
         evalRunner.execute(run.getId(), aiCases, mode, k);
         return runVo(runMapper.selectById(run.getId()), null);
     }
@@ -228,6 +314,8 @@ public class EvalService {
         vo.put("avgCitation", run.getAvgCitation());
         vo.put("avgHallucination", run.getAvgHallucination());
         vo.put("errorMsg", run.getErrorMsg());
+        vo.put("planId", run.getPlanId());
+        vo.put("planName", run.getPlanName());
         vo.put("createTime", run.getCreateTime());
         vo.put("results", results);
         return vo;

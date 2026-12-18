@@ -3,8 +3,11 @@ import { clearAuthAndRedirect, http } from './request';
 import type {
   ChatMessage,
   ChatMode,
+  ChatEvalTrace,
   Conversation,
   EvalCase,
+  EvalGroupPreset,
+  EvalPlan,
   EvalResultItem,
   EvalRun,
   FileItem,
@@ -125,7 +128,9 @@ export const statsApi = {
 /** 评测 & 质控（仅 ADMIN） */
 export const evalApi = {
   groups: () => http.get<string[]>('/api/eval/groups'),
-  cases: (params: { group?: string; keyword?: string; page: number; size: number }) =>
+  /** 分组预设：业务分组用途说明 + 用例数 */
+  groupPresets: () => http.get<EvalGroupPreset[]>('/api/eval/group-presets'),
+  cases: (params: { group?: string; keyword?: string; source?: string; page: number; size: number }) =>
     http.get<PageData<EvalCase>>('/api/eval/cases', params),
   createCase: (data: Partial<EvalCase>) => http.post<EvalCase>('/api/eval/cases', data),
   updateCase: (id: number, data: Partial<EvalCase>) =>
@@ -141,13 +146,47 @@ export const evalApi = {
     k?: number;
     group?: string;
     caseIds?: number[];
+    planId?: number;
+    planName?: string;
   }) => http.post<EvalRun>('/api/eval/runs', data),
   deleteRun: (id: number) => http.delete<null>(`/api/eval/runs/${id}`),
+
+  /** 一键评测：默认参数（deep / k=5），对全部或指定分组启用用例直接发起 */
+  quickRun: (group?: string) =>
+    http.post<EvalRun>(
+      group ? `/api/eval/quick?group=${encodeURIComponent(group)}` : '/api/eval/quick',
+      null,
+    ),
 
   score: (
     resultId: number,
     data: { score?: number; errorType?: string; comment?: string },
   ) => http.put<EvalResultItem>(`/api/eval/results/${resultId}/score`, data),
+
+  // ---- 评测方案：保存/复用一组评测参数 ----
+  plans: () => http.get<EvalPlan[]>('/api/eval/plans'),
+  planDetail: (id: number) => http.get<EvalPlan>(`/api/eval/plans/${id}`),
+  createPlan: (data: Partial<EvalPlan> & { caseIds?: number[] }) =>
+    http.post<EvalPlan>('/api/eval/plans', data),
+  updatePlan: (id: number, data: Partial<EvalPlan> & { caseIds?: number[] }) =>
+    http.put<EvalPlan>(`/api/eval/plans/${id}`, data),
+  deletePlan: (id: number) => http.delete<null>(`/api/eval/plans/${id}`),
+};
+
+/** 对话评测轨迹（所有登录用户）：自动留痕 + 一键沉淀为回归用例 */
+export const chatEvalApi = {
+  list: (params: { page: number; size: number }) =>
+    http.get<PageData<ChatEvalTrace>>('/api/eval/traces', params),
+  promote: (data: { traceId: number; groupName?: string; expectedAnswer?: string }) =>
+    http.post<{ caseId: number; question: string; groupName: string }>(
+      '/api/eval/traces/promote',
+      data,
+    ),
+  remove: (id: number) => http.delete<null>(`/api/eval/traces/${id}`),
+
+  /** 一键评测某个会话（把该会话的评测轨迹跑成批次，仅管理员） */
+  evaluateConversation: (id: number) =>
+    http.post<EvalRun>(`/api/eval/conversations/${id}/evaluate`, null),
 };
 
 /** Token 计量与配额中台 */
