@@ -27,6 +27,7 @@ import {
   CheckCircleOutlined,
   ClearOutlined,
   CloudUploadOutlined,
+  ClusterOutlined,
   DashboardOutlined,
   DeleteOutlined,
   DownloadOutlined,
@@ -39,7 +40,7 @@ import {
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { adminKbApi, evalApi, fileApi, opsApi } from '../api';
-import type { FileItem, FileStatus, VectorFileItem, VectorStats } from '../api/types';
+import type { DocumentChunks, FileItem, FileStatus, VectorFileItem, VectorStats } from '../api/types';
 import { useAuth } from '../context/AuthContext';
 
 /** 文件状态对应的 Tag 颜色与文案 */
@@ -89,6 +90,14 @@ export default function KbManage() {
   const [vectors, setVectors] = useState<VectorStats>({ files: [], fileCount: 0, chunkCount: 0 });
   const [vectorLoading, setVectorLoading] = useState(false);
   const [vectorActionLoading, setVectorActionLoading] = useState(false);
+
+  // 子母索引结构可视化
+  const [chunkModal, setChunkModal] = useState<{
+    name: string;
+    loading: boolean;
+    data: DocumentChunks | null;
+  } | null>(null);
+  const [rebuilding, setRebuilding] = useState(false);
 
   // 增量入库 / 存量同步状态
   const [ingesting, setIngesting] = useState(false);
@@ -285,6 +294,41 @@ export default function KbManage() {
     }
   };
 
+  /** 查看某文件的子母索引结构（母块 → 子块） */
+  const handleChunks = async (fileName: string) => {
+    setChunkModal({ name: fileName, loading: true, data: null });
+    try {
+      const data = await adminKbApi.documentChunks(fileName);
+      setChunkModal({ name: fileName, loading: false, data });
+    } catch (e) {
+      setChunkModal(null);
+      message.error((e as Error).message || '加载索引结构失败');
+    }
+  };
+
+  /** 重建索引：清空向量后按子母切块重新入库 */
+  const handleRebuild = async () => {
+    setRebuilding(true);
+    try {
+      await adminKbApi.rebuild();
+      message.success('已触发重建，正在重新切块入库…');
+      for (let i = 0; i < 300; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const st = await adminKbApi.ingestStatus();
+        if (!st.running) break;
+      }
+      message.success('重建完成，检索已启用子母索引');
+      loadVectors();
+      loadFiles();
+      loadOverview();
+      loadProgress();
+    } catch (e) {
+      message.error((e as Error).message || '重建索引失败');
+    } finally {
+      setRebuilding(false);
+    }
+  };
+
   /** 预览文件全文 */
   const handlePreview = async (record: FileItem) => {
     setPreview({ name: record.fileName, content: '加载中…' });
@@ -472,26 +516,37 @@ export default function KbManage() {
 
   const vectorColumns: ColumnsType<VectorFileItem> = [
     { title: '文件名', dataIndex: 'fileName', ellipsis: true },
-    { title: '向量块数', dataIndex: 'chunks', width: 120 },
+    { title: '子块数', dataIndex: 'chunks', width: 100 },
+    { title: '母块数', dataIndex: 'parentCount', width: 100, render: (v: number) => v ?? 0 },
     {
       title: '操作',
-      width: 140,
+      width: 210,
       render: (_, record) => (
-        <Popconfirm
-          title={`确定删除「${record.fileName}」的向量？`}
-          description="物理文件会保留，可重新入库"
-          onConfirm={() => handleDeleteVector(record.fileName)}
-        >
+        <Space>
           <Button
             type="link"
             size="small"
-            danger
-            icon={<DeleteOutlined />}
-            disabled={vectorActionLoading}
+            icon={<ClusterOutlined />}
+            onClick={() => handleChunks(record.fileName)}
           >
-            删除向量
+            索引结构
           </Button>
-        </Popconfirm>
+          <Popconfirm
+            title={`确定删除「${record.fileName}」的向量？`}
+            description="物理文件会保留，可重新入库"
+            onConfirm={() => handleDeleteVector(record.fileName)}
+          >
+            <Button
+              type="link"
+              size="small"
+              danger
+              icon={<DeleteOutlined />}
+              disabled={vectorActionLoading}
+            >
+              删除向量
+            </Button>
+          </Popconfirm>
+        </Space>
       ),
     },
   ];
@@ -637,13 +692,16 @@ export default function KbManage() {
             children: (
               <Card>
                 <Row gutter={16} style={{ marginBottom: 16 }}>
-                  <Col span={8}>
+                  <Col span={6}>
                     <Statistic title="向量文件数" value={vectors.fileCount} loading={vectorLoading} />
                   </Col>
-                  <Col span={8}>
-                    <Statistic title="向量块总数" value={vectors.chunkCount} loading={vectorLoading} />
+                  <Col span={6}>
+                    <Statistic title="子块总数" value={vectors.chunkCount} loading={vectorLoading} />
                   </Col>
-                  <Col span={8}>
+                  <Col span={6}>
+                    <Statistic title="母块总数" value={vectors.parentCount ?? 0} loading={vectorLoading} />
+                  </Col>
+                  <Col span={6}>
                     <Card size="small" style={{ background: '#fff2f0', borderColor: '#ffccc7' }}>
                       <Typography.Text strong type="danger">
                         危险操作
@@ -666,6 +724,22 @@ export default function KbManage() {
                           }
                         >
                           一键清空全部向量
+                        </Button>
+                        <Button
+                          icon={<ClusterOutlined />}
+                          loading={rebuilding}
+                          onClick={() =>
+                            Modal.confirm({
+                              title: '重建索引？',
+                              content:
+                                '将清空全部向量并按「子母切块」重新入库：检索仍命中子块，对话时改用更大范围的母块上下文。',
+                              okText: '确认重建',
+                              cancelText: '取消',
+                              onOk: handleRebuild,
+                            })
+                          }
+                        >
+                          重建索引（子母切块）
                         </Button>
                       </div>
                     </Card>
@@ -810,6 +884,78 @@ export default function KbManage() {
       </Card>
 
       <Tabs items={tabItems} />
+
+      {/* 子母索引结构（母块 → 子块） */}
+      <Modal
+        open={!!chunkModal}
+        title={`子母索引结构：${chunkModal?.name ?? ''}`}
+        footer={null}
+        width={860}
+        onCancel={() => setChunkModal(null)}
+      >
+        {chunkModal?.loading ? (
+          <div style={{ padding: '24px 0', textAlign: 'center' }}>加载中…</div>
+        ) : (
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Alert
+              type="info"
+              showIcon
+              message="检索命中「子块」，对话时把所属「母块」（更大上下文）喂给模型"
+              description={`共 ${chunkModal?.data?.parents.length ?? 0} 个母块 / ${chunkModal?.data?.childCount ?? 0} 个子块`}
+            />
+            <div style={{ maxHeight: '56vh', overflow: 'auto' }}>
+              {chunkModal?.data?.parents.map((p, pi) => (
+                <Card
+                  key={p.parentId}
+                  size="small"
+                  style={{ marginBottom: 12 }}
+                  title={
+                    <Space>
+                      <Tag color="purple">母块 {pi + 1}</Tag>
+                      <span style={{ fontWeight: 'normal', color: '#8c8c8c', fontSize: 12 }}>
+                        {p.children.length} 个子块
+                      </span>
+                    </Space>
+                  }
+                >
+                  <pre
+                    style={{
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      background: '#f7f8fa',
+                      padding: 12,
+                      borderRadius: 6,
+                      margin: 0,
+                      fontSize: 12,
+                      maxHeight: 220,
+                      overflow: 'auto',
+                    }}
+                  >
+                    {p.text}
+                  </pre>
+                  <div style={{ marginTop: 8 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      子块：
+                    </Typography.Text>
+                    <Space size={4} wrap style={{ marginTop: 4 }}>
+                      {p.children.map((c) => (
+                        <Tooltip key={c.id} title={c.text}>
+                          <Tag style={{ cursor: 'pointer' }}>
+                            #{c.index + 1}
+                          </Tag>
+                        </Tooltip>
+                      ))}
+                    </Space>
+                  </div>
+                </Card>
+              ))}
+              {(chunkModal?.data?.parents.length ?? 0) === 0 ? (
+                <Empty description="该文件尚未生成子母索引，请点击「重建索引」" />
+              ) : null}
+            </div>
+          </Space>
+        )}
+      </Modal>
 
       {/* 文件预览 */}
       <Modal

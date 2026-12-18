@@ -137,16 +137,23 @@ def search(req: SearchRequest):
         nodes = rerank_documents(req.query, nodes, cfg.rerank_top_k)
 
     # 按文件聚合：同一文件可能命中多块，只保留相关性最高的一块作为代表
-    best: dict[str, tuple[float, str]] = {}
+    best: dict[str, tuple[float, str, dict]] = {}
     for n in nodes:
-        fn = n.node.metadata.get("file_name", "未知")
+        meta = n.node.metadata
+        fn = meta.get("file_name", "未知")
         sc = float(n.score or 0.0)
         if fn not in best or sc > best[fn][0]:
-            best[fn] = (sc, n.node.text)
+            extra = {}
+            if meta.get("parent_id"):
+                extra = {
+                    "parentId": meta["parent_id"],
+                    "parentText": meta.get("parent_text", ""),
+                }
+            best[fn] = (sc, n.node.text, extra)
     ordered = sorted(best.items(), key=lambda x: x[1][0], reverse=True)
     return [
-        {"fileName": fn, "score": sc, "snippet": text, "matchType": "content"}
-        for fn, (sc, text) in ordered
+        {"fileName": fn, "score": sc, "snippet": text, "matchType": "content", **extra}
+        for fn, (sc, text, extra) in ordered
     ]
 
 
@@ -196,26 +203,100 @@ def list_documents():
         rows = client.query(
             collection_name=MILVUS_COLLECTION,
             filter='file_name != ""',
-            output_fields=["file_name"],
+            output_fields=["file_name", "parent_id"],
             limit=16384,
         )
     finally:
         client.close()
 
     counts: dict[str, int] = {}
+    parents: dict[str, set] = {}
     for row in rows:
         name = row.get("file_name")
         if name:
             counts[name] = counts.get(name, 0) + 1
+            pid = row.get("parent_id")
+            if pid:
+                parents.setdefault(name, set()).add(pid)
     total_chunks = sum(counts.values())
+    total_parents = sum(len(v) for v in parents.values())
     return {
         "files": [
-            {"fileName": name, "chunks": chunks}
+            {
+                "fileName": name,
+                "chunks": chunks,
+                "parentCount": len(parents.get(name, ())),
+            }
             for name, chunks in sorted(counts.items(), key=lambda kv: kv[0])
         ],
         "fileCount": len(counts),
         "chunkCount": total_chunks,
+        "parentCount": total_parents,
     }
+
+
+@router.get("/documents/{file_name}/chunks")
+def document_chunks(file_name: str):
+    """子母索引结构：返回该文件的母块列表及每个母块下的子块。
+
+    供前端可视化「母块 → 子块」层级与检索命中位置。
+    """
+    client = make_milvus_client()
+    try:
+        if not client.has_collection(MILVUS_COLLECTION):
+            return {"fileName": file_name, "parents": [], "childCount": 0}
+        safe = file_name.replace('"', '\\"')
+        rows = client.query(
+            collection_name=MILVUS_COLLECTION,
+            filter=f'file_name == "{safe}"',
+            output_fields=["id", "text", "parent_id", "parent_text", "parent_index"],
+            limit=16384,
+        )
+    finally:
+        client.close()
+
+    parents: dict[str, dict] = {}
+    for row in rows:
+        pid = row.get("parent_id")
+        if not pid:
+            continue
+        if pid not in parents:
+            parents[pid] = {
+                "parentId": pid,
+                "text": row.get("parent_text", ""),
+                "children": [],
+            }
+        parents[pid]["children"].append(
+            {
+                "id": row.get("id"),
+                "text": row.get("text", ""),
+                "index": row.get("parent_index", 0),
+            }
+        )
+    for p in parents.values():
+        p["children"].sort(key=lambda c: c.get("index") or 0)
+    return {
+        "fileName": file_name,
+        "parents": list(parents.values()),
+        "childCount": len(rows),
+    }
+
+
+@router.post("/documents/rebuild")
+def rebuild_documents(background: BackgroundTasks):
+    """重建索引：清空全部向量后重新入库，使子母切块/母块关系立即生效。"""
+    client = make_milvus_client()
+    try:
+        if client.has_collection(MILVUS_COLLECTION):
+            client.delete(collection_name=MILVUS_COLLECTION, filter='file_name != ""')
+    finally:
+        client.close()
+    with state.ingest_lock:
+        if state.ingest_status["running"]:
+            raise HTTPException(status_code=409, detail="已有入库任务在执行")
+        state.ingest_status["running"] = True
+    background.add_task(_run_ingest)
+    return {"ok": True}
 
 
 @router.post("/vectors/delete")

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Button,
   Card,
+  Collapse,
   Empty,
   Input,
   Modal,
@@ -11,7 +12,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { DownloadOutlined, EyeOutlined, SearchOutlined } from '@ant-design/icons';
+import { ClusterOutlined, DownloadOutlined, EyeOutlined, SearchOutlined } from '@ant-design/icons';
 import { fileApi, searchApi } from '../api';
 import type { ChatMode, SearchResult } from '../api/types';
 
@@ -165,6 +166,44 @@ export default function SearchPage() {
                 <span style={{ color: '#999' }}>（按标题命中，无片段预览，可查看全文）</span>
               )}
             </Typography.Paragraph>
+            {item.parentText ? (
+              <Collapse
+                ghost
+                size="small"
+                style={{ marginBottom: 8 }}
+                items={[
+                  {
+                    key: 'parent',
+                    label: (
+                      <Space size={4}>
+                        <ClusterOutlined style={{ color: '#722ed1' }} />
+                        <span style={{ fontSize: 12 }}>
+                          子块命中 → 母块上下文（对话时实际喂给模型的内容）
+                        </span>
+                      </Space>
+                    ),
+                    children: (
+                      <pre
+                        style={{
+                          whiteSpace: 'pre-wrap',
+                          wordBreak: 'break-word',
+                          margin: 0,
+                          fontSize: 12,
+                          lineHeight: 1.7,
+                          maxHeight: 320,
+                          overflow: 'auto',
+                          background: '#f7f8fa',
+                          padding: 10,
+                          borderRadius: 6,
+                        }}
+                      >
+                        {item.parentText}
+                      </pre>
+                    ),
+                  },
+                ]}
+              />
+            ) : null}
             <Space>
               <Button
                 size="small"

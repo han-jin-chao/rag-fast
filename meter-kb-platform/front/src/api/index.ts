@@ -5,6 +5,7 @@ import type {
   ChatMode,
   ChatEvalTrace,
   Conversation,
+  DocumentChunks,
   EvalCase,
   EvalGroupPreset,
   EvalPlan,
@@ -108,6 +109,13 @@ export const adminKbApi = {
   files: (params: { status?: string; page: number; size: number }) =>
     http.get<PageData<FileItem>>('/api/admin/kb/files', params),
   vectors: () => http.get<VectorStats>('/api/admin/kb/vectors'),
+  /** 某文件的子母索引结构（母块 → 子块），供前端可视化 */
+  documentChunks: (fileName: string) =>
+    http.get<DocumentChunks>(
+      `/api/admin/kb/documents/${encodeURIComponent(fileName)}/chunks`,
+    ),
+  /** 重建索引：清空全部向量后重新入库，使子母切块/母块关系生效 */
+  rebuild: () => http.post<void>('/api/admin/kb/documents/rebuild'),
   deleteVector: (fileName: string) =>
     http.post<void>('/api/admin/kb/vectors/delete', { fileName }),
   clearVectors: () => http.post<void>('/api/admin/kb/vectors/clear'),

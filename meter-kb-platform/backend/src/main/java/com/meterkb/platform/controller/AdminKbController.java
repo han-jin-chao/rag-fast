@@ -46,7 +46,7 @@ public class AdminKbController {
         return Result.ok(fileService.page(status, page, size, false));
     }
 
-    /** 向量库清单：文件 + 各文件向量块数 */
+    /** 向量库清单：文件 + 各文件向量块数 + 母块数 */
     @GetMapping("/vectors")
     public Result<Map<String, Object>> vectors() {
         LoginUser.requireAdmin();
@@ -54,10 +54,31 @@ public class AdminKbController {
         int chunkCount = files.stream()
             .mapToInt(f -> ((Number) f.getOrDefault("chunks", 0)).intValue())
             .sum();
-        return Result.ok(Map.of(
-            "files", files,
-            "fileCount", files.size(),
-            "chunkCount", chunkCount));
+        int parentCount = files.stream()
+            .mapToInt(f -> ((Number) f.getOrDefault("parentCount", 0)).intValue())
+            .sum();
+        Map<String, Object> data = new java.util.HashMap<>();
+        data.put("files", files);
+        data.put("fileCount", files.size());
+        data.put("chunkCount", chunkCount);
+        data.put("parentCount", parentCount);
+        return Result.ok(data);
+    }
+
+    /** 子母索引结构：母块 → 子块层级（前端可视化） */
+    @GetMapping("/documents/{fileName}/chunks")
+    public Result<Map<String, Object>> documentChunks(@PathVariable String fileName) {
+        LoginUser.requireAdmin();
+        return Result.ok(aiClient.documentChunks(fileName));
+    }
+
+    /** 重建索引：清空向量并重新入库，使子母切块/母块关系生效 */
+    @PostMapping("/documents/rebuild")
+    public Result<Void> rebuild() {
+        LoginUser.requireAdmin();
+        aiClient.rebuildIndex();
+        fileService.resetIngestedAll();
+        return Result.ok();
     }
 
     /** 删除单个文件的向量（保留物理文件，可重新入库） */

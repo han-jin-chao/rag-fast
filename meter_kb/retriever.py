@@ -6,8 +6,44 @@ API 端可直接复用本模块，不经过 agent 就能拿到带来源的检索
 import requests
 from llama_index.core.schema import NodeWithScore
 
-from .config import RERANK_BASE_URL, RERANK_MODEL, RERANK_TIMEOUT, RETRIEVE_MODES
+from .config import (
+    PARENT_CHILD,
+    RERANK_BASE_URL,
+    RERANK_MODEL,
+    RERANK_TIMEOUT,
+    RETRIEVE_MODES,
+)
 from .llm import get_siliconflow_key
+
+
+def _node_meta(node) -> dict:
+    """兼容 NodeWithScore / TextNode。"""
+    node = getattr(node, "node", node)
+    return getattr(node, "metadata", {}) or {}
+
+
+def expand_to_parents(nodes: list[NodeWithScore]) -> list[dict]:
+    """把命中的子块扩展为其所属母块（Small-to-Big）。
+
+    返回 [{"file_name", "parent_id", "text"}]，按首次命中顺序去重。
+    母块包含子块所在的更大上下文，喂给模型可减少「断章取义」。
+    """
+    seen: dict[str, dict] = {}
+    order: list[str] = []
+    for n in nodes:
+        meta = _node_meta(n)
+        pid = meta.get("parent_id")
+        ptext = meta.get("parent_text")
+        if not pid or not ptext:
+            continue
+        if pid not in seen:
+            seen[pid] = {
+                "file_name": meta.get("file_name", ""),
+                "parent_id": pid,
+                "text": ptext,
+            }
+            order.append(pid)
+    return [seen[pid] for pid in order]
 
 
 def build_retriever(index, mode: str):
@@ -19,7 +55,17 @@ def build_retriever(index, mode: str):
 
 
 def format_retrieved_nodes(nodes: list[NodeWithScore]) -> str:
-    """把检索命中的节点拼成带来源标记的文本，喂给 LLM。"""
+    """把检索命中的节点拼成带来源标记的文本，喂给 LLM。
+
+    启用子母索引时，命中子块后改用其所属母块（更大上下文）作为上下文。
+    """
+    if PARENT_CHILD["enabled"]:
+        parents = expand_to_parents(nodes)
+        if parents:
+            return "\n\n----\n\n".join(
+                f"[来源:{p['file_name']} | 母块 {p['parent_id']}]\n{p['text']}"
+                for p in parents
+            )
     parts = []
     for n in nodes:
         file_name = n.node.metadata.get("file_name", "未知")

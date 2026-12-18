@@ -73,8 +73,10 @@ export interface FileItem {
 /** 向量库中的单个文件 */
 export interface VectorFileItem {
   fileName: string;
-  /** 该文件的向量块数 */
+  /** 该文件的向量块数（子块） */
   chunks: number;
+  /** 该文件的母块数（子母索引） */
+  parentCount?: number;
 }
 
 /** 向量库统计 */
@@ -82,6 +84,22 @@ export interface VectorStats {
   files: VectorFileItem[];
   fileCount: number;
   chunkCount: number;
+  /** 母块总数（子母索引） */
+  parentCount?: number;
+}
+
+/** 子母索引：母块及其下属子块 */
+export interface ParentChunk {
+  parentId: string;
+  text: string;
+  children: { id: string; text: string; index: number }[];
+}
+
+/** 某文件的子母索引结构 */
+export interface DocumentChunks {
+  fileName: string;
+  parents: ParentChunk[];
+  childCount: number;
 }
 
 /** 检索结果条目 */
@@ -94,6 +112,9 @@ export interface SearchResult {
   /** 命中片段（内容检索=最高分块文本；标题检索为空） */
   snippet: string;
   matchType: 'content' | 'title';
+  /** 子母索引：命中子块所属母块 ID 与母块全文 */
+  parentId?: string;
+  parentText?: string;
 }
 
 /** 用户管理记录 */

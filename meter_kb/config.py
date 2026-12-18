@@ -76,6 +76,12 @@ INDEXED_FILES_QUERY_LIMIT = 16384
 DOCS_DIR = _env("DOCS_DIR", "data/docs")
 CHUNK_SIZE = 1024  # bge-m3 支持 8192 token，用大 chunk 保留完整上下文
 CHUNK_OVERLAP = 100
+
+# 子母索引（Parent-Child / Small-to-Big）：检索命中「子块」，对话时把所属「母块」（更大上下文）喂给模型
+PARENT_CHILD = {
+    "enabled": _env("PARENT_CHILD_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"),
+    "chunk_size": int(_env("PARENT_CHUNK_SIZE", "2048")),  # 母块大小（字符）
+}
 # 不含 .doc：.doc 为 OLE 二进制，读出来是乱码，必须先转 .docx 再入库
 SUPPORTED_EXTS = [
     ".txt",
@@ -377,6 +383,13 @@ CONFIG_SCHEMA: dict[str, dict] = {
             ]},
         },
     },
+    "parent_child": {
+        "label": "子母索引（上下文扩展）",
+        "fields": [
+            {"key": "enabled", "label": "启用子母索引", "type": "boolean"},
+            {"key": "chunk_size", "label": "母块大小(字符)", "type": "number", "min": 512, "max": 8192},
+        ],
+    },
     "token": {
         "label": "Token 计量与降本",
         "fields": [
@@ -411,7 +424,7 @@ CONFIG_SCHEMA: dict[str, dict] = {
 }
 
 # 允许通过页面修改的顶层段（白名单，防止越权改写无关常量）
-_RUNTIME_SECTIONS = ("chat", "embedding", "rerank", "rag", "token", "ragas", "agent")
+_RUNTIME_SECTIONS = ("chat", "embedding", "rerank", "rag", "parent_child", "token", "ragas", "agent")
 
 
 def _deep_merge(base: dict, patch: dict) -> None:
@@ -461,6 +474,7 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
         "chat": CHAT,
         "embedding": EMBEDDING,
         "rerank": RERANK,
+        "parent_child": PARENT_CHILD,
         "token": TOKEN_METER,
         "ragas": RAGAS,
     }
@@ -538,6 +552,7 @@ def effective_config() -> dict:
             }
             for mode, cfg in RETRIEVE_MODES.items()
         },
+        "parent_child": dict(PARENT_CHILD),
         "token": dict(TOKEN_METER),
         "ragas": {
             "enabled": RAGAS["enabled"],

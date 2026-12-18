@@ -228,6 +228,26 @@ public class AiClient {
             .block(Duration.ofSeconds(60));
     }
 
+    /** 子母索引结构：某文件的母块列表及每个母块下的子块（供前端可视化） */
+    public Map<String, Object> documentChunks(String fileName) {
+        return webClient.get()
+            .uri(uriBuilder -> uriBuilder
+                .path("/documents/{fileName}/chunks")
+                .build(fileName))
+            .retrieve()
+            .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {})
+            .block(Duration.ofSeconds(60));
+    }
+
+    /** 重建索引：清空全部向量后重新入库，使子母切块/母块关系立即生效 */
+    public void rebuildIndex() {
+        webClient.post()
+            .uri("/documents/rebuild")
+            .retrieve()
+            .toBodilessEntity()
+            .block();
+    }
+
     /** 把用户附件原样转给 AI 服务解析（文档转文本 / 图片走视觉模型） */
     public List<Map<String, String>> extractAttachments(List<MultipartFile> files) {
         MultipartBodyBuilder builder = new MultipartBodyBuilder();

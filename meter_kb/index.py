@@ -23,8 +23,69 @@ from .config import (
     MILVUS_COLLECTION,
     MILVUS_TOKEN,
     MILVUS_URI,
+    PARENT_CHILD,
     SUPPORTED_EXTS,
 )
+
+
+def _node_span(node) -> tuple[int | None, int | None]:
+    """取节点的字符偏移区间（SentenceSplitter 切分后写入 metadata）。"""
+    start = getattr(node, "start_char_offset", None)
+    if start is None:
+        start = node.metadata.get("start_char_offset")
+    end = getattr(node, "end_char_offset", None)
+    if end is None:
+        end = node.metadata.get("end_char_offset")
+    return start, end
+
+
+def split_nodes_with_parents(documents):
+    """双层切块（子母索引）：母块 = 大上下文，子块 = 检索单元。
+
+    检索时命中的是子块；对话时把子块所属母块（更大上下文）喂给模型，
+    兼顾「检索精度」与「上下文完整性」。子块 metadata 记录：
+      parent_id / parent_text / parent_index。
+    """
+    parent_splitter = SentenceSplitter(
+        chunk_size=PARENT_CHILD["chunk_size"], chunk_overlap=0
+    )
+    child_splitter = SentenceSplitter(
+        chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP
+    )
+    parents = parent_splitter.get_nodes_from_documents(documents)
+    children = child_splitter.get_nodes_from_documents(documents)
+
+    parents_by_doc: dict[str, list] = {}
+    for p in parents:
+        parents_by_doc.setdefault(p.metadata.get("file_name", ""), []).append(p)
+    for lst in parents_by_doc.values():
+        lst.sort(key=lambda n: (_node_span(n)[0] or 0))
+
+    parent_seq: dict[str, int] = {}
+    for c in children:
+        fn = c.metadata.get("file_name", "")
+        plist = parents_by_doc.get(fn, [])
+        cs, _ = _node_span(c)
+        chosen = None
+        if cs is not None:
+            for p in plist:
+                ps, pe = _node_span(p)
+                if ps is not None and ps <= cs < (pe if pe is not None else ps + 1):
+                    chosen = p
+                    break
+        if chosen is None and plist:
+            # 偏移缺失时退回文本包含关系，再退回首个母块
+            chosen = next(
+                (p for p in plist if c.text and c.text[:200] in p.text), plist[0]
+            )
+        if chosen is not None:
+            pid = chosen.node_id
+            seq = parent_seq.get(pid, 0)
+            parent_seq[pid] = seq + 1
+            c.metadata["parent_id"] = pid
+            c.metadata["parent_text"] = chosen.text
+            c.metadata["parent_index"] = seq
+    return children
 
 
 def load_documents():
@@ -95,12 +156,13 @@ def create_or_load_index(rebuild: bool = False) -> VectorStoreIndex:
             flush=True,
         )
 
-        print(f"切分文档（chunk={CHUNK_SIZE}, overlap={CHUNK_OVERLAP}）...", flush=True)
+        print(
+            f"切分文档（子块={CHUNK_SIZE}/母块={PARENT_CHILD['chunk_size']}, overlap={CHUNK_OVERLAP}）...",
+            flush=True,
+        )
         t0 = perf_counter()
-        nodes = SentenceSplitter(
-            chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP
-        ).get_nodes_from_documents(documents)
-        print(f"切分完成：{len(nodes)} 块，用时 {perf_counter() - t0:.1f}s", flush=True)
+        nodes = split_nodes_with_parents(documents)
+        print(f"切分完成：{len(nodes)} 子块（含母块上下文），用时 {perf_counter() - t0:.1f}s", flush=True)
 
         print(f"向量化 {len(nodes)} 块（{EMBEDDING_MODEL}）...", flush=True)
         t0 = perf_counter()
@@ -160,9 +222,7 @@ def add_new_documents(index: VectorStoreIndex) -> None:
         print(f"  - {doc.metadata.get('file_name')}")
 
     t0 = perf_counter()
-    nodes = SentenceSplitter(
-        chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP
-    ).get_nodes_from_documents(new_docs)
-    print(f"切分 {len(nodes)} 块，开始向量化写入...", flush=True)
+    nodes = split_nodes_with_parents(new_docs)
+    print(f"切分 {len(nodes)} 子块（含母块上下文），开始向量化写入...", flush=True)
     index.insert_nodes(nodes)
     print(f"新增完成，用时 {perf_counter() - t0:.1f}s", flush=True)
