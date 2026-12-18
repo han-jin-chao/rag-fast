@@ -24,16 +24,25 @@
 
 ## 二、快速开始（Docker Compose）
 
-前置：Docker Desktop；宿主机已启动 SQL Server（1433）、Milvus 2.6（19530）与 SearXNG（8888）。
+前置：Docker Desktop。SQL Server / Milvus / SearXNG 若本机未安装，可用 Docker 快速启动（见下）。
 后端 / 前端镜像在容器内完成 Maven / npm 构建（多阶段构建），**无需本地安装 JDK、Maven、Node，也无需先执行 `mvn package` / `npm run build`**。
 
 ```bash
 git clone <repo-url> rag-fast
 cd rag-fast
 
-# 1) 在宿主机 SQL Server 上建库（只需执行一次；也可用 SSMS 执行）
-sqlcmd -S localhost -U sa -P "<sa密码>" \
+# 0) 本机没有 SQL Server 时，先用 Docker 起一个（已安装则跳过）
+docker run -d --name meter-sqlserver \
+  -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=sa_123" \
+  -p 1433:1433 hub.rat.dev/mcr.microsoft.com/mssql/server:2022-latest
+
+# 1) 建库（只需执行一次；有 sqlcmd 用它，否则用 SSMS 执行同样 SQL）
+sqlcmd -S localhost -U sa -P "sa_123" -C \
   -Q "IF DB_ID('meter_kb_platform') IS NULL CREATE DATABASE meter_kb_platform"
+
+# 1.5) 本机没有 Milvus / SearXNG 时，用仓库内 compose 启动
+docker compose -f milvus/docker-compose.yml up -d
+docker compose -f meter-kb-platform/searxng/docker-compose.yml up -d
 
 # 2) 启动 Redis（后端与 AI 服务共用）
 docker compose up -d redis
@@ -48,7 +57,6 @@ docker compose up -d
 ```
 
 服务端口：前端 5173 · 后端 8080 · AI 服务 8001 · MCP 8765（均映射到宿主机）。
-Milvus 用仓库根 `milvus/docker-compose.yml` 启动，SearXNG 用 `meter-kb-platform/searxng/docker-compose.yml`。
 
 ## 三、本地开发（可选）
 
