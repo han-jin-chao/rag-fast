@@ -34,6 +34,19 @@ public class AsyncConfig implements AsyncConfigurer {
         return executor;
     }
 
+    /** 设备测试方案执行线程池：串行执行，避免多方案抢占同一串口 */
+    @Bean("deviceExecutor")
+    public ThreadPoolTaskExecutor deviceExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("device-run-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
+
     @Override
     public Executor getAsyncExecutor() {
         return taskExecutor();

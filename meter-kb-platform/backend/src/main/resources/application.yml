@@ -8,7 +8,7 @@ spring:
     driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
     url: jdbc:sqlserver://localhost:1433;databaseName=meter_kb_platform;encrypt=false;trustServerCertificate=true
     username: sa
-    password: sa_123
+    password: Sa_12345
   sql:
     init:
       mode: always          # 每次启动执行 schema.sql（脚本幂等，已存在的表跳过）

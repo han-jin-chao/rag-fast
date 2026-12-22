@@ -29,6 +29,7 @@ from routers import (  # noqa: E402
     bid_review,
     chat,
     config as config_router,
+    device,
     eval as eval_router,
     eval_ragas as eval_ragas_router,
     knowledge,
@@ -62,6 +63,7 @@ app.include_router(token_router.router)
 app.include_router(config_router.router)
 app.include_router(agents.router)
 app.include_router(ops.router)
+app.include_router(device.router)
 
 
 @app.get("/health")

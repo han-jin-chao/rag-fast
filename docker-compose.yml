@@ -55,7 +55,7 @@ services:
       MSSQL_PORT: "1433"
       MSSQL_DATABASE: meter_kb_platform
       MSSQL_USER: sa
-      MSSQL_PASSWORD: sa_123
+      MSSQL_PASSWORD: Sa_12345
       MSSQL_DRIVER: "ODBC Driver 18 for SQL Server"
       # Milvus / 向量库在宿主机
       MILVUS_URI: http://host.docker.internal:19530
@@ -92,7 +92,7 @@ services:
       # Spring Boot 宽松绑定：覆盖 application.yml 里的 localhost 中文路径
       SPRING_DATASOURCE_URL: "jdbc:sqlserver://host.docker.internal:1433;databaseName=meter_kb_platform;encrypt=false;trustServerCertificate=true"
       SPRING_DATASOURCE_USERNAME: sa
-      SPRING_DATASOURCE_PASSWORD: sa_123
+      SPRING_DATASOURCE_PASSWORD: Sa_12345
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       APP_AI_BASE_URL: http://ai-service:8001
@@ -124,4 +124,16 @@ services:
       - ./meter-kb-platform/front/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - backend
+    restart: unless-stopped
+
+  # 通用 Webhook 回显服务：模拟企业自建 SaaS / 工单系统的回调接收端
+  # 用途：无真实飞书凭证时验证「设备告警 / 测试报告」的端到端投递链路
+  webhook-echo:
+    image: hub.rat.dev/library/python:3.12-slim
+    container_name: meter-webhook-echo
+    command: ["python", "-X", "utf8", "/app/webhook_echo.py"]
+    ports:
+      - "8899:8899"
+    volumes:
+      - ./meter-kb-platform/tools/webhook_echo.py:/app/webhook_echo.py:ro
     restart: unless-stopped

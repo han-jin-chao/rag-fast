@@ -204,3 +204,130 @@ CREATE TABLE chat_eval_trace (
     create_time     DATETIME2     NULL,
     update_time     DATETIME2     NULL
 );
+
+-- ==================== 设备通讯 ====================
+
+-- 设备协议：由设备说明书解析出的帧结构定义（字段布局 / 字节序 / 校验）
+IF OBJECT_ID('device_protocol', 'U') IS NULL
+CREATE TABLE device_protocol (
+    id          BIGINT        IDENTITY(1,1) PRIMARY KEY,
+    name        NVARCHAR(128) NOT NULL,
+    doc_name    NVARCHAR(256) NULL,                          -- 来源说明书文件名
+    transport   VARCHAR(20)   NOT NULL DEFAULT 'SERIAL',     -- SERIAL / TCP
+    spec        NVARCHAR(MAX) NULL,                          -- 帧结构定义 JSON
+    status      VARCHAR(20)   NOT NULL DEFAULT 'ENABLED',    -- DRAFT / ENABLED
+    remark      NVARCHAR(500) NULL,
+    deleted     INT           NOT NULL DEFAULT 0,
+    create_time DATETIME2     NULL,
+    update_time DATETIME2     NULL
+);
+
+-- 设备通道：报文收发的物理串口或内置模拟器
+IF OBJECT_ID('device_channel', 'U') IS NULL
+CREATE TABLE device_channel (
+    id          BIGINT        IDENTITY(1,1) PRIMARY KEY,
+    name        NVARCHAR(128) NOT NULL,
+    protocol_id BIGINT        NULL,
+    port        NVARCHAR(64)  NULL,                           -- COM3 / SIMULATOR
+    baud_rate   INT           NOT NULL DEFAULT 9600,
+    data_bits   INT           NOT NULL DEFAULT 8,
+    stop_bits   INT           NOT NULL DEFAULT 1,
+    parity      VARCHAR(10)   NOT NULL DEFAULT 'NONE',
+    timeout_ms  INT           NOT NULL DEFAULT 1000,
+    status      INT           NOT NULL DEFAULT 0,             -- 0 关闭 / 1 打开
+    simulated   INT           NOT NULL DEFAULT 0,
+    deleted     INT           NOT NULL DEFAULT 0,
+    create_time DATETIME2     NULL,
+    update_time DATETIME2     NULL
+);
+
+-- 设备测试方案：按序执行的发送报文步骤
+IF OBJECT_ID('device_test_plan', 'U') IS NULL
+CREATE TABLE device_test_plan (
+    id          BIGINT        IDENTITY(1,1) PRIMARY KEY,
+    name        NVARCHAR(128) NOT NULL,
+    protocol_id BIGINT        NULL,
+    channel_id  BIGINT        NULL,
+    steps       NVARCHAR(MAX) NULL,                          -- 步骤 JSON 数组
+    step_count  INT           NOT NULL DEFAULT 0,
+    remark      NVARCHAR(500) NULL,
+    deleted     INT           NOT NULL DEFAULT 0,
+    create_time DATETIME2     NULL,
+    update_time DATETIME2     NULL
+);
+
+-- 设备测试执行批次
+IF OBJECT_ID('device_test_run', 'U') IS NULL
+CREATE TABLE device_test_run (
+    id          BIGINT        IDENTITY(1,1) PRIMARY KEY,
+    plan_id     BIGINT        NULL,
+    plan_name   NVARCHAR(128) NULL,
+    status      VARCHAR(20)   NOT NULL DEFAULT 'RUNNING',    -- RUNNING/DONE/FAILED/STOPPED
+    total       INT           NOT NULL DEFAULT 0,
+    passed      INT           NOT NULL DEFAULT 0,
+    failed      INT           NOT NULL DEFAULT 0,
+    error_msg   NVARCHAR(2000) NULL,
+    started_at  DATETIME2     NULL,
+    ended_at    DATETIME2     NULL,
+    deleted     INT           NOT NULL DEFAULT 0,
+    create_time DATETIME2     NULL,
+    update_time DATETIME2     NULL
+);
+
+-- 设备测试步骤结果
+IF OBJECT_ID('device_test_step_result', 'U') IS NULL
+CREATE TABLE device_test_step_result (
+    id           BIGINT        IDENTITY(1,1) PRIMARY KEY,
+    run_id       BIGINT        NULL,
+    step_index   INT           NOT NULL DEFAULT 0,
+    step_name    NVARCHAR(256) NULL,
+    request_hex  NVARCHAR(MAX) NULL,
+    response_hex NVARCHAR(MAX) NULL,
+    passed       INT           NULL,                          -- 1 通过 / 0 失败
+    latency_ms   BIGINT        NULL,
+    message      NVARCHAR(2000) NULL,
+    deleted      INT           NOT NULL DEFAULT 0,
+    create_time  DATETIME2     NULL,
+    update_time  DATETIME2     NULL
+);
+
+-- ============================================================================
+-- SaaS 集成中心：飞书 / 企业微信 / 钉钉 / 通用 Webhook 渠道接入与推送审计
+-- ============================================================================
+IF OBJECT_ID('[saas_integration]', 'U') IS NULL
+CREATE TABLE [saas_integration] (
+    id               BIGINT IDENTITY(1,1) PRIMARY KEY,
+    name             NVARCHAR(128) NOT NULL,                  -- 渠道名称
+    provider         NVARCHAR(32)  NOT NULL,                  -- FEISHU/WECHAT_WORK/DINGTALK/GENERIC
+    base_url         NVARCHAR(255) NULL,                      -- 开放平台域名，Lark 国际版可改
+    webhook_url      NVARCHAR(500) NULL,                      -- 自定义机器人 Webhook
+    app_id           NVARCHAR(128) NULL,                      -- 飞书自建应用 App ID
+    app_secret       NVARCHAR(255) NULL,
+    secret           NVARCHAR(255) NULL,                      -- 加签密钥
+    receive_id       NVARCHAR(128) NULL,                      -- 群 chat_id / open_id
+    enabled          INT           NOT NULL DEFAULT 1,        -- 1 启用 / 0 停用
+    status           NVARCHAR(20)  NULL,                      -- ONLINE/OFFLINE/UNVERIFIED
+    last_verified_at DATETIME2     NULL,
+    remark           NVARCHAR(500) NULL,
+    deleted          INT           NOT NULL DEFAULT 0,
+    create_time      DATETIME2     NULL,
+    update_time      DATETIME2     NULL
+);
+
+IF OBJECT_ID('[saas_message_log]', 'U') IS NULL
+CREATE TABLE [saas_message_log] (
+    id                BIGINT IDENTITY(1,1) PRIMARY KEY,
+    integration_id    BIGINT        NOT NULL,
+    integration_name  NVARCHAR(128) NULL,
+    provider          NVARCHAR(32)  NULL,
+    scene             NVARCHAR(32)  NULL,                     -- DEVICE_ALARM/DEVICE_REPORT/ANALYSIS/MANUAL
+    title             NVARCHAR(300) NULL,
+    content           NVARCHAR(MAX) NULL,
+    status            NVARCHAR(20)  NULL,                     -- SUCCESS/FAILED
+    cost_ms           BIGINT        NULL,
+    response          NVARCHAR(1000) NULL,
+    error_msg         NVARCHAR(1000) NULL,
+    deleted           INT           NOT NULL DEFAULT 0,
+    create_time       DATETIME2     NULL,
+    update_time       DATETIME2     NULL
+);

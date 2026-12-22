@@ -4,11 +4,13 @@ import { Avatar, Button, Dropdown, Layout, Menu, Space, theme } from 'antd';
 import {
   AppstoreOutlined,
   AuditOutlined,
+  CloudOutlined,
   CommentOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   ExperimentOutlined,
   GoldOutlined,
+  InteractionOutlined,
   LogoutOutlined,
   MonitorOutlined,
   ReadOutlined,
@@ -49,6 +51,8 @@ export default function AppLayout() {
           { key: '/bid-review', icon: <SafetyCertificateOutlined />, label: '投标合规审核' },
           { key: '/agents', icon: <TeamOutlined />, label: '多 Agent 协作' },
           { key: '/skills', icon: <ReadOutlined />, label: '技能中心' },
+          { key: '/device', icon: <InteractionOutlined />, label: '设备通讯工作台' },
+          { key: '/integrations', icon: <CloudOutlined />, label: 'SaaS 集成' },
         ],
       },
       {

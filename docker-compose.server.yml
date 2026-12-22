@@ -53,7 +53,7 @@ services:
       MSSQL_PORT: "1433"
       MSSQL_DATABASE: meter_kb_platform
       MSSQL_USER: sa
-      MSSQL_PASSWORD: sa_123
+      MSSQL_PASSWORD: Sa_12345
       MSSQL_DRIVER: "ODBC Driver 18 for SQL Server"
       MILVUS_URI: http://172.0.0.216:19530   # 改②：开发机 Milvus
       MILVUS_TOKEN: "root:Milvus"
@@ -82,7 +82,7 @@ services:
     environment:
       SPRING_DATASOURCE_URL: "jdbc:sqlserver://172.0.0.216:1433;databaseName=meter_kb_platform;encrypt=false;trustServerCertificate=true"   # 改④
       SPRING_DATASOURCE_USERNAME: sa
-      SPRING_DATASOURCE_PASSWORD: sa_123
+      SPRING_DATASOURCE_PASSWORD: Sa_12345
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       APP_AI_BASE_URL: http://ai-service:8001

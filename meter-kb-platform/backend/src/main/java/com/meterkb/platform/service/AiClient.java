@@ -565,4 +565,49 @@ public class AiClient {
             .bodyToMono(Map.class)
             .block(Duration.ofSeconds(15));
     }
+
+    // ==================== 设备通讯 ====================
+
+    /** 设备说明书文本 → 协议帧结构 spec JSON（含字段布局 / 字节序 / 校验） */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> deviceParseSpec(String name, String text) {
+        return withIdentity(webClient.post().uri("/device/parse-spec")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(Map.of(
+                "name", name == null ? "" : name,
+                "text", text == null ? "" : text)))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofMinutes(2));
+    }
+
+    /** 依据协议 spec 生成发送报文测试方案（步骤 JSON + 建议） */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> deviceGeneratePlan(String spec, String name) {
+        return withIdentity(webClient.post().uri("/device/generate-plan")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(Map.of(
+                "spec", spec == null ? "" : spec,
+                "name", name == null ? "" : name)))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofMinutes(2));
+    }
+
+    /** 报文解析结果 + 异常诊断建议 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> deviceAnalyzeFrame(
+            String spec, String section, String hex, String question, String parse) {
+        return withIdentity(webClient.post().uri("/device/analyze-frame")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(Map.of(
+                "spec", spec == null ? "" : spec,
+                "section", section == null ? "response" : section,
+                "hex", hex == null ? "" : hex,
+                "question", question == null ? "" : question,
+                "parse", parse == null ? "" : parse)))
+            .retrieve()
+            .bodyToMono(Map.class)
+            .block(Duration.ofMinutes(2));
+    }
 }
