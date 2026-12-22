@@ -127,13 +127,16 @@ MSSQL = {
     "port": _env("MSSQL_PORT", "1433"),
     "database": _env("MSSQL_DATABASE", "meter_kb_platform"),
     "user": _env("MSSQL_USER", "sa"),
-    "password": _env("MSSQL_PASSWORD", "sa_123"),
+    "password": _env("MSSQL_PASSWORD", "Sa_12345"),
     "pool_size": int(_env("MSSQL_POOL_SIZE", "8")),  # 连接池容量
     "pool_timeout": float(_env("MSSQL_POOL_TIMEOUT", "30")),  # 借连接超时（秒）
 }
 
 # ============================ 9. 联网搜索 ============================
 SEARXNG_BASE_URL = _env("SEARXNG_BASE_URL", "http://127.0.0.1:8888").rstrip("/")
+# 域外问题的知识库相关性阈值：rerank 分数 ≥ 该值才用知识库直答，否则转 Agent 走 SearXNG 联网。
+# bge-reranker-v2-m3 实测：完全无关 ≈ 0.00002~0.012，沾边 ≈ 0.12，高度相关 ≈ 0.99。
+OUT_OF_DOMAIN_MIN_SCORE = float(_env("OUT_OF_DOMAIN_MIN_SCORE", "0.3"))
 
 # ============================ 10. Agent / 流式 ============================
 # 交互模式默认会话 id；--ask 单次问答用 uuid 临时 id
@@ -421,10 +424,18 @@ CONFIG_SCHEMA: dict[str, dict] = {
             {"key": "system_prompt", "label": "系统提示词", "type": "text"},
         ],
     },
+    "web": {
+        "label": "联网搜索（域外问题）",
+        "fields": [
+            {"key": "searxng_base_url", "label": "SearXNG 地址", "type": "string"},
+            {"key": "out_of_domain_min_score", "label": "域外命中阈值", "type": "number",
+             "min": 0, "max": 1, "step": 0.05},
+        ],
+    },
 }
 
 # 允许通过页面修改的顶层段（白名单，防止越权改写无关常量）
-_RUNTIME_SECTIONS = ("chat", "embedding", "rerank", "rag", "parent_child", "token", "ragas", "agent")
+_RUNTIME_SECTIONS = ("chat", "embedding", "rerank", "rag", "parent_child", "token", "ragas", "agent", "web")
 
 
 def _deep_merge(base: dict, patch: dict) -> None:
@@ -516,6 +527,17 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
             RAG_SYSTEM_PROMPT = str(agent_patch["rag_system_prompt"])
             changed.append("agent.rag_system_prompt")
 
+    # 联网搜索：SearXNG 地址 + 域外判定阈值
+    web_patch = patch.get("web")
+    if isinstance(web_patch, dict):
+        global SEARXNG_BASE_URL, OUT_OF_DOMAIN_MIN_SCORE
+        if "searxng_base_url" in web_patch:
+            SEARXNG_BASE_URL = str(web_patch["searxng_base_url"]).rstrip("/")
+            changed.append("web.searxng_base_url")
+        if "out_of_domain_min_score" in web_patch:
+            OUT_OF_DOMAIN_MIN_SCORE = float(web_patch["out_of_domain_min_score"])
+            changed.append("web.out_of_domain_min_score")
+
     if changed:
         print(f"  [配置中心] 运行时覆盖生效：{', '.join(changed)}", flush=True)
     return changed
@@ -568,6 +590,10 @@ def effective_config() -> dict:
             "tool_result_preview_len": TOOL_RESULT_PREVIEW_LEN,
             "system_prompt": SYSTEM_PROMPT,
             "rag_system_prompt": RAG_SYSTEM_PROMPT,
+        },
+        "web": {
+            "searxng_base_url": SEARXNG_BASE_URL,
+            "out_of_domain_min_score": OUT_OF_DOMAIN_MIN_SCORE,
         },
         "schema": CONFIG_SCHEMA,
         "path": str(RUNTIME_CONFIG_PATH),

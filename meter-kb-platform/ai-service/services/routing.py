@@ -6,9 +6,13 @@
 from app_state import state
 from meter_kb.bid_review import build_kb_context, is_bid_review_request, review_stream
 from meter_kb.clock import answer_time_question, now_context
-from meter_kb.config import BID_REVIEW_DOC_CHARS, MAX_ATTACHMENT_CHARS
+from meter_kb.config import (
+    BID_REVIEW_DOC_CHARS,
+    MAX_ATTACHMENT_CHARS,
+    OUT_OF_DOMAIN_MIN_SCORE,
+)
 from meter_kb.domain import is_meter_domain
-from meter_kb.retriever import build_retriever
+from meter_kb.retriever import build_retriever, rerank_relevance
 from meter_kb.skills import Principal, needs_human_confirmation
 from meter_kb.skills import registry as skill_registry
 from schemas import ChatRequest
@@ -162,9 +166,11 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
             return
 
     if domain_out:
-        # 域外问题也先查知识库：命中则按知识库回答（避免"看起来无关"就跳过检索），未命中再联网
+        # 域外问题默认走联网检索；仅当知识库内容确实相关时才用知识库直答。
+        # 注意：混合检索对任何问题都会返回 top_k 个块，只判断"有没有节点"会被无关内容劫持。
         nodes = build_retriever(state.index, "fast").retrieve(full_question)
-        if nodes:
+        best = rerank_relevance(full_question, nodes)
+        if best is not None and best >= OUT_OF_DOMAIN_MIN_SCORE:
             files = []
             for n in nodes:
                 fn = n.node.metadata.get("file_name", "")
@@ -174,14 +180,14 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
                 "type": "route",
                 "mode": "rag",
                 "files": files[:5],
-                "reason": "域外问题，但知识库命中相关内容，优先用知识库回答",
+                "reason": f"域外问题，但知识库内容相关（rerank {best:.2f}），优先用知识库回答",
             }
             yield from rag_events(full_question, nodes, answer_parts)
             return
         yield {
             "type": "route",
             "mode": "agent",
-            "reason": "域外问题且知识库未命中，转 Agent 联网回答",
+            "reason": "域外问题，知识库无相关内容，转 Agent 联网检索（SearXNG）",
         }
         # 域外问题用 fast 模式（不精排），并把当前系统时间注入上下文
         agent_req = req.model_copy(

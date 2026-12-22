@@ -107,21 +107,15 @@ def _ensure_file_coverage(
     return result[:top_n]
 
 
-def rerank_documents(
-    query: str, nodes: list[NodeWithScore], top_n: int
-) -> list[NodeWithScore]:
-    """用硅基流动 bge-reranker-v2-m3 对召回节点精排，再按文件覆盖选前 top_n 个。
+def _call_rerank(query: str, texts: list[str]) -> list[dict]:
+    """调用硅基流动精排接口，返回按相关性降序的 results（每项含 index / relevance_score）。
 
-    先让 API 对全部召回块精排（不在 API 端截断），拿到完整排序后，
-    本地用 _ensure_file_coverage 保证每个相关文件至少 1 块进上下文。
-    失败时降级：直接返回粗排的前 top_n 个，不影响主流程。
+    未配置 Key 或调用失败时返回空列表，由调用方决定降级策略。
     """
     api_key = get_siliconflow_key()
     if not api_key:
         print("[警告] 未配置嵌入/精排 API Key，跳过精排，使用粗排结果。", flush=True)
-        return nodes[:top_n]
-
-    texts = [n.node.text for n in nodes]
+        return []
     try:
         resp = requests.post(
             RERANK_BASE_URL,
@@ -133,15 +127,29 @@ def rerank_documents(
                 "model": RERANK_MODEL,
                 "query": query,
                 "documents": texts,
-                "top_n": len(nodes),  # 取全部精排结果，本地再按文件覆盖选
+                "top_n": len(texts),  # 取全部精排结果，本地再按文件覆盖选
                 "return_documents": False,
             },
             timeout=RERANK_TIMEOUT,
         )
         resp.raise_for_status()
-        results = resp.json().get("results", [])
+        return resp.json().get("results", [])
     except Exception as exc:
         print(f"[警告] rerank 调用失败（{exc}），降级使用粗排结果。", flush=True)
+        return []
+
+
+def rerank_documents(
+    query: str, nodes: list[NodeWithScore], top_n: int
+) -> list[NodeWithScore]:
+    """用硅基流动 bge-reranker-v2-m3 对召回节点精排，再按文件覆盖选前 top_n 个。
+
+    先让 API 对全部召回块精排（不在 API 端截断），拿到完整排序后，
+    本地用 _ensure_file_coverage 保证每个相关文件至少 1 块进上下文。
+    失败时降级：直接返回粗排的前 top_n 个，不影响主流程。
+    """
+    results = _call_rerank(query, [n.node.text for n in nodes])
+    if not results:
         return nodes[:top_n]
 
     # results 已按 relevance_score 降序，每项的 index 指向原 nodes 下标
@@ -151,3 +159,20 @@ def rerank_documents(
         if idx is not None and 0 <= idx < len(nodes):
             reranked.append(nodes[idx])
     return _ensure_file_coverage(reranked, top_n)
+
+
+def rerank_relevance(query: str, nodes: list[NodeWithScore]) -> float | None:
+    """返回精排后最相关节点的相关性分数（0~1），用于判断知识库内容是否真的与问题相关。
+
+    无召回 / 无 Key / 调用失败返回 None，调用方按「无法判定」处理。
+    bge-reranker-v2-m3 实测：完全无关 ≈ 0.00002~0.012，沾边 ≈ 0.12，高度相关 ≈ 0.99。
+    """
+    if not nodes:
+        return None
+    results = _call_rerank(query, [n.node.text for n in nodes])
+    scores = [
+        r.get("relevance_score")
+        for r in results
+        if isinstance(r.get("relevance_score"), (int, float))
+    ]
+    return max(scores) if scores else None
