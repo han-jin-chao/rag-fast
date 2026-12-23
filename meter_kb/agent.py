@@ -8,7 +8,7 @@
 from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
 
-from .config import SYSTEM_PROMPT
+from .config import AGENT_BACKEND, SYSTEM_PROMPT
 from .domain import is_meter_domain
 from .llm import make_chat_llm
 from .retriever import build_retriever
@@ -75,6 +75,17 @@ def build_agent(index, mode: str = "fast", checkpointer=None, skill=None, mcp_to
             + instruction_text(skill.id)
             + "\n本技能已加载，无需再调用 list_skills / load_skill。"
             + f"本技能仅允许使用以下工具：{allowed_names}；禁止调用其他业务工具。"
+        )
+    if AGENT_BACKEND == "deep":
+        # LangChain Deep Agents：在 ReAct 之上内置规划待办、文件读写/编辑、Shell、子代理等工具，
+        # 更适合多步、长链路的企业知识任务（配置中心可切回 react）。
+        from deepagents import create_deep_agent
+
+        return create_deep_agent(
+            llm,
+            tools=tools,
+            system_prompt=system_prompt,
+            checkpointer=checkpointer,
         )
     return create_agent(
         llm,

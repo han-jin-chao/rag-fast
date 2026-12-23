@@ -3,8 +3,26 @@
 面向企业核心知识资产的 **RAG + 多 Agent + 评测优化** 一体化平台：文档入库、向量检索、智能问答、
 协议工具调用、对话记忆、投标文件审核、RAGAS 质量评测、Token 计量降本、运维监控全链路可视。
 
-> 简历级亮点：LlamaIndex 检索框架 · LangGraph 多 Agent 编排 · FastMCP 工具协议 ·
+> 简历级亮点：LlamaIndex 检索框架 · LangChain Deep Agents（规划/文件/子代理）· LangGraph 多 Agent 编排 · FastMCP 工具协议 ·
 > RAGAS 评测驱动自动优化 · Token 计量中台与配额治理 · 全链路健康监控。
+
+---
+
+## 〇、仓库分区：两个独立项目共存
+
+本仓库同时承载**两个可独立描述的项目**，代码与部署互不影响，仅共用宿主中间件：
+
+| 项目 | 目录 | 定位 | 端口 |
+| --- | --- | --- | --- |
+| **项目A 智衡 KnowledgeCore**（电表垂直知识库） | `meter_kb/` + `meter-kb-platform/` | 电表 / 通讯协议 / 故障 / 产线的垂直领域 RAG + Agent + 评测 | 前端 5173 · 后端 8080 · AI 8001 · MCP 8765 |
+| **项目B 工业品垂直 AI 销售服务平台** | `ecommerce-ai/` | 工业品电商 / 售前：AI 客服 + 素材管理 + 销售考核 + 商品维护，多 Agent + MCP | AI 8002 · MCP 8766 |
+
+- **项目A** 是根基：电表行业知识库 RAG，主打工业文档 / 协议 / 故障问答。
+- **项目B** 是上层业务应用：以「电表知识库」为底层能力底座之一，构建面向销售端的电商售前平台，
+  包含 AI 客服 / 素材自动生成 / 销售对话质检考核 / 商品维护四个 Agent 与 MCP 工具协议。
+- 两项目**代码独立成包**（`meter_kb` 与 `ecom_kb` 互不 import），可分别部署、分别写进简历；
+  底层能力（RAG / 多 Agent / MCP）技术同源，便于合并表述为「垂直行业 AI 平台」。
+- 详见 [项目B 说明](ecommerce-ai/README.md)。
 
 ---
 
@@ -16,7 +34,7 @@
 | 后端网关 | Spring Boot 3 + Spring Security + JWT + Redis + MyBatis-Plus + SQL Server |
 | AI 内核 | Python 3.14 + FastAPI + LlamaIndex（VectorStoreIndex/Rerank） |
 | 记忆 | LangGraph SqliteSaver 工作记忆 + 自研归档/摘要三层记忆 |
-| Agent | LangGraph 状态图：调度 / 检索 / 撰写 / 评审 多角色协作 |
+| Agent | LangChain Deep Agents 内核（规划待办 / 文件读写 / Shell / 子代理）+ LangGraph 状态图：调度 / 检索 / 撰写 / 评审 多角色协作 |
 | 工具协议 | FastMCP（stdio / streamable_http 双模式） |
 | 评测 | RAGAS 0.4.x + BLEU/ROUGE/citation + 规则引擎优化建议 |
 | 向量库 | Milvus 2.6（宿主机 `localhost:19530`，collection=`meter_docs`） |
@@ -79,13 +97,15 @@ cd meter-kb-platform/front && npm install && npm run dev
 
 | 模块 | 入口 | 说明 |
 | --- | --- | --- |
-| 智能问答 | 前端「智能问答」 | auto（Agent）/ deep / fast 三模式流式输出，附来源引用 |
+| 智能问答 | 前端「智能问答」 | auto（Agent）/ deep / fast 三模式流式输出，附来源引用；Agent 内核可选 Deep Agent / ReAct（配置中心） |
 | 文件入库 | 文件管理 → 触发入库 | 解析→切块→向量化全链路进度可查（运维监控页） |
 | 评测中心 | 评测中心 `/eval-dashboard` | RAGAS 指标仪表盘 + 规则化「一键优化」 |
 | 多 Agent | 多 Agent `/agents` | 调度/检索/撰写/评审协作轨迹实时可视化 |
 | 配置中心 | 配置中心 `/config`（ADMIN） | 模型 / Token / RAG / Agent 参数页面热更新 |
 | Token 中台 | Token 中台 `/token` | 用量统计、配额分配、成本降档实测 |
 | 运维监控 | 运维监控 `/ops` | 组件健康、告警、入库进度、总览 |
+
+**Agent 内核**：默认使用 LangChain **Deep Agents**——相比 ReAct 流程额外内置规划待办（write_todos）、文件读写/编辑、Shell、子代理（task）等工具，配合项目自研检索/知识/记忆/SQL 工具与技能注入，适合多步、长链路的企业任务；如需轻量快速，可在「配置中心 → Agent → Agent 内核」切回 ReAct（create_agent）。环境变量 `AGENT_BACKEND=react` 亦可。
 
 ## 五、安全与密钥
 
@@ -106,15 +126,21 @@ cd meter-kb-platform/front && npm install && npm run dev
 
 ```
 rag-fast/
-├── meter_kb/                 # AI 内核（RAG / Agent / 记忆 / Token / 评测 / 多Agent）
+├── meter_kb/                 # 【项目A】AI 内核（RAG / Agent / 记忆 / Token / 评测 / 多Agent）
 │   ├── multiagent/           # LangGraph 多角色协作图
 │   ├── token_meter/          # Token 计量、裁剪、语义缓存、配额
 │   └── ragas_eval/           # RAGAS 评测 + 结果驱动优化引擎
-├── meter-kb-platform/
+├── meter-kb-platform/        # 【项目A】平台前后端
 │   ├── ai-service/           # FastAPI（路由 + Docker）
 │   ├── backend/              # Spring Boot 平台后端
 │   └── front/                # React 前端（多阶段构建，产物进 Nginx）
-├── docker-compose.yml        # 平台编排
+├── ecommerce-ai/             # 【项目B】工业品垂直 AI 销售服务平台
+│   ├── ecom_kb/              #   Python 包（config / agent / 多Agent / MCP / 记忆）
+│   ├── service/              #   FastAPI 入口与路由（端口 8002）
+│   ├── data/docs/            #   商品 / 规格书文档目录
+│   ├── Dockerfile
+│   └── docker-compose.yml    # 独立编排，共用宿主 Milvus / SearXNG
+├── docker-compose.yml        # 项目A 平台编排
 ├── milvus/docker-compose.yml # 向量库
 └── docs/                     # 方案与设计文档
 ```

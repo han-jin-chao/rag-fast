@@ -147,6 +147,9 @@ TOOL_RESULT_PREVIEW_LEN = 120
 MAX_TOOL_CALLS = 8
 # Agent 单轮步数硬上限（工具被反复调用 / 死循环时直接终止，避免无限消耗）
 AGENT_RECURSION_LIMIT = int(_env("AGENT_RECURSION_LIMIT", "25"))
+# Agent 内核：deep = LangChain Deep Agents（规划待办 / 文件读写 / Shell / 子代理，工具更全）；
+# react = 原 create_agent（轻量 ReAct 式）。默认 deep。
+AGENT_BACKEND = _env("AGENT_BACKEND", "deep").strip().lower()
 
 
 # ============================ 11. MCP（Model Context Protocol） ============================
@@ -422,6 +425,11 @@ CONFIG_SCHEMA: dict[str, dict] = {
             {"key": "max_tool_calls", "label": "单轮最大工具调用", "type": "number", "min": 1, "max": 50},
             {"key": "recursion_limit", "label": "Agent 递归上限", "type": "number", "min": 5, "max": 100},
             {"key": "system_prompt", "label": "系统提示词", "type": "text"},
+            {"key": "backend", "label": "Agent 内核", "type": "select",
+             "options": [
+                 {"label": "Deep Agent（规划/文件/子代理）", "value": "deep"},
+                 {"label": "ReAct（create_agent）", "value": "react"},
+             ]},
         ],
     },
     "web": {
@@ -510,7 +518,7 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
     # Agent / 流式参数：写入同名模块级常量
     agent_patch = patch.get("agent")
     if isinstance(agent_patch, dict):
-        global MAX_TOOL_CALLS, AGENT_RECURSION_LIMIT, TOOL_RESULT_PREVIEW_LEN, SYSTEM_PROMPT, RAG_SYSTEM_PROMPT
+        global MAX_TOOL_CALLS, AGENT_RECURSION_LIMIT, TOOL_RESULT_PREVIEW_LEN, SYSTEM_PROMPT, RAG_SYSTEM_PROMPT, AGENT_BACKEND
         if "max_tool_calls" in agent_patch:
             MAX_TOOL_CALLS = int(agent_patch["max_tool_calls"])
             changed.append("agent.max_tool_calls")
@@ -526,6 +534,11 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
         if "rag_system_prompt" in agent_patch:
             RAG_SYSTEM_PROMPT = str(agent_patch["rag_system_prompt"])
             changed.append("agent.rag_system_prompt")
+        if "backend" in agent_patch:
+            backend = str(agent_patch["backend"]).strip().lower()
+            if backend in ("deep", "react"):
+                AGENT_BACKEND = backend
+                changed.append("agent.backend")
 
     # 联网搜索：SearXNG 地址 + 域外判定阈值
     web_patch = patch.get("web")
@@ -587,6 +600,7 @@ def effective_config() -> dict:
         "agent": {
             "max_tool_calls": MAX_TOOL_CALLS,
             "recursion_limit": AGENT_RECURSION_LIMIT,
+            "backend": AGENT_BACKEND,
             "tool_result_preview_len": TOOL_RESULT_PREVIEW_LEN,
             "system_prompt": SYSTEM_PROMPT,
             "rag_system_prompt": RAG_SYSTEM_PROMPT,
