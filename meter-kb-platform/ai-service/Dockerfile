@@ -27,12 +27,12 @@ WORKDIR /app
 
 # 先装依赖：源码不变时命中层缓存，改代码不用重装几百个包
 COPY meter-kb-platform/ai-service/requirements.txt /app/requirements.txt
-# 腾讯云 PyPI 镜像：同步最勤（阿里云镜像对 fastapi==0.168.1 这类新版会滞后），国内也快
-RUN pip install --no-cache-dir \
-        -i https://mirrors.cloud.tencent.com/pypi/simple/ \
-        --trusted-host mirrors.cloud.tencent.com \
-        --timeout 120 --retries 5 \
-        -r /app/requirements.txt
+# 用 uv 安装依赖：单二进制、并行下载、全局缓存复用，比 pip 更快更省（Python 环境由 uv 管理）
+ENV UV_DEFAULT_INDEX=https://mirrors.cloud.tencent.com/pypi/simple/ \
+    UV_INSECURE_HOST=mirrors.cloud.tencent.com \
+    UV_NO_CACHE=1
+RUN pip install --no-cache-dir uv==0.14.0 \
+    && uv pip install --system -r /app/requirements.txt
 
 # 拷贝源码：meter_kb 包（含唯一配置文件 config.py）在 /app
 COPY meter_kb /app/meter_kb

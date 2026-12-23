@@ -61,10 +61,15 @@ docker compose up -d
 ## 三、本地开发（可选）
 
 ```bash
-# AI 内核（全局解释器，勿用 .venv）
-python -X utf8 -m pip install -r meter-kb-platform/ai-service/requirements.txt
-python -X utf8 meter_kb/cli.py            # 交互式问答
-python -X utf8 -m meter_kb.token_meter.benchmark   # Token 降本基准
+# AI 内核：用 uv 管理 Python 环境（隔离 venv、并行下载、全局缓存复用，轻量快速）
+uv venv --python 3.12
+uv pip install -r meter-kb-platform/ai-service/requirements.txt
+# 国内网络可加镜像加速：
+# uv pip install --default-index https://mirrors.cloud.tencent.com/pypi/simple/ --allow-insecure-host mirrors.cloud.tencent.com -r meter-kb-platform/ai-service/requirements.txt
+
+# 运行（Windows 用 .venv\Scripts\python，macOS/Linux 用 .venv/bin/python）
+.venv\Scripts\python -X utf8 meter_kb/cli.py            # 交互式问答
+.venv\Scripts\python -X utf8 -m meter_kb.token_meter.benchmark   # Token 降本基准
 
 # 前端
 cd meter-kb-platform/front && npm install && npm run dev

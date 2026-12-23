@@ -1,0 +1,14 @@
+[project]
+name = "rag-fast"
+version = "1.0.0"
+description = "知识库检索平台：AI 服务（FastAPI + meter_kb）Python 环境由 uv 管理"
+requires-python = ">=3.12"
+
+[tool.uv]
+# 本项目不是可安装的 Python 包（meter_kb 以源码形式挂载/拷贝），仅用 uv 管理虚拟环境与依赖安装
+package = false
+
+[dependency-groups]
+# 运行依赖仍以 meter-kb-platform/ai-service/requirements.txt 为唯一锁定来源，
+# 避免与 uv.lock 双份维护导致版本漂移。
+dev = []
