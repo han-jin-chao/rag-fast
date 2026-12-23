@@ -15,7 +15,7 @@
 | 项目 | 目录 | 定位 | 端口 |
 | --- | --- | --- | --- |
 | **项目A 智衡 KnowledgeCore**（电表垂直知识库） | `meter_kb/` + `meter-kb-platform/` | 电表 / 通讯协议 / 故障 / 产线的垂直领域 RAG + Agent + 评测 | 前端 5173 · 后端 8080 · AI 8001 · MCP 8765 |
-| **项目B 工业品垂直 AI 销售服务平台** | `ecommerce-ai/` | 工业品电商 / 售前：AI 客服 + 素材管理 + 销售考核 + 商品维护，多 Agent + MCP | AI 8002 · MCP 8766 |
+| **项目B 工业品垂直 AI 销售服务平台** | `ecommerce-ai/` | 工业品电商 / 售前：AI 客服 + 素材管理 + 销售考核 + 商品维护，多 Agent + MCP | 前端 5174 · 后端 8081 · AI 8002 · MCP 8766 |
 
 - **项目A** 是根基：电表行业知识库 RAG，主打工业文档 / 协议 / 故障问答。
 - **项目B** 是上层业务应用：以「电表知识库」为底层能力底座之一，构建面向销售端的电商售前平台，
@@ -137,6 +137,8 @@ rag-fast/
 ├── ecommerce-ai/             # 【项目B】工业品垂直 AI 销售服务平台
 │   ├── ecom_kb/              #   Python 包（config / agent / 多Agent / MCP / 记忆）
 │   ├── service/              #   FastAPI 入口与路由（端口 8002）
+│   ├── backend/              #   Spring Boot 平台后端（端口 8081，库 ecom_ai_platform）
+│   ├── front/                #   React 前端（端口 5174，nginx 反代 + SSE）
 │   ├── data/docs/            #   商品 / 规格书文档目录
 │   ├── Dockerfile
 │   └── docker-compose.yml    # 独立编排，共用宿主 Milvus / SearXNG
