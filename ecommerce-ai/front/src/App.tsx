@@ -18,6 +18,12 @@ import ConfigCenter from './pages/ConfigCenter';
 import Audit from './pages/Audit';
 import Users from './pages/Users';
 import OpsMonitor from './pages/OpsMonitor';
+import CustomerService from './pages/CustomerService';
+import DataPlatform from './pages/DataPlatform';
+import MaterialCenter from './pages/MaterialCenter';
+import SalesAssess from './pages/SalesAssess';
+import McpRegistry from './pages/McpRegistry';
+import AgentCluster from './pages/AgentCluster';
 
 /** 应用根组件：antd 中文 locale + 认证上下文 + 路由 */
 export default function App() {
@@ -43,10 +49,17 @@ export default function App() {
               <Route path="chat" element={<Chat />} />
               <Route path="agents" element={<Agents />} />
               <Route path="catalog" element={<Catalog />} />
+              <Route path="customer-service" element={<CustomerService />} />
               {/* 知识与数据 */}
               <Route path="kb" element={<KbManage />} />
               <Route path="search" element={<Search />} />
               <Route path="materials" element={<Materials />} />
+              <Route path="material-center" element={<MaterialCenter />} />
+              <Route path="data-platform" element={<DataPlatform />} />
+              {/* 经营与治理 */}
+              <Route path="sales-assess" element={<SalesAssess />} />
+              <Route path="mcp-registry" element={<McpRegistry />} />
+              <Route path="agent-cluster" element={<AgentCluster />} />
               {/* 运维监控 */}
               <Route path="ops" element={<OpsMonitor />} />
 

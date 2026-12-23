@@ -151,6 +151,23 @@ MCP_ALLOWED_HOSTS = [
 ]
 MAX_ATTACHMENT_CHARS = 20000
 
+# ============================ 13. MCP 治理与 Agent 集群 ============================
+# MCP 协议版本：与 MCP 规范对齐，客户端/服务端握手时上报
+MCP_PROTOCOL_VERSION = _env("MCP_PROTOCOL_VERSION", "2025-06-18")
+# HTTP 传输鉴权：Bearer Token，留空表示不校验（仅内网部署可留空）
+MCP_AUTH_TOKEN = _env("MCP_AUTH_TOKEN", "")
+# 心跳 TTL（秒）：超时标记 DOWN，不物理删除
+MCP_HEARTBEAT_TTL = int(_env("MCP_HEARTBEAT_TTL", "300"))
+CLUSTER_HEARTBEAT_TTL = int(_env("CLUSTER_HEARTBEAT_TTL", "180"))
+# 注册表落盘路径（MCP 服务 + Agent 集群节点 + 路由规则）
+REGISTRY_FILE = _env(
+    "REGISTRY_FILE", str(Path(__file__).resolve().parent.parent / "data" / "registry.json")
+)
+# 集群默认路由策略：round_robin | weighted_random | least_used
+CLUSTER_DEFAULT_STRATEGY = _env("CLUSTER_DEFAULT_STRATEGY", "round_robin").lower()
+# 调用日志环形缓冲上限
+CLUSTER_LOG_MAX = int(_env("CLUSTER_LOG_MAX", "2000"))
+
 # ============================ 12. 提示词 ============================
 # AI 客服 Agent 系统提示词（骨架先给一个，后续按四个 Agent 拆分）
 SYSTEM_PROMPT = (

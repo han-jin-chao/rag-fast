@@ -2,9 +2,13 @@ import { useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Avatar, Button, Layout, Menu, Space, Tag, theme } from 'antd';
 import {
+  ApiOutlined,
   AppstoreOutlined,
   AuditOutlined,
+  BarChartOutlined,
+  ClusterOutlined,
   CommentOutlined,
+  CustomerServiceOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   ExperimentOutlined,
@@ -18,6 +22,7 @@ import {
   ShoppingOutlined,
   TeamOutlined,
   ThunderboltOutlined,
+  TrophyOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext';
@@ -47,6 +52,7 @@ export default function AppLayout() {
           { key: '/chat', icon: <CommentOutlined />, label: '智能问答' },
           { key: '/agents', icon: <RobotOutlined />, label: 'Agent 协作' },
           { key: '/catalog', icon: <ShoppingOutlined />, label: '商品中心' },
+          { key: '/customer-service', icon: <CustomerServiceOutlined />, label: 'AI 客服' },
         ],
       },
       {
@@ -57,6 +63,18 @@ export default function AppLayout() {
           { key: '/kb', icon: <DatabaseOutlined />, label: '知识库' },
           { key: '/search', icon: <SearchOutlined />, label: '检索' },
           { key: '/materials', icon: <PictureOutlined />, label: '素材库' },
+          { key: '/material-center', icon: <PictureOutlined />, label: 'AI 素材管理' },
+          { key: '/data-platform', icon: <BarChartOutlined />, label: '数据中台' },
+        ],
+      },
+      {
+        key: 'governance',
+        icon: <ClusterOutlined />,
+        label: '经营与治理',
+        children: [
+          { key: '/sales-assess', icon: <TrophyOutlined />, label: '销售考核' },
+          { key: '/mcp-registry', icon: <ApiOutlined />, label: 'MCP 注册中心' },
+          { key: '/agent-cluster', icon: <ClusterOutlined />, label: 'Agent 集群' },
         ],
       },
       ...(isAdmin

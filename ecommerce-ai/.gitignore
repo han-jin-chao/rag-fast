@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 data/memory/
 data/mcp_audit.jsonl
+data/registry.json
+data/export/
 *.db
 .env
 

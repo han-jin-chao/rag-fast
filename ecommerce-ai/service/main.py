@@ -35,7 +35,7 @@ if str(_root) not in sys.path:
 from fastapi import FastAPI
 
 from .app_state import state
-from .routers import catalog, chat, ops
+from .routers import catalog, chat, ops, registry
 
 
 @asynccontextmanager
@@ -57,6 +57,7 @@ app = FastAPI(
 app.include_router(chat.router)
 app.include_router(catalog.router)
 app.include_router(ops.router)
+app.include_router(registry.router)
 
 
 @app.get("/")

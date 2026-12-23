@@ -15,11 +15,13 @@
 | 项目 | 目录 | 定位 | 端口 |
 | --- | --- | --- | --- |
 | **项目A 智衡 KnowledgeCore**（电表垂直知识库） | `meter_kb/` + `meter-kb-platform/` | 电表 / 通讯协议 / 故障 / 产线的垂直领域 RAG + Agent + 评测 | 前端 5173 · 后端 8080 · AI 8001 · MCP 8765 |
-| **项目B 工业品垂直 AI 销售服务平台** | `ecommerce-ai/` | 工业品电商 / 售前：AI 客服 + 素材管理 + 销售考核 + 商品维护，多 Agent + MCP | 前端 5174 · 后端 8081 · AI 8002 · MCP 8766 |
+| **项目B 工业品垂直 AI 销售服务平台** | `ecommerce-ai/` | 工业品电商 / 售前：AI 客服 + 数据中台 + AI 素材管理 + 销售考核 + MCP 注册中心 + Agent 集群 | 前端 5174 · 后端 8081 · AI 8002 · MCP 8766 |
 
 - **项目A** 是根基：电表行业知识库 RAG，主打工业文档 / 协议 / 故障问答。
 - **项目B** 是上层业务应用：以「电表知识库」为底层能力底座之一，构建面向销售端的电商售前平台，
-  包含 AI 客服 / 素材自动生成 / 销售对话质检考核 / 商品维护四个 Agent 与 MCP 工具协议。
+  六大模块：AI 客服（人工接管 / 满意度 / 质检）、数据中台（指标口径 / 埋点 / 报表 / 导出）、
+  AI 素材管理（标签 / 授权 / 生成）、销售考核（KPI / 规则 / 评分 / 提成）、
+  MCP 注册中心（多 Server 治理）、Agent 集群（心跳 / 路由 / 派发）。
 - 两项目**代码独立成包**（`meter_kb` 与 `ecom_kb` 互不 import），可分别部署、分别写进简历；
   底层能力（RAG / 多 Agent / MCP）技术同源，便于合并表述为「垂直行业 AI 平台」。
 - 详见 [项目B 说明](ecommerce-ai/README.md)。
@@ -135,10 +137,11 @@ rag-fast/
 │   ├── backend/              # Spring Boot 平台后端
 │   └── front/                # React 前端（多阶段构建，产物进 Nginx）
 ├── ecommerce-ai/             # 【项目B】工业品垂直 AI 销售服务平台
-│   ├── ecom_kb/              #   Python 包（config / agent / 多Agent / MCP / 记忆）
-│   ├── service/              #   FastAPI 入口与路由（端口 8002）
-│   ├── backend/              #   Spring Boot 平台后端（端口 8081，库 ecom_ai_platform）
-│   ├── front/                #   React 前端（端口 5174，nginx 反代 + SSE）
+│   ├── ecom_kb/              #   Python 包（config / agent / 多Agent / MCP / 注册中心 / 记忆）
+│   ├── service/              #   FastAPI 入口与路由（端口 8002，含 MCP 治理与集群路由）
+│   ├── backend/              #   Spring Boot 平台后端（端口 8081，库 ecom_ai_platform，40 张表）
+│   │   └── .../platform/     #     cs / dw / mat / assess / mcp.registry / cluster 六大业务包
+│   ├── front/                #   React 前端（端口 5174，nginx 反代 + SSE，19 个页面）
 │   ├── data/docs/            #   商品 / 规格书文档目录
 │   ├── Dockerfile
 │   └── docker-compose.yml    # 独立编排，共用宿主 Milvus / SearXNG

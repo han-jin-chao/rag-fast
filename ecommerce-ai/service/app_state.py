@@ -10,9 +10,11 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from ecom_kb import build_agent, build_multiagent, create_or_load_index, setup_embed, setup_llm
+from ecom_kb.config import MCP_PROTOCOL_VERSION, MCP_SERVER_NAME, MCP_TRANSPORT, MCP_URL
 from ecom_kb.memory import MemoryStore
 from ecom_kb.memory.runtime import open_checkpointer_and_memory
 from ecom_kb.mcp_client import MCPManager
+from ecom_kb.registry import registry
 
 
 class AppState:
@@ -45,10 +47,28 @@ class AppState:
             print(f"  [MCP] 已连接，远程工具：{self.mcp.tool_names}", flush=True)
         else:
             print(f"  [MCP] 未接入（{self.mcp.last_error}），走本地工具", flush=True)
+        self._register_mcp_governance()
         self.agent = build_agent(
             self.index, mode="fast", checkpointer=self.checkpointer, mcp_tools=self.mcp_tools
         )
         self.graph = build_multiagent(self.index, mode="fast")
+
+    def _register_mcp_governance(self) -> None:
+        """把本次连接的 MCP Server 登记进治理注册表，供集群/注册中心查询。"""
+        try:
+            registry.register_mcp({
+                "serverName": MCP_SERVER_NAME,
+                "displayName": "工业品电商工具服务",
+                "transport": MCP_TRANSPORT,
+                "endpoint": MCP_URL or "stdio://ecom-mcp-server:8766",
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "authType": "bearer" if MCP_URL else "none",
+                "tools": list(self.mcp.tool_names) if self.mcp else [],
+                "enabled": True,
+            })
+            print("  [Registry] MCP 服务已登记", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"  [Registry] MCP 登记失败：{exc}", flush=True)
 
     def shutdown(self) -> None:
         self._exit_stack.close()

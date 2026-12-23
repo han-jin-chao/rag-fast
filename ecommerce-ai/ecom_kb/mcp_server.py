@@ -33,7 +33,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from ecom_kb.config import MCP_ALLOWED_HOSTS, MCP_AUDIT_LOG, MCP_SERVER_NAME
+from ecom_kb.config import (
+    MCP_ALLOWED_HOSTS,
+    MCP_AUDIT_LOG,
+    MCP_AUTH_TOKEN,
+    MCP_PROTOCOL_VERSION,
+    MCP_SERVER_NAME,
+)
 from ecom_kb.tools import (
     get_sales_log_tool as _get_sales_log,
     list_sales_logs_tool as _list_sales_logs,
@@ -80,7 +86,7 @@ mcp = FastMCP(
     MCP_SERVER_NAME,
     instructions=(
         "工业品电商平台工具服务：商品查询、素材检索、销售对话记录读取与商品参数同步。"
-        "仅提供无状态查询 / 规则能力，供 MCP Client 跨进程调用。"
+        f"仅提供无状态查询 / 规则能力，供 MCP Client 跨进程调用。协议版本 {MCP_PROTOCOL_VERSION}。"
     ),
 )
 
@@ -137,6 +143,20 @@ def sync_product_spec(model: str, param: str, value: str) -> str:
     )
 
 
+@mcp.tool()
+def list_tools() -> str:
+    """列出本 MCP Server 当前提供的全部工具名与协议版本（治理巡检用）。"""
+    return json.dumps(
+        {
+            "server": MCP_SERVER_NAME,
+            "protocolVersion": MCP_PROTOCOL_VERSION,
+            "tools": ["query_product", "search_material", "list_sales_logs",
+                      "get_sales_log", "sync_product_spec", "list_tools"],
+        },
+        ensure_ascii=False,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="工业品电商平台 MCP Server")
     parser.add_argument(
@@ -156,9 +176,36 @@ def main() -> None:
             allowed_hosts=list(MCP_ALLOWED_HOSTS),
             allowed_origins=[],
         )
-        mcp.run(transport="streamable-http")
+        _run_http()
     else:
         mcp.run(transport="stdio")
+
+
+def _run_http() -> None:
+    """HTTP 传输：挂载 Bearer 鉴权中间件后启动（未配置 token 时直连）。"""
+    if not MCP_AUTH_TOKEN:
+        mcp.run(transport="streamable-http")
+        return
+    builder = getattr(mcp, "streamable_http_app", None)
+    if not callable(builder):
+        # 旧版本无 app 构建入口，降级为无鉴权启动并提示
+        print("[MCP] 当前 mcp 版本不支持自定义鉴权中间件，按无鉴权启动", flush=True)
+        mcp.run(transport="streamable-http")
+        return
+
+    app = builder()
+
+    @app.middleware("http")
+    async def _bearer_auth(request, call_next):
+        if request.url.path == "/health":
+            return await call_next(request)
+        if request.headers.get("authorization") != f"Bearer {MCP_AUTH_TOKEN}":
+            from starlette.responses import JSONResponse
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return await call_next(request)
+
+    import uvicorn
+    uvicorn.run(app, host=mcp.settings.host, port=mcp.settings.port)
 
 
 if __name__ == "__main__":

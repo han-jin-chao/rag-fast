@@ -4,9 +4,28 @@ import type {
   AgentGraph,
   AgentRun,
   AgentRunEvent,
+  AssessCommission,
+  AssessPeriod,
+  AssessRule,
+  AssessScore,
+  AssessTarget,
   AuditLog,
+  ClusterDispatchResult,
+  ClusterNode,
+  ClusterRoute,
   Conversation,
+  CsHandoff,
+  CsQcRecord,
+  CsQcRule,
+  CsSatisfaction,
+  CsTag,
   DashboardStats,
+  DwDaily,
+  DwEvent,
+  DwExport,
+  DwMetric,
+  DwReport,
+  DwReportSeries,
   EvalCase,
   EvalPlan,
   EvalResult,
@@ -16,7 +35,12 @@ import type {
   HealthStatus,
   IngestStatus,
   LoginResult,
+  MatGenerate,
+  MatGrant,
+  MatTag,
   MaterialItem,
+  McpCallLog,
+  McpRegistryItem,
   McpStatus,
   McpTool,
   Message,
@@ -226,4 +250,159 @@ export const userApi = {
     http.put<null>(`/api/users/${id}/department`, { department }),
   setPassword: (id: number, password: string) =>
     http.put<null>(`/api/users/${id}/password`, { password }),
+};
+
+// ============================ 销售考核 ============================ //
+
+export const assessApi = {
+  periods: (params?: { keyword?: string; page?: number; size?: number }) =>
+    http.get<PageData<AssessPeriod>>('/api/assess/periods', params),
+  createPeriod: (data: Record<string, unknown>) =>
+    http.post<AssessPeriod>('/api/assess/periods', data),
+  updatePeriod: (id: number, data: Record<string, unknown>) =>
+    http.put<AssessPeriod>(`/api/assess/periods/${id}`, data),
+  removePeriod: (id: number) => http.delete<null>(`/api/assess/periods/${id}`),
+  targets: (params?: { periodId?: number; userId?: number; page?: number; size?: number }) =>
+    http.get<PageData<AssessTarget>>('/api/assess/targets', params),
+  saveTargets: (data: { periodId: number; items: Record<string, unknown>[] }) =>
+    http.post<unknown>('/api/assess/targets/batch', data),
+  updateTarget: (id: number, data: Record<string, unknown>) =>
+    http.put<AssessTarget>(`/api/assess/targets/${id}`, data),
+  rules: (params?: { metricCode?: string; enabled?: number }) =>
+    http.get<AssessRule[]>('/api/assess/rules', params),
+  createRule: (data: Record<string, unknown>) => http.post<AssessRule>('/api/assess/rules', data),
+  updateRule: (id: number, data: Record<string, unknown>) =>
+    http.put<AssessRule>(`/api/assess/rules/${id}`, data),
+  removeRule: (id: number) => http.delete<null>(`/api/assess/rules/${id}`),
+  scores: (params?: { periodId?: number; userId?: number; page?: number; size?: number }) =>
+    http.get<PageData<AssessScore>>('/api/assess/scores', params),
+  saveScores: (data: Record<string, unknown> | Record<string, unknown>[]) =>
+    http.post<unknown>('/api/assess/scores', data),
+  scoreSummary: (periodId: number) =>
+    http.get<Record<string, unknown>>('/api/assess/scores/summary', { periodId }),
+  calcCommission: (data: { periodId: number; userId: number; baseAmount: number }) =>
+    http.post<AssessCommission>('/api/assess/commission/calc', data),
+  commissions: (params?: { periodId?: number; page?: number; size?: number }) =>
+    http.get<PageData<AssessCommission>>('/api/assess/commission', params),
+};
+
+// ============================ 数据中台 ============================ //
+
+export const dwApi = {
+  metrics: (params?: { keyword?: string; enabled?: number; page?: number; size?: number }) =>
+    http.get<PageData<DwMetric>>('/api/dw/metrics', params),
+  createMetric: (data: Record<string, unknown>) => http.post<DwMetric>('/api/dw/metrics', data),
+  updateMetric: (id: number, data: Record<string, unknown>) =>
+    http.put<DwMetric>(`/api/dw/metrics/${id}`, data),
+  removeMetric: (id: number) => http.delete<null>(`/api/dw/metrics/${id}`),
+  track: (data: Record<string, unknown>) => http.post<unknown>('/api/dw/events/track', data),
+  events: (params?: { eventName?: string; startDate?: string; endDate?: string; page?: number; size?: number }) =>
+    http.get<PageData<DwEvent>>('/api/dw/events', params),
+  aggregate: (data: { statDate?: string; metricCodes?: string[] }) =>
+    http.post<unknown>('/api/dw/aggregate', data),
+  daily: (params?: { statDate?: string; metricCode?: string; page?: number; size?: number }) =>
+    http.get<PageData<DwDaily>>('/api/dw/daily', params),
+  reports: (params?: { keyword?: string; page?: number; size?: number }) =>
+    http.get<PageData<DwReport>>('/api/dw/reports', params),
+  createReport: (data: Record<string, unknown>) => http.post<DwReport>('/api/dw/reports', data),
+  updateReport: (id: number, data: Record<string, unknown>) =>
+    http.put<DwReport>(`/api/dw/reports/${id}`, data),
+  removeReport: (id: number) => http.delete<null>(`/api/dw/reports/${id}`),
+  buildReport: (data: { reportId?: number; metricCodes?: string[]; chartType?: string }) =>
+    http.post<{ items: DwReportSeries[] }>('/api/dw/reports/build', data),
+  exports: (params?: { page?: number; size?: number }) =>
+    http.get<PageData<DwExport>>('/api/dw/exports', params),
+  createExport: (data: { reportId?: number; name?: string }) =>
+    http.post<DwExport>('/api/dw/exports', data),
+  overview: () => http.get<Record<string, unknown>>('/api/dw/overview'),
+};
+
+// ============================ AI 客服 ============================ //
+
+export const csApi = {
+  requestHandoff: (data: { conversationId: number; reason?: string }) =>
+    http.post<CsHandoff>('/api/cs/handoff', data),
+  handoffQueue: () => http.get<CsHandoff[]>('/api/cs/handoff/queue'),
+  acceptHandoff: (id: number) => http.post<CsHandoff>(`/api/cs/handoff/${id}/accept`),
+  finishHandoff: (id: number) => http.post<CsHandoff>(`/api/cs/handoff/${id}/finish`),
+  abandonHandoff: (id: number) => http.post<CsHandoff>(`/api/cs/handoff/${id}/abandon`),
+  handoffs: (params?: { page?: number; size?: number; status?: string }) =>
+    http.get<PageData<CsHandoff>>('/api/cs/handoff', params),
+  submitSatisfaction: (data: { conversationId: number; score: number; tag?: string; comment?: string }) =>
+    http.post<CsSatisfaction>('/api/cs/satisfaction', data),
+  satisfaction: (conversationId: number) =>
+    http.get<CsSatisfaction | null>('/api/cs/satisfaction', { conversationId }),
+  tags: (conversationId: number) => http.get<CsTag[]>('/api/cs/tags', { conversationId }),
+  addTag: (data: { conversationId: number; tagName: string }) =>
+    http.post<CsTag>('/api/cs/tags', data),
+  removeTag: (id: number) => http.delete<null>(`/api/cs/tags/${id}`),
+  qcRules: (params?: { keyword?: string; enabled?: number; page?: number; size?: number }) =>
+    http.get<PageData<CsQcRule>>('/api/cs/qc-rules', params),
+  createQcRule: (data: Record<string, unknown>) => http.post<CsQcRule>('/api/cs/qc-rules', data),
+  updateQcRule: (id: number, data: Record<string, unknown>) =>
+    http.put<CsQcRule>(`/api/cs/qc-rules/${id}`, data),
+  removeQcRule: (id: number) => http.delete<null>(`/api/cs/qc-rules/${id}`),
+  scanMessage: (data: { conversationId: number; messageId?: number; content: string }) =>
+    http.post<unknown>('/api/cs/qc/scan', data),
+  qcRecords: (params?: { conversationId?: number; status?: string; page?: number; size?: number }) =>
+    http.get<PageData<CsQcRecord>>('/api/cs/qc/records', params),
+  reviewQcRecord: (id: number, status: string) =>
+    http.post<unknown>(`/api/cs/qc/records/${id}/review`, { status }),
+  overview: () => http.get<Record<string, unknown>>('/api/cs/overview'),
+};
+
+// ============================ 素材管理 ============================ //
+
+export const matApi = {
+  tags: () => http.get<MatTag[]>('/api/mat/tags'),
+  createTag: (data: { tagName: string; tagType?: string }) => http.post<MatTag>('/api/mat/tags', data),
+  updateTag: (id: number, data: Record<string, unknown>) => http.put<MatTag>(`/api/mat/tags/${id}`, data),
+  removeTag: (id: number) => http.delete<null>(`/api/mat/tags/${id}`),
+  assetTags: (assetId: number) => http.get<MatTag[]>(`/api/mat/assets/${assetId}/tags`),
+  setAssetTags: (assetId: number, tagIds: number[]) =>
+    http.post<unknown>(`/api/mat/assets/${assetId}/tags`, { tagIds }),
+  grants: (params?: { assetId?: number }) => http.get<MatGrant[]>('/api/mat/grants', params),
+  grant: (data: Record<string, unknown>) => http.post<MatGrant>('/api/mat/grants', data),
+  removeGrant: (id: number) => http.delete<null>(`/api/mat/grants/${id}`),
+  authorizedAssets: () => http.get<PageData<Record<string, unknown>>>('/api/mat/assets/authorized'),
+  generate: (data: { assetId?: number; prompt: string; genType?: string }) =>
+    http.post<MatGenerate>('/api/mat/generate', data),
+  search: (data: { keyword?: string; tagName?: string; category?: string; page?: number; size?: number }) =>
+    http.post<PageData<Record<string, unknown>>>('/api/mat/search', data),
+  overview: () => http.get<Record<string, unknown>>('/api/mat/overview'),
+};
+
+// ============================ MCP 注册中心 ============================ //
+
+export const mcpRegistryApi = {
+  list: () => http.get<Record<string, unknown>>('/api/mcp/registry'),
+  create: (data: Record<string, unknown>) => http.post<McpRegistryItem>('/api/mcp/registry', data),
+  update: (id: number, data: Record<string, unknown>) =>
+    http.put<McpRegistryItem>(`/api/mcp/registry/${id}`, data),
+  remove: (id: number) => http.delete<null>(`/api/mcp/registry/${id}`),
+  recordCall: (data: Record<string, unknown>) => http.post<unknown>('/api/mcp/registry/calls', data),
+  calls: (params?: { serverName?: string; page?: number; size?: number }) =>
+    http.get<PageData<McpCallLog>>('/api/mcp/registry/calls', params),
+  stats: () => http.get<Record<string, unknown>>('/api/mcp/registry/stats'),
+};
+
+// ============================ Agent 集群 ============================ //
+
+export const clusterApi = {
+  nodes: (params?: { keyword?: string; agentRole?: string; page?: number; size?: number }) =>
+    http.get<PageData<ClusterNode>>('/api/cluster/nodes', params),
+  createNode: (data: Record<string, unknown>) => http.post<ClusterNode>('/api/cluster/nodes', data),
+  updateNode: (id: number, data: Record<string, unknown>) =>
+    http.put<ClusterNode>(`/api/cluster/nodes/${id}`, data),
+  removeNode: (id: number) => http.delete<null>(`/api/cluster/nodes/${id}`),
+  heartbeat: (nodeCode: string, data?: Record<string, unknown>) =>
+    http.post<ClusterNode>(`/api/cluster/nodes/${nodeCode}/heartbeat`, data ?? {}),
+  routes: () => http.get<ClusterRoute[]>('/api/cluster/routes'),
+  createRoute: (data: Record<string, unknown>) => http.post<ClusterRoute>('/api/cluster/routes', data),
+  updateRoute: (id: number, data: Record<string, unknown>) =>
+    http.put<ClusterRoute>(`/api/cluster/routes/${id}`, data),
+  removeRoute: (id: number) => http.delete<null>(`/api/cluster/routes/${id}`),
+  dispatch: (data: { routeKey: string; task?: string }) =>
+    http.post<ClusterDispatchResult>('/api/cluster/dispatch', data),
+  stats: () => http.get<Record<string, unknown>>('/api/cluster/stats'),
 };

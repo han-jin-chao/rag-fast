@@ -365,3 +365,280 @@ export interface EvalResult {
   score?: number | null;
   [key: string]: unknown;
 }
+
+// ============================ 销售考核 ============================ //
+
+export interface AssessPeriod {
+  id: number;
+  name: string;
+  startDate: string;
+  endDate: string;
+  status?: string;
+  createTime?: string;
+  [key: string]: unknown;
+}
+
+export interface AssessTarget {
+  id: number;
+  periodId: number;
+  userId: number;
+  metricCode: string;
+  metricName?: string;
+  targetValue: number;
+  actualValue?: number | null;
+  weight?: number;
+  unit?: string;
+  [key: string]: unknown;
+}
+
+export interface AssessRule {
+  id: number;
+  name: string;
+  metricCode: string;
+  ruleType?: string;
+  configJson?: string;
+  redLine?: number;
+  enabled?: number;
+  [key: string]: unknown;
+}
+
+export interface AssessScore {
+  id: number;
+  periodId: number;
+  userId: number;
+  dimension: string;
+  score: number;
+  weight?: number;
+  finalScore?: number;
+  rankNo?: number;
+  remark?: string;
+  redLine?: boolean;
+  [key: string]: unknown;
+}
+
+export interface AssessCommission {
+  id: number;
+  periodId: number;
+  userId: number;
+  baseAmount: number;
+  perfFactor: number;
+  commission: number;
+  status?: string;
+  [key: string]: unknown;
+}
+
+// ============================ 数据中台 ============================ //
+
+export interface DwMetric {
+  id: number;
+  metricCode: string;
+  metricName: string;
+  category?: string;
+  unit?: string;
+  caliber?: string;
+  sourceType?: string;
+  sourceRef?: string;
+  aggregate?: string;
+  enabled?: number;
+  [key: string]: unknown;
+}
+
+export interface DwEvent {
+  id: number;
+  eventName: string;
+  userId?: number;
+  sessionId?: string;
+  channel?: string;
+  propsJson?: string;
+  eventTime?: string;
+  [key: string]: unknown;
+}
+
+export interface DwDaily {
+  id: number;
+  statDate: string;
+  metricCode: string;
+  dimension?: string;
+  dimValue?: string;
+  metricValue: number;
+  [key: string]: unknown;
+}
+
+export interface DwReport {
+  id: number;
+  name: string;
+  reportType?: string;
+  metricCodes?: string;
+  chartType?: string;
+  configJson?: string;
+  [key: string]: unknown;
+}
+
+export interface DwExport {
+  id: number;
+  reportId?: number;
+  userId: number;
+  fileName?: string;
+  filePath?: string;
+  rowCount?: number;
+  status?: string;
+  createTime?: string;
+  [key: string]: unknown;
+}
+
+export interface DwReportSeries {
+  metricCode: string;
+  metricName?: string;
+  points: { date: string; value: number }[];
+}
+
+// ============================ AI 客服 ============================ //
+
+export interface CsHandoff {
+  id: number;
+  conversationId: number;
+  userId: number;
+  reason?: string;
+  status?: string;
+  queueLevel?: number;
+  agentId?: number;
+  agentName?: string;
+  acceptTime?: string;
+  endTime?: string;
+  createTime?: string;
+  [key: string]: unknown;
+}
+
+export interface CsSatisfaction {
+  id: number;
+  conversationId: number;
+  userId: number;
+  score: number;
+  tag?: string;
+  comment?: string;
+  [key: string]: unknown;
+}
+
+export interface CsTag {
+  id: number;
+  conversationId: number;
+  tagName: string;
+  createdBy?: number;
+  [key: string]: unknown;
+}
+
+export interface CsQcRule {
+  id: number;
+  name: string;
+  ruleType?: string;
+  keywords?: string;
+  score?: number;
+  enabled?: number;
+  [key: string]: unknown;
+}
+
+export interface CsQcRecord {
+  id: number;
+  conversationId: number;
+  messageId?: number;
+  ruleId?: number;
+  ruleName?: string;
+  hitContent?: string;
+  deductScore?: number;
+  status?: string;
+  [key: string]: unknown;
+}
+
+// ============================ 素材管理 ============================ //
+
+export interface MatTag {
+  id: number;
+  tagName: string;
+  tagType?: string;
+  [key: string]: unknown;
+}
+
+export interface MatGrant {
+  id: number;
+  assetId: number;
+  granteeType: string;
+  granteeId?: number;
+  permission?: string;
+  expireTime?: string;
+  [key: string]: unknown;
+}
+
+export interface MatGenerate {
+  id: number;
+  assetId?: number;
+  prompt?: string;
+  genType?: string;
+  model?: string;
+  status?: string;
+  resultText?: string;
+  createTime?: string;
+  [key: string]: unknown;
+}
+
+// ============================ MCP 注册中心 ============================ //
+
+export interface McpRegistryItem {
+  id: number;
+  serverName: string;
+  displayName?: string;
+  transport?: string;
+  endpoint?: string;
+  protocolVersion?: string;
+  authType?: string;
+  toolCount?: number;
+  enabled?: number;
+  status?: string;
+  [key: string]: unknown;
+}
+
+export interface McpCallLog {
+  id: number;
+  serverName: string;
+  toolName: string;
+  success?: number;
+  latencyMs?: number;
+  errorMsg?: string;
+  caller?: string;
+  createTime?: string;
+  [key: string]: unknown;
+}
+
+// ============================ Agent 集群 ============================ //
+
+export interface ClusterNode {
+  id: number;
+  nodeCode: string;
+  nodeName?: string;
+  agentRole?: string;
+  endpoint?: string;
+  version?: string;
+  weight?: number;
+  status?: string;
+  lastHeartbeat?: string;
+  toolNames?: string;
+  tags?: string;
+  [key: string]: unknown;
+}
+
+export interface ClusterRoute {
+  id: number;
+  routeKey: string;
+  strategy?: string;
+  enableFallback?: number;
+  fallbackRole?: string;
+  enabled?: number;
+  [key: string]: unknown;
+}
+
+export interface ClusterDispatchResult {
+  nodeCode: string;
+  nodeName?: string;
+  endpoint?: string;
+  agentRole?: string;
+  strategy?: string;
+}
