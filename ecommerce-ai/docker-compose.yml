@@ -1,0 +1,60 @@
+# 项目B：工业品垂直 AI 销售服务平台 本地编排
+# 依赖宿主 SQL Server(1433) / Redis(6379) / Milvus(19530) / SearXNG(8888)
+services:
+  ecom-ai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ecom-ai-service
+    ports:
+      - "8002:8002"
+    environment:
+      MILVUS_URI: http://host.docker.internal:19530
+      MILVUS_COLLECTION: ecom_docs
+      DOCS_DIR: /app/data/docs
+      MEMORY_BACKEND: sqlite
+      MEMORY_DIR: /app/data/memory
+      MCP_TRANSPORT: stdio
+      SEARXNG_BASE_URL: http://host.docker.internal:8888
+    volumes:
+      - ./data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  ecom-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ecom-backend
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:sqlserver://host.docker.internal:1433;databaseName=ecom_ai_platform;encrypt=false;trustServerCertificate=true"
+      SPRING_DATASOURCE_USERNAME: sa
+      SPRING_DATASOURCE_PASSWORD: sa_123
+      SPRING_DATA_REDIS_HOST: host.docker.internal
+      SPRING_DATA_REDIS_PORT: 6379
+      APP_AI_BASE_URL: http://ecom-ai:8002
+      APP_UPLOAD_DIR: /app/uploads
+      APP_DOCS_DIR: /app/data/docs
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-ecom-ai-platform-secret-key-please-change-in-prod-0123456789}
+    volumes:
+      - ./ecom-uploads:/app/uploads
+      - ./data/docs:/app/data/docs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - ecom-ai
+    restart: unless-stopped
+
+  ecom-front:
+    build:
+      context: ./front
+      dockerfile: Dockerfile
+    container_name: ecom-front
+    ports:
+      - "5174:80"
+    depends_on:
+      - ecom-backend
+    restart: unless-stopped

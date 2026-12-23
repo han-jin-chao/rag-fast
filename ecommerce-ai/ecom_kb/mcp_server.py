@@ -1,0 +1,165 @@
+"""工业品电商平台 MCP Server（Model Context Protocol）。
+
+把电商「无状态查询 / 规则类工具」封装成独立进程服务，供任意 MCP Client 跨进程 / 跨团队复用：
+
+  · query_product       按型号查商品价格 / 库存 / 交期 / 资质
+  · search_material     检索素材中台（规格书 / 图片 / 文案）
+  · list_sales_logs     列出销售对话记录
+  · get_sales_log       读取一条销售对话完整轮次
+  · sync_product_spec   同步商品参数（商品维护）
+
+设计要点对齐 meter_kb.mcp_server：
+  1. 只暴露无状态工具，不依赖向量索引闭包，可被其它系统直接复用；
+  2. 工具名与本地实现完全一致，Client 端可无缝替换本地实现，降级语义不变；
+  3. 每次调用落审计（JSONL，append-only）并记录耗时；
+  4. 支持 stdio（随 AI 服务部署）与 streamable_http（独立部署，端口 8766）。
+
+运行方式：
+  python -X utf8 -m ecom_kb.mcp_server                              # stdio
+  python -X utf8 -m ecom_kb.mcp_server --transport http --port 8766  # 独立 HTTP
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+# 允许直接 `python ecom_kb/mcp_server.py` 运行：把项目根加入 import 路径
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
+
+from ecom_kb.config import MCP_ALLOWED_HOSTS, MCP_AUDIT_LOG, MCP_SERVER_NAME
+from ecom_kb.tools import (
+    get_sales_log_tool as _get_sales_log,
+    list_sales_logs_tool as _list_sales_logs,
+    query_product_tool as _query_product,
+    search_material_tool as _search_material,
+    sync_product_spec as _sync_product_spec,
+)
+
+_audit_path = Path(MCP_AUDIT_LOG)
+
+
+def _audit(record: dict) -> None:
+    try:
+        _audit_path.parent.mkdir(parents=True, exist_ok=True)
+        with _audit_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _run_tool(name: str, arguments: dict, fn) -> str:
+    """统一计时 + 审计 + 异常兜底。"""
+    t0 = time.perf_counter()
+    try:
+        result = fn()
+        _audit({
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "tool": name, "ok": True,
+            "ms": int((time.perf_counter() - t0) * 1000),
+            "arguments": arguments,
+        })
+        return result
+    except Exception as exc:  # noqa: BLE001
+        _audit({
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "tool": name, "ok": False,
+            "ms": int((time.perf_counter() - t0) * 1000),
+            "arguments": arguments, "error": str(exc),
+        })
+        return f"【MCP 工具错误】{name}：{exc}"
+
+
+mcp = FastMCP(
+    MCP_SERVER_NAME,
+    instructions=(
+        "工业品电商平台工具服务：商品查询、素材检索、销售对话记录读取与商品参数同步。"
+        "仅提供无状态查询 / 规则能力，供 MCP Client 跨进程调用。"
+    ),
+)
+
+
+@mcp.tool()
+def query_product(model: str) -> str:
+    """按型号查询商品价格、库存、交期与资质。
+
+    Args:
+        model: 商品型号，如 "DTZ1352"。
+    """
+    return _run_tool("query_product", {"model": model}, lambda: _query_product(model))
+
+
+@mcp.tool()
+def search_material(keyword: str) -> str:
+    """检索素材中台的规格书、图片与宣传文案。
+
+    Args:
+        keyword: 关键词，可匹配标题 / 内容 / 型号，如 "0.2S"。
+    """
+    return _run_tool("search_material", {"keyword": keyword}, lambda: _search_material(keyword))
+
+
+@mcp.tool()
+def list_sales_logs() -> str:
+    """列出销售对话记录（供销售考核 Agent 质检）。"""
+    return _run_tool("list_sales_logs", {}, _list_sales_logs)
+
+
+@mcp.tool()
+def get_sales_log(sid: str) -> str:
+    """读取一条销售对话的完整轮次。
+
+    Args:
+        sid: 会话 id，如 "s-001"。
+    """
+    return _run_tool("get_sales_log", {"sid": sid}, lambda: _get_sales_log(sid))
+
+
+@mcp.tool()
+def sync_product_spec(model: str, param: str, value: str) -> str:
+    """把参数新值同步进商品资料（商品维护 Agent 用）。
+
+    Args:
+        model: 商品型号，如 "DTZ1352"。
+        param: 参数名，如 "准确度"。
+        value: 新值，如 "0.5S级"。
+    """
+    return _run_tool(
+        "sync_product_spec",
+        {"model": model, "param": param, "value": value},
+        lambda: _sync_product_spec(model, param, value),
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="工业品电商平台 MCP Server")
+    parser.add_argument(
+        "--transport", default="stdio", choices=["stdio", "http", "streamable-http"],
+        help="传输方式：stdio（默认）或 streamable-http（独立部署）",
+    )
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8766)
+    args = parser.parse_args()
+
+    if args.transport in ("http", "streamable-http"):
+        mcp.settings.host = args.host
+        mcp.settings.port = args.port
+        mcp.settings.streamable_http_path = "/mcp"
+        mcp.settings.transport_security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=list(MCP_ALLOWED_HOSTS),
+            allowed_origins=[],
+        )
+        mcp.run(transport="streamable-http")
+    else:
+        mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

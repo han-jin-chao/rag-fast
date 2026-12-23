@@ -1,0 +1,104 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { ConfigProvider } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import { AuthProvider } from './context/AuthContext';
+import { RequireAdmin, RequireAuth } from './components/Guards';
+import AppLayout from './components/AppLayout';
+import Login from './components/Login';
+import Dashboard from './pages/Dashboard';
+import Chat from './pages/Chat';
+import Agents from './pages/Agents';
+import Catalog from './pages/Catalog';
+import KbManage from './pages/KbManage';
+import Search from './pages/Search';
+import Materials from './pages/Materials';
+import EvalCenter from './pages/EvalCenter';
+import TokenCenter from './pages/TokenCenter';
+import ConfigCenter from './pages/ConfigCenter';
+import Audit from './pages/Audit';
+import Users from './pages/Users';
+import OpsMonitor from './pages/OpsMonitor';
+
+/** 应用根组件：antd 中文 locale + 认证上下文 + 路由 */
+export default function App() {
+  return (
+    <ConfigProvider locale={zhCN}>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            {/* 公开路由 */}
+            <Route path="/login" element={<Login />} />
+
+            {/* 登录即可访问 */}
+            <Route
+              element={
+                <RequireAuth>
+                  <AppLayout />
+                </RequireAuth>
+              }
+            >
+              <Route index element={<Navigate to="/dashboard" replace />} />
+              <Route path="dashboard" element={<Dashboard />} />
+              {/* 智能应用 */}
+              <Route path="chat" element={<Chat />} />
+              <Route path="agents" element={<Agents />} />
+              <Route path="catalog" element={<Catalog />} />
+              {/* 知识与数据 */}
+              <Route path="kb" element={<KbManage />} />
+              <Route path="search" element={<Search />} />
+              <Route path="materials" element={<Materials />} />
+              {/* 运维监控 */}
+              <Route path="ops" element={<OpsMonitor />} />
+
+              {/* 仅管理员：运营与质控 */}
+              <Route
+                path="eval-center"
+                element={
+                  <RequireAdmin>
+                    <EvalCenter />
+                  </RequireAdmin>
+                }
+              />
+
+              {/* 仅管理员：平台 */}
+              <Route
+                path="token"
+                element={
+                  <RequireAdmin>
+                    <TokenCenter />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="config"
+                element={
+                  <RequireAdmin>
+                    <ConfigCenter />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="audit"
+                element={
+                  <RequireAdmin>
+                    <Audit />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="users"
+                element={
+                  <RequireAdmin>
+                    <Users />
+                  </RequireAdmin>
+                }
+              />
+            </Route>
+
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </ConfigProvider>
+  );
+}
