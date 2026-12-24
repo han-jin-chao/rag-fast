@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Card,
+  Col,
   Descriptions,
   Empty,
   Input,
@@ -10,10 +11,13 @@ import {
   Modal,
   Popconfirm,
   Progress,
+  Row,
   Select,
   Space,
   Table,
+  Tabs,
   Tag,
+  Tooltip,
   message,
 } from 'antd';
 import {
@@ -44,12 +48,15 @@ const RUN_STATUS_META: Record<DeviceTestRun['status'], { color: string; label: s
 };
 
 /** Tab4：测试方案与执行 */
-export default function TestPlanTab() {
+export default function TestPlanTab({ onNext }: { onNext?: () => void } = {}) {
   const [plans, setPlans] = useState<DeviceTestPlan[]>([]);
   const [runs, setRuns] = useState<DeviceTestRun[]>([]);
   const [protocols, setProtocols] = useState<DeviceProtocol[]>([]);
   const [channels, setChannels] = useState<DeviceChannel[]>([]);
   const [loading, setLoading] = useState(false);
+
+  // 子页签：测试方案 / 执行与运行记录
+  const [activeKey, setActiveKey] = useState('plan');
 
   // 执行区
   const [selectedPlanId, setSelectedPlanId] = useState<number | undefined>(undefined);
@@ -135,6 +142,11 @@ export default function TestPlanTab() {
     }, 1500);
     return () => clearInterval(timer);
   }, [runView.open, runViewId, runDetailStatus]);
+
+  /** 最近一次批次：已完成 / 失败时给出「下一步」引导 */
+  const latestRun = runs[0];
+  const latestFinishedRun =
+    latestRun && (latestRun.status === 'DONE' || latestRun.status === 'FAILED') ? latestRun : null;
 
   /** 编辑方案 */
   const openEditPlan = (record: DeviceTestPlan) => {
@@ -322,37 +334,52 @@ export default function TestPlanTab() {
     {
       title: '操作',
       key: 'actions',
-      width: 280,
+      width: 130,
       render: (_, r) => (
         <Space size={0}>
-          <Button
-            type="link"
-            size="small"
-            icon={<RobotOutlined />}
-            disabled={!r.protocolId}
-            onClick={() => openAiPlan(r)}
-          >
-            AI生成
-          </Button>
-          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEditPlan(r)}>
-            编辑
-          </Button>
-          <Button
-            type="link"
-            size="small"
-            icon={<PlayCircleOutlined />}
-            onClick={() => {
-              setSelectedPlanId(r.id);
-              setRunChannelId(r.channelId);
-              message.info(`已在执行区选中方案「${r.name}」`);
-            }}
-          >
-            执行
-          </Button>
+          <Tooltip title={r.protocolId ? 'AI 生成方案' : '该方案未关联协议，无法 AI 生成'}>
+            <span>
+              <Button
+                type="text"
+                size="small"
+                icon={<RobotOutlined />}
+                disabled={!r.protocolId}
+                aria-label="AI 生成方案"
+                onClick={() => openAiPlan(r)}
+              />
+            </span>
+          </Tooltip>
+          <Tooltip title="编辑方案">
+            <Button
+              type="text"
+              size="small"
+              icon={<EditOutlined />}
+              aria-label="编辑方案"
+              onClick={() => openEditPlan(r)}
+            />
+          </Tooltip>
+          <Tooltip title="选中并前往执行">
+            <Button
+              type="text"
+              size="small"
+              icon={<PlayCircleOutlined />}
+              aria-label="执行方案"
+              onClick={() => {
+                setSelectedPlanId(r.id);
+                setRunChannelId(r.channelId);
+                setActiveKey('run');
+                message.info(`已在执行区选中方案「${r.name}」`);
+              }}
+            />
+          </Tooltip>
           <Popconfirm title="确定删除该方案？" onConfirm={() => handleDeletePlan(r.id)}>
-            <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-              删除
-            </Button>
+            <Button
+              type="text"
+              size="small"
+              danger
+              icon={<DeleteOutlined />}
+              aria-label="删除方案"
+            />
           </Popconfirm>
         </Space>
       ),
@@ -483,82 +510,186 @@ export default function TestPlanTab() {
 
   return (
     <Card style={{ borderRadius: 8 }}>
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <Card size="small" title="测试方案">
-          <div style={{ marginBottom: 12 }}>
-            <Button icon={<RobotOutlined />} onClick={() => openAiPlan()}>
-              AI 生成方案
-            </Button>
-          </div>
-          <Table<DeviceTestPlan>
-            rowKey="id"
-            size="small"
-            loading={loading}
-            columns={planColumns}
-            dataSource={plans}
-            pagination={{ pageSize: 6, showTotal: (t) => `共 ${t} 条` }}
-            locale={{
-              emptyText: (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无测试方案" />
-              ),
-            }}
-          />
-        </Card>
+      <Tabs
+        activeKey={activeKey}
+        onChange={setActiveKey}
+        items={[
+          {
+            key: 'plan',
+            label: '测试方案',
+            children: (
+              <div>
+                {plans.length > 0 ? (
+                  <div style={{ marginBottom: 12, textAlign: 'right' }}>
+                    <Button icon={<RobotOutlined />} onClick={() => openAiPlan()}>
+                      AI 生成方案
+                    </Button>
+                  </div>
+                ) : null}
+                {plans.length === 0 && !loading ? (
+                  <div style={{ padding: '32px 0 40px', textAlign: 'center' }}>
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description={
+                        <Space direction="vertical" size={8}>
+                          <span style={{ color: 'rgba(0, 0, 0, 0.88)', fontWeight: 500 }}>
+                            暂无测试方案
+                          </span>
+                          <span
+                            style={{ fontSize: 12, color: '#8c8c8c', lineHeight: 1.8 }}
+                          >
+                            测试方案 = 一组按顺序执行的报文步骤。
+                            <br />
+                            可以先 AI 生成，再手动微调。
+                          </span>
+                        </Space>
+                      }
+                    />
+                    <Button
+                      type="primary"
+                      size="large"
+                      icon={<RobotOutlined />}
+                      onClick={() => openAiPlan()}
+                    >
+                      AI 生成测试方案
+                    </Button>
+                  </div>
+                ) : (
+                  <Table<DeviceTestPlan>
+                    rowKey="id"
+                    size="small"
+                    loading={loading}
+                    columns={planColumns}
+                    dataSource={plans}
+                    pagination={{ pageSize: 6, showTotal: (t) => `共 ${t} 条` }}
+                    locale={{
+                      emptyText: (
+                        <Empty
+                          image={Empty.PRESENTED_IMAGE_SIMPLE}
+                          description="暂无测试方案"
+                        />
+                      ),
+                    }}
+                  />
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'run',
+            label: '执行与运行记录',
+            children: (
+              <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                <Card
+                  size="small"
+                  title="执行区"
+                  extra={
+                    <span style={{ fontSize: 12, color: 'rgba(0, 0, 0, 0.45)' }}>
+                      默认 重复 1 次、间隔 0 ms
+                    </span>
+                  }
+                >
+                  <Row gutter={[16, 12]}>
+                    <Col span={24} md={14}>
+                      <div style={fieldLabelStyle}>选择方案</div>
+                      <Select
+                        style={{ width: '100%' }}
+                        value={selectedPlanId}
+                        onChange={handleSelectPlan}
+                        placeholder="选择要执行的测试方案"
+                        options={plans.map((p) => ({ value: p.id, label: p.name }))}
+                      />
+                    </Col>
+                    <Col span={24} md={10}>
+                      <div style={fieldLabelStyle}>选择通道</div>
+                      <Select
+                        style={{ width: '100%' }}
+                        value={runChannelId}
+                        onChange={setRunChannelId}
+                        placeholder="选择执行通道"
+                        options={channels.map((c) => ({
+                          value: c.id,
+                          label: `${c.name}（${c.port}）`,
+                        }))}
+                      />
+                    </Col>
+                    <Col span={12} md={5}>
+                      <div style={fieldLabelStyle}>重复次数</div>
+                      <InputNumber
+                        style={{ width: '100%' }}
+                        min={1}
+                        max={100}
+                        value={repeat}
+                        onChange={(v) => setRepeat(v ?? 1)}
+                      />
+                    </Col>
+                    <Col span={12} md={6}>
+                      <div style={fieldLabelStyle}>重复间隔（ms）</div>
+                      <InputNumber
+                        style={{ width: '100%' }}
+                        min={0}
+                        value={repeatInterval}
+                        onChange={(v) => setRepeatInterval(v ?? 0)}
+                      />
+                    </Col>
+                    <Col span={24} md={13} style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <Button
+                        type="primary"
+                        loading={running}
+                        onClick={handleRun}
+                        disabled={!selectedPlanId}
+                      >
+                        执行
+                      </Button>
+                    </Col>
+                  </Row>
+                </Card>
 
-        <Card size="small" title="执行区">
-          <Space wrap size={12}>
-            <Select
-              style={{ width: 220 }}
-              value={selectedPlanId}
-              onChange={handleSelectPlan}
-              placeholder="选择方案"
-              options={plans.map((p) => ({ value: p.id, label: p.name }))}
-            />
-            <Select
-              style={{ width: 220 }}
-              value={runChannelId}
-              onChange={setRunChannelId}
-              placeholder="选择通道"
-              options={channels.map((c) => ({ value: c.id, label: `${c.name}（${c.port}）` }))}
-            />
-            <InputNumber
-              addonBefore="重复次数"
-              style={{ width: 150 }}
-              min={1}
-              max={100}
-              value={repeat}
-              onChange={(v) => setRepeat(v ?? 1)}
-            />
-            <InputNumber
-              addonBefore="重复间隔"
-              addonAfter="ms"
-              style={{ width: 180 }}
-              min={0}
-              value={repeatInterval}
-              onChange={(v) => setRepeatInterval(v ?? 0)}
-            />
-            <Button type="primary" loading={running} onClick={handleRun} disabled={!selectedPlanId}>
-              执行
-            </Button>
-          </Space>
-        </Card>
+                {onNext && latestFinishedRun ? (
+                  <Alert
+                    type="success"
+                    showIcon
+                    message={
+                      <Space size={4} wrap>
+                        <span>
+                          运行完成（批次 #{latestFinishedRun.id}），下一步：
+                        </span>
+                        <Button
+                          type="link"
+                          size="small"
+                          style={{ padding: 0, height: 'auto' }}
+                          onClick={onNext}
+                        >
+                          分析报文 →
+                        </Button>
+                      </Space>
+                    }
+                  />
+                ) : null}
 
-        <Card size="small" title="运行记录">
-          <Table<DeviceTestRun>
-            rowKey="id"
-            size="small"
-            loading={loading}
-            columns={runColumns}
-            dataSource={runs}
-            pagination={{ pageSize: 8, showTotal: (t) => `共 ${t} 条` }}
-            locale={{
-              emptyText: (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无运行记录" />
-              ),
-            }}
-          />
-        </Card>
-      </Space>
+                <Card size="small" title="运行记录">
+                  <Table<DeviceTestRun>
+                    rowKey="id"
+                    size="small"
+                    loading={loading}
+                    columns={runColumns}
+                    dataSource={runs}
+                    pagination={{ pageSize: 8, showTotal: (t) => `共 ${t} 条` }}
+                    locale={{
+                      emptyText: (
+                        <Empty
+                          image={Empty.PRESENTED_IMAGE_SIMPLE}
+                          description="暂无运行记录"
+                        />
+                      ),
+                    }}
+                  />
+                </Card>
+              </Space>
+            ),
+          },
+        ]}
+      />
 
       {/* 方案新增 / 编辑 / AI 生成 */}
       <Modal

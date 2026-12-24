@@ -13,6 +13,7 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
   Upload,
   message,
 } from 'antd';
@@ -71,10 +72,11 @@ function StatusTag({ value }: { value: string }) {
 }
 
 /** Tab1：协议管理（说明书导入 + AI 解析 + 字段查看 + 增删改） */
-export default function ProtocolTab() {
+export default function ProtocolTab({ onNext }: { onNext?: () => void } = {}) {
   const [list, setList] = useState<DeviceProtocol[]>([]);
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState('');
+  const [showNextHint, setShowNextHint] = useState(false);
 
   const [importing, setImporting] = useState(false);
   const [parsed, setParsed] = useState<ParsedProtocol | null>(null);
@@ -146,6 +148,7 @@ export default function ProtocolTab() {
         docName: parsed?.docName || undefined,
       });
       message.success('协议已保存');
+      setShowNextHint(true);
       setParsed(null);
       load();
     } catch {
@@ -190,6 +193,7 @@ export default function ProtocolTab() {
         editId,
       );
       message.success('协议已保存');
+      if (!editId) setShowNextHint(true);
       setEditOpen(false);
       load();
     } catch {
@@ -253,19 +257,37 @@ export default function ProtocolTab() {
     {
       title: '操作',
       key: 'actions',
-      width: 210,
+      width: 110,
       render: (_, record) => (
         <Space size={0}>
-          <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => viewFields(record)}>
-            查看字段
-          </Button>
-          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(record)}>
-            编辑
-          </Button>
+          <Tooltip title="查看字段">
+            <Button
+              type="text"
+              size="small"
+              icon={<EyeOutlined />}
+              aria-label="查看字段"
+              onClick={() => viewFields(record)}
+            />
+          </Tooltip>
+          <Tooltip title="编辑">
+            <Button
+              type="text"
+              size="small"
+              icon={<EditOutlined />}
+              aria-label="编辑"
+              onClick={() => openEdit(record)}
+            />
+          </Tooltip>
           <Popconfirm title="确定删除该协议？" onConfirm={() => handleDelete(record.id)}>
-            <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-              删除
-            </Button>
+            <Tooltip title="删除">
+              <Button
+                type="text"
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                aria-label="删除"
+              />
+            </Tooltip>
           </Popconfirm>
         </Space>
       ),
@@ -301,6 +323,32 @@ export default function ProtocolTab() {
         </Button>
       </Space>
 
+      {showNextHint && onNext ? (
+        <Alert
+          type="success"
+          showIcon
+          closable
+          onClose={() => setShowNextHint(false)}
+          style={{ marginBottom: 16 }}
+          message={
+            <Space size={8} wrap>
+              <span>协议已创建，下一步：配置通道</span>
+              <Button
+                type="link"
+                size="small"
+                style={{ padding: 0, height: 'auto' }}
+                onClick={() => {
+                  setShowNextHint(false);
+                  onNext();
+                }}
+              >
+                配置通道 →
+              </Button>
+            </Space>
+          }
+        />
+      ) : null}
+
       <Table<DeviceProtocol>
         rowKey="id"
         loading={loading}
@@ -309,10 +357,47 @@ export default function ProtocolTab() {
         pagination={{ pageSize: 8, showTotal: (t) => `共 ${t} 条` }}
         locale={{
           emptyText: (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="暂无协议，可导入设备说明书或手动新增"
-            />
+            <div style={{ padding: '40px 0 32px' }}>
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  <div style={{ maxWidth: 560, margin: '0 auto' }}>
+                    <div style={{ fontSize: 15, color: 'rgba(0,0,0,0.88)', marginBottom: 8 }}>
+                      暂无协议
+                    </div>
+                    <div style={{ color: '#8c8c8c', fontSize: 13, lineHeight: 1.8 }}>
+                      协议是设备通讯的第一步：定义请求/响应报文的字段与字节序。建议先导入说明书，AI
+                      会自动解析出字段。
+                    </div>
+                  </div>
+                }
+              />
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 12,
+                  marginTop: 20,
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                }}
+              >
+                <Upload
+                  accept=".pdf,.docx,.doc,.txt,.md,.xlsx,.xls"
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    void handleImport(file);
+                    return false;
+                  }}
+                >
+                  <Button type="primary" size="large" icon={<UploadOutlined />} loading={importing}>
+                    导入设备说明书（AI 自动生成协议）
+                  </Button>
+                </Upload>
+                <Button size="large" icon={<PlusOutlined />} onClick={() => openEdit()}>
+                  手动新增协议
+                </Button>
+              </div>
+            </div>
           ),
         }}
       />
