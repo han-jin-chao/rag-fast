@@ -127,6 +127,14 @@ cd meter-kb-platform/front && npm install && npm run dev
 
 接入可用 LLM Key 后，评测自动切回 bge-m3 稠密检索 + RAGAS LLM-as-judge（忠实度 / 答案相关性 / 上下文精确率 / 召回率 / 答案正确性）。
 
+**可视化看板**（两项目均已上线，登录后左侧「评测与质控」分组）：
+
+- **评测指标看板**：雷达图（Recall / MRR / Precision / ROUGE / nDCG）、分组柱状图、最近 10 次趋势、逐用例明细。
+- **压测看板**：QPS 随并发、P50/P95/P99、成功率、客户端进程扩展性。
+- **质量门禁**：测试通过率、CI 流水线状态、评测门禁得分、失败分类。
+- **Agent 轨迹**：supervisor → service / review / finalize 调用树 + 耗时 / token / 成功率。
+- **可观测**：检索延迟、LLM 调用、Token、工具调用、TTFT、错误率实时看板（5 秒轮询）。
+
 ## 五、安全与密钥
 
 - 所有模型密钥集中在 [`meter_kb/config.py`](meter_kb/config.py)，并在「配置中心」页面可改（仅 ADMIN）。
