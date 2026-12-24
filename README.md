@@ -135,6 +135,8 @@ cd meter-kb-platform/front && npm install && npm run dev
 - **Agent 轨迹**：supervisor → service / review / finalize 调用树 + 耗时 / token / 成功率。
 - **可观测**：检索延迟、LLM 调用、Token、工具调用、TTFT、错误率实时看板（5 秒轮询）。
 
+**调优文档**：[RAG检索调优与评测报告.md](./RAG检索调优与评测报告.md) —— 记录 chunking / top_k / RRF / rerank / 评测集 / 对照实验 / 上线回归的完整取值依据与实测数据。
+
 ## 五、安全与密钥
 
 - 所有模型密钥集中在 [`meter_kb/config.py`](meter_kb/config.py)，并在「配置中心」页面可改（仅 ADMIN）。
