@@ -158,7 +158,7 @@ docker compose -f ecommerce-ai/docker-compose.yml up -d --build
 | --- | --- | --- |
 | 评测 | 检索指标（Recall@k/Hit@k/MRR/Precision@k）+ LLM-as-judge（正确性/忠实度/相关性）+ BLEU/ROUGE 兜底 + 报告 | `POST /api/eval/run`、`data/eval/reports/` |
 | 黄金数据集 | 20 条，覆盖商品参数/价格/交期/资质/售后/素材/话术 7 组 | `data/eval/datasets/ecom_golden_v1.v1.0.json` |
-| 单元测试 | **109 passed**（products/registry/multiagent/config/retriever/catalog） | `pytest tests/` |
+| 单元测试 | **189 passed**（2026-12-24 复跑；含 products/registry/multiagent/config/retriever/catalog/eval/mcp/memory/observability/usage） | `pytest tests/` |
 | 可观测 | 11 类 Prometheus 指标 + OpenTelemetry 追踪 | `GET /api/metrics`、`/api/metrics/summary` |
 | 压测 | 商品查询 **1163 RPS，P95 10.6ms，P99 11.8ms**；服务端上限约 1550 RPS | `benchmark/` |
 | CI | 3 条流水线（Python / 前端 / Java） | `.github/workflows/` |
@@ -168,4 +168,4 @@ docker compose -f ecommerce-ai/docker-compose.yml up -d --build
 - Recall@5=0.975、Hit@5=1.0、MRR=0.892、Precision@5=0.52、ROUGE-L=0.346、BLEU-4=0.215。
 - 接入可用 LLM Key 后自动切回 bge-m3 稠密检索 + LLM-as-judge。
 
-> 已知待优化：多 Agent 流式输出目前是「先跑完再回放事件」，非真流式；领域数据（商品/素材/销售）为内存静态数据，可扩展为 SQL Server 表。
+> 已知边界：多 Agent 接口已支持 `stream=true` 事件级边产生边推（默认 `false` 与当前前端仍是回放模式，不是 token 级流式）；领域数据（商品/素材/销售）已落 SQLite `data/products.db`（启动播种 + 内存缓存 + DB 失败兜底），不是内存静态数据，但仍非真实企业数据、未与 SQL Server 业务库打通；商品查询压测采于 SQLite 落库提交之前，未重跑。

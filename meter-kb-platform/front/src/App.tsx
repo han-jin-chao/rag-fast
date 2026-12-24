@@ -21,6 +21,7 @@ import AgentStudioPage from './pages/AgentStudio';
 import OpsMonitorPage from './pages/OpsMonitor';
 import BenchmarkPage from './pages/Benchmark';
 import QualityPage from './pages/Quality';
+import HarnessPage from './pages/Harness';
 import TracePage from './pages/Trace';
 import DeviceLinkPage from './pages/DeviceLinkPage';
 import IntegrationsPage from './pages/IntegrationsPage';
@@ -104,6 +105,14 @@ export default function App() {
                 element={
                   <RequireAdmin>
                     <QualityPage />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="/harness"
+                element={
+                  <RequireAdmin>
+                    <HarnessPage />
                   </RequireAdmin>
                 }
               />

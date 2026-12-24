@@ -36,6 +36,7 @@ from routers import (  # noqa: E402
     device,
     eval as eval_router,
     eval_ragas as eval_ragas_router,
+    harness,
     knowledge,
     mcp as mcp_router,
     metrics,
@@ -75,6 +76,7 @@ app.include_router(session.router)
 app.include_router(knowledge.router, dependencies=[Depends(require_internal)])
 app.include_router(eval_router.router)
 app.include_router(eval_ragas_router.router)
+app.include_router(harness.router)
 app.include_router(bid_review.router)
 app.include_router(skills.router)
 app.include_router(mcp_router.router)

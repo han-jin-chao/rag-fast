@@ -115,7 +115,7 @@ cd meter-kb-platform/front && npm install && npm run dev
 | --- | --- | --- | --- |
 | 评测 | RAGAS + 离线指标 + 质量门禁 + 报告 | LLM-as-judge + 检索指标 + 报告 | 评测中心 / `POST /eval/ragas/run` |
 | 黄金数据集 | 24 条（6 领域） | 20 条（7 分组） | `data/eval/datasets/` |
-| 单元测试 | **82 passed** | **109 passed** | `pytest tests/` |
+| 单元测试 | **113 passed** | **189 passed** | `pytest tests/` |
 | 可观测 | 9 类 Prometheus 指标 + OpenTelemetry | 11 类指标 + OpenTelemetry | `/metrics`、`/api/metrics` |
 | 压测 | 112 QPS @20 并发，P99 299ms | 1163 RPS，P99 11.8ms | `benchmark/` |
 | CI | 3 条流水线（Python/前端/Java） | 3 条流水线 | `.github/workflows/` |
@@ -134,6 +134,13 @@ cd meter-kb-platform/front && npm install && npm run dev
 - **质量门禁**：测试通过率、CI 流水线状态、评测门禁得分、失败分类。
 - **Agent 轨迹**：supervisor → service / review / finalize 调用树 + 耗时 / token / 成功率。
 - **可观测**：检索延迟、LLM 调用、Token、工具调用、TTFT、错误率实时看板（5 秒轮询）。
+
+**评测 Harness**（`meter_kb/harness/`，声明式实验配置 `harness.example.yaml`，前端页面 `/harness`）：
+
+- 把「数据集 → 目标 → 指标 → 结果 → 报告 / 门禁」收敛为一条可复现流水线，替代一次性评测脚本。
+- 插件注册中心：`metric`（Recall@K / MRR / nDCG@K / Hit@K / BLEU / ROUGE-L / 引用准确率 / 幻觉率 + Agent 的 toolCallAccuracy / toolSuccessRate / trajectorySuccess）、`target`（retrieval / rag / agent / agent-scripted，外部 API 不可用自动降级本地 BM25）、`dataset`（`meter_golden_v1` 24 条、`agent_golden_v1` 12~16 条）。
+- 并发执行结果落盘 `data/harness/runs/`，支持 `compare` 对比、`gate` 回归门禁（`min / max_drop` 规则）、Markdown / JSON 报告；API `/harness/*`（写接口需 `X-Internal-Token`），CI 含 harness 冒烟步骤。
+- 详见 [HARNESS.md](./HARNESS.md)（架构、内置指标/目标/数据集、CLI、扩展方式、门禁与面试可讲点）。
 
 **调优文档**：[RAG检索调优与评测报告.md](./RAG检索调优与评测报告.md) —— 记录 chunking / top_k / RRF / rerank / 评测集 / 对照实验 / 上线回归的完整取值依据与实测数据。
 
@@ -180,6 +187,7 @@ rag-fast/
 
 ## 八、文档
 
+- [评测 Harness 技术文档](HARNESS.md)
 - [Token 计量与降本增效方案](docs/Token计量与降本增效方案.md)
 - [企业级重构与升级方案](docs/企业级重构与升级方案.md)
 - [项目落地经验](项目落地经验-智衡企业知识中枢.md)

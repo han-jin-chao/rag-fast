@@ -11,10 +11,30 @@
 便捷导出：API 端可直接 `from meter_kb import build_agent, create_or_load_index`，
 无需写一长串 `meter_kb.xxx`。
 原 step4_agent.py 保留不动，本包为拆分后的等价实现。
+
+说明：以下便捷导出采用惰性加载（PEP 562 `__getattr__`），
+避免 `import meter_kb` 时强制加载 langchain/llama_index 等重型依赖，
+让 harness / tests 等纯标准库子模块可以直接运行。
 """
 
-from .agent import build_agent
-from .index import create_or_load_index
-from .llm import setup_embed, setup_llm
+from importlib import import_module
 
 __all__ = ["build_agent", "create_or_load_index", "setup_llm", "setup_embed"]
+
+_LAZY = {
+    "build_agent": (".agent", "build_agent"),
+    "create_or_load_index": (".index", "create_or_load_index"),
+    "setup_llm": (".llm", "setup_llm"),
+    "setup_embed": (".llm", "setup_embed"),
+}
+
+
+def __getattr__(name: str):
+    target = _LAZY.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr = target
+    module = import_module(module_name, __name__)
+    value = getattr(module, attr)
+    globals()[name] = value
+    return value

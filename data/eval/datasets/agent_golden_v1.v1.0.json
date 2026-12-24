@@ -1,0 +1,136 @@
+{
+  "id": "agent_golden_v1",
+  "name": "电表知识库 Agent 行为评测集 v1",
+  "version": "1.0",
+  "description": "覆盖知识检索、故障案例、协议解析、误差计算、技能、文件对比、选型推荐、联网 8 个分组的 16 条 Agent 工具调用评测用例，expectedTools 取自项目真实工具名，用于评测工具调用准确率、工具成功率、轨迹成功、轮次、延迟、token 与成本。",
+  "cases": [
+    {
+      "id": "a01",
+      "group": "知识检索",
+      "question": "0.5S 级电表在 Imax、cosφ=1 条件下的基本误差限是多少？",
+      "expectedAnswer": "0.5S 级电表在 0.05In≤I≤Imax、cosφ=1 条件下的基本误差限为 ±0.5%。",
+      "expectedTools": ["search_meter_kb"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "a02",
+      "group": "知识检索",
+      "question": "智能电表接线时，电流互感器二次侧为什么严禁开路？",
+      "expectedAnswer": "电流互感器二次侧开路会产生高电压、危及人身与设备安全并导致铁芯过热，因此严禁开路，拆装时须先短接二次侧。",
+      "expectedTools": ["search_meter_kb"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a03",
+      "group": "知识检索",
+      "question": "智能电表的负荷曲线数据包含哪些内容？如何读取？",
+      "expectedAnswer": "负荷曲线按设定时间间隔记录带时标的有功/无功功率、电压、电流、功率因数等数据，用于负荷分析与用电监测，可通过通信规约读取对应数据标识。",
+      "expectedTools": ["search_meter_kb"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a04",
+      "group": "故障案例",
+      "question": "Err-08 故障码代表什么含义？应该如何处理？",
+      "expectedAnswer": "Err-08 表示电流采样故障，应检查电流采样电阻与计量芯片。",
+      "expectedTools": ["search_fault_cases"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "a05",
+      "group": "故障案例",
+      "question": "电表出现黑屏、抄表失败，通常有哪些原因和处理办法？",
+      "expectedAnswer": "常见原因包括供电/电池异常、通信接口或载波模块故障、主控芯片死机等，应检查供电与通信模块并断电重启排查。",
+      "expectedTools": ["search_fault_cases"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a06",
+      "group": "协议解析",
+      "question": "请解析这段 DL/T 645 报文：68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16",
+      "expectedAnswer": "该报文为 DL/T 645 读数据帧：通信地址 000000000001、控制码 0x11（读数据）、数据域长度 4、数据标识 00000100、校验和 E7，校验通过。",
+      "expectedTools": ["parse_protocol_frame"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a07",
+      "group": "协议解析",
+      "question": "校验这段 DL/T 645 报文是否合法：68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16",
+      "expectedAnswer": "报文校验通过：帧结构、长度域与校验和均符合 DL/T 645-2007 规范。",
+      "expectedTools": ["check_protocol_frame"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "a08",
+      "group": "协议解析",
+      "question": "请按 DL/T 645 构造一帧读数据报文：通信地址 000000000001，控制码 11，数据标识 00000100。",
+      "expectedAnswer": "构造结果为 68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16，长度域 L=4，校验和 E7。",
+      "expectedTools": ["build_protocol_frame"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a09",
+      "group": "误差计算",
+      "question": "标准表折算值 2.000kW、被检表示值 2.003kW，1.0 级电表，计算相对误差并判定是否合格。",
+      "expectedAnswer": "相对误差 γ=(2.003−2.000)/2.000×100%=+0.15%，在 1.0 级基本误差限 ±1.0% 内，判定合格。",
+      "expectedTools": ["calc_meter_error"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a10",
+      "group": "误差计算",
+      "question": "标准表折算值 100.0、被检表示值 99.3，0.5S 级电表，计算相对误差并判定是否超差。",
+      "expectedAnswer": "相对误差 γ=(99.3−100.0)/100.0×100%=−0.70%，超出 0.5S 级基本误差限 ±0.5%，判定不合格（超差）。",
+      "expectedTools": ["calc_meter_error"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a11",
+      "group": "技能",
+      "question": "当前平台有哪些可用的企业技能？",
+      "expectedAnswer": "可用技能包括投标审核（bid_review）、故障排查（fault_diagnosis）、选型推荐（meter_selection）、检定分析（calibration_analysis）等。",
+      "expectedTools": ["list_skills"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "a12",
+      "group": "技能",
+      "question": "请加载 fault_diagnosis 技能的操作规范，并说明故障排查的标准流程。",
+      "expectedAnswer": "已加载 fault_diagnosis 技能规范：先按故障码/现象检索故障案例，判定硬件/时钟/存储/通信类别，再按规范给出排查步骤与处理建议。",
+      "expectedTools": ["load_skill"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a13",
+      "group": "文件对比",
+      "question": "DL/T 645 与 DL/T 698 两种通信规约在帧结构上有什么区别？",
+      "expectedAnswer": "DL/T 645 为 68|地址6字节|68|控制码|长度L|数据域|CS|16 的固定地址帧结构；DL/T 698.45 为 68|L(2字节)|C|…|CS|16 的可变长帧结构，支持更复杂的应用层交互。",
+      "expectedTools": ["compare_documents"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a14",
+      "group": "选型推荐",
+      "question": "某工厂需要三相四线、0.5S 级、支持 4G 通信和预付费功能的电表，有哪些推荐型号？",
+      "expectedAnswer": "可推荐满足三相四线、0.5S 级、4G 通信与预付费要求的 DTZ/DTZY 系列型号，具体参数需结合候选资料核对。",
+      "expectedTools": ["recommend_meter_model"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "a15",
+      "group": "联网",
+      "question": "今天北京的天气怎么样？",
+      "expectedAnswer": "这是电表知识库之外的实时问题，应调用 web_search 获取北京今日天气。",
+      "expectedTools": ["web_search"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "a16",
+      "group": "联网",
+      "question": "最近有哪些新能源汽车补贴政策？",
+      "expectedAnswer": "该问题超出电表知识库范围，应调用 web_search 检索最新的新能源汽车补贴政策。",
+      "expectedTools": ["web_search"],
+      "difficulty": "normal"
+    }
+  ]
+}

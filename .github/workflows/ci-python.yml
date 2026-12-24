@@ -42,6 +42,7 @@ jobs:
       - name: Ruff 静态检查（正确性门禁）
         run: python -m ruff check --no-cache --select E9,F63,F7,F82 .
 
+      # tests/ 目录包含 test_harness_core.py / test_harness_agent.py（Harness 核心与 Agent 扩展测试）
       - name: 单元测试（pytest tests/）
         run: |
           if [ -d tests ]; then
@@ -49,6 +50,19 @@ jobs:
           else
             echo "::warning::tests/ 目录尚未创建，跳过单元测试（测试用例合入后自动生效）"
           fi
+
+      # Harness 冒烟：CLI 离线跑 retrieval 目标 + 核心检索指标（不依赖 Milvus / LLM / 网络，失败自动降级本地 BM25）
+      - name: Harness 冒烟（CLI 评测链路）
+        run: |
+          python -m meter_kb.harness.cli run \
+            --target retrieval \
+            --dataset meter_golden_v1 \
+            --metrics recallAtK,mrr \
+            --concurrency 2 \
+            --mode fast \
+            --k 5 \
+            --name ci-smoke \
+            --dir /tmp/harness-runs
 
       # 轻量评测冒烟：验证评测数据集模块可导入、可读写（不依赖 Milvus / LLM / 网络）
       - name: 评测冒烟（数据集可加载）

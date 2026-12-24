@@ -1,0 +1,38 @@
+# 评测 Harness 声明式实验配置示例
+# 用法：python -m meter_kb.harness.cli run --config harness.example.yaml
+# 说明：需要 PyYAML；未安装时请改用命令行参数
+#   python -m meter_kb.harness.cli run --target retrieval --dataset meter_golden_v1 \
+#       --metrics recallAtK,mrr --concurrency 4 --mode fast --k 5
+experiments:
+  # 1) 纯检索评测：检索目标优先走 build_retriever，失败自动降级本地 BM25
+  - name: meter-golden-retrieval-fast
+    target: retrieval
+    dataset: meter_golden_v1
+    metrics:
+      - recallAtK
+      - mrr
+      - precisionAtK
+      - ndcgAtK
+      - hitAtK
+    concurrency: 4
+    target_kwargs:
+      mode: fast
+      k: 5
+
+  # 2) 端到端 RAG 评测：有 LLM 则生成，否则抽取式回答
+  - name: meter-golden-rag-fast
+    target: rag
+    dataset: meter_golden_v1
+    metrics:
+      - recallAtK
+      - mrr
+      - citationAccuracy
+      - hallucinationRate
+      - bleu
+      - rougeL
+    concurrency: 2
+    target_kwargs:
+      mode: fast
+      k: 5
+    dataset_kwargs:
+      k: 5
