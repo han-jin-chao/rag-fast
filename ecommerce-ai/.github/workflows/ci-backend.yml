@@ -1,0 +1,38 @@
+name: CI · Backend (Spring Boot)
+
+# 触发：推送到 main 或向 main 发起 PR，且改动命中 ecommerce-ai/backend/** 时运行
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "ecommerce-ai/backend/**"
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "ecommerce-ai/backend/**"
+
+concurrency:
+  group: ci-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Compile (skip tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ecommerce-ai/backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+          cache: "maven"
+
+      # 仅编译校验（后端测试依赖 SQL Server / Redis 等中间件，故跳过）
+      - name: Compile
+        run: mvn -B -q compile

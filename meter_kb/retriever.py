@@ -3,6 +3,8 @@
 API 端可直接复用本模块，不经过 agent 就能拿到带来源的检索结果。
 """
 
+import time
+
 import requests
 from llama_index.core.schema import NodeWithScore
 
@@ -14,6 +16,7 @@ from .config import (
     RETRIEVE_MODES,
 )
 from .llm import get_siliconflow_key
+from .observability import observe_retrieval
 
 
 def _node_meta(node) -> dict:
@@ -46,12 +49,54 @@ def expand_to_parents(nodes: list[NodeWithScore]) -> list[dict]:
     return [seen[pid] for pid in order]
 
 
+class _ObservedRetriever:
+    """检索器埋点代理：给 retrieve() 套一层计时 + 指标上报，其余属性透传。
+
+    只包 retrieve（全项目检索的唯一入口），不改变返回值与异常行为；
+    埋点自身异常被吞掉，绝不影响检索主流程。
+    """
+
+    def __init__(self, retriever, mode: str):
+        self.__dict__["_retriever"] = retriever
+        self.__dict__["_mode"] = mode
+
+    def retrieve(self, *args, **kwargs):
+        started = time.perf_counter()
+        try:
+            nodes = self._retriever.retrieve(*args, **kwargs)
+        except Exception:
+            _safe_observe(self._mode, started, 0)
+            raise
+        _safe_observe(self._mode, started, len(nodes) if nodes else 0)
+        return nodes
+
+    def __getattr__(self, item):
+        try:
+            retriever = object.__getattribute__(self, "_retriever")
+        except AttributeError:
+            raise AttributeError(item) from None
+        return getattr(retriever, item)
+
+
+def _safe_observe(mode: str, started: float, chunks: int) -> None:
+    """检索埋点：吞掉一切异常，保证不影响检索结果。"""
+    try:
+        observe_retrieval(mode, (time.perf_counter() - started) * 1000, chunks)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def build_retriever(index, mode: str):
-    """根据检索模式从 index 构建 LlamaIndex retriever（混合检索）。"""
+    """根据检索模式从 index 构建 LlamaIndex retriever（混合检索）。
+
+    返回值套一层 _ObservedRetriever 代理：只给 retrieve() 加计时 + 指标埋点，
+    其余属性与行为完全透传，对调用方无感知。
+    """
     cfg = RETRIEVE_MODES[mode]
-    return index.as_retriever(
+    retriever = index.as_retriever(
         vector_store_query_mode="hybrid", similarity_top_k=cfg.retrieve_top_k
     )
+    return _ObservedRetriever(retriever, mode)
 
 
 def format_retrieved_nodes(nodes: list[NodeWithScore]) -> str:

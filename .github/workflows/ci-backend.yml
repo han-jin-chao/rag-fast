@@ -1,0 +1,45 @@
+name: CI · Backend
+
+# 触发：push / pull_request 到 main，且改动涉及后端目录
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "meter-kb-platform/backend/**"
+      - ".github/workflows/ci-backend.yml"
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "meter-kb-platform/backend/**"
+      - ".github/workflows/ci-backend.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: meter-kb-platform/backend
+
+jobs:
+  compile:
+    name: Java 17 · Maven 编译
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Java 17（含 Maven 缓存）
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # 只做编译检查：后端测试依赖 SQL Server / Redis，CI 环境不启动，故跳过测试
+      - name: Maven 编译（跳过测试）
+        run: mvn -B -q compile

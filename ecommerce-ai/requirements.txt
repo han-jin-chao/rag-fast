@@ -21,3 +21,9 @@ pypdf==5.9.0
 python-docx==1.2.0
 openpyxl==3.1.5
 python-pptx==1.0.2
+
+# 可观测性（Prometheus + OpenTelemetry），宽松版本
+prometheus-client>=0.20.0
+opentelemetry-api>=1.20.0
+opentelemetry-sdk>=1.20.0
+opentelemetry-exporter-otlp-proto-http>=1.20.0

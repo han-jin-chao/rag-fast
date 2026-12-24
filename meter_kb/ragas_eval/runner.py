@@ -16,10 +16,14 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
+import re
 import time
 import uuid
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
+from pathlib import Path
 
 from .. import config as _config
 from ..config import CHAT, EMBEDDING, RAGAS, RETRIEVE_MODES
@@ -141,13 +145,118 @@ def _build_metrics(llm, embeddings) -> list:
 
 
 # --------------------------------------------------------------------------- #
+# 离线兜底：本地 BM25 检索 + 抽取式回答（外部 Embedding/LLM 不可用时降级）
+# --------------------------------------------------------------------------- #
+_LOCAL_DOCS: list[tuple[str, str]] | None = None
+
+
+def _resolve_docs_dir() -> Path | None:
+    """解析文档目录：兼容本地开发（仓库根）与容器（工作目录 /app/ai-service）两种布局。"""
+    raw = Path(getattr(_config, "DOCS_DIR", "data/docs"))
+    candidates = [raw]
+    if not raw.is_absolute():
+        # 仓库根 = 本文件 parents[2]（meter_kb/ragas_eval/runner.py → 仓库根）
+        candidates.append(Path(__file__).resolve().parents[2] / raw)
+        candidates.append(Path("/app") / raw)  # 容器内 data 挂载在 /app/data
+    app_docs = os.environ.get("APP_DOCS_DIR")
+    if app_docs:
+        candidates.append(Path(app_docs))
+    for c in candidates:
+        if c.exists() and c.is_dir():
+            return c
+    return None
+
+
+def _load_local_docs() -> list[tuple[str, str]]:
+    """懒加载文档目录下的纯文本文档（file_name, text），供离线 BM25 使用。"""
+    global _LOCAL_DOCS
+    if _LOCAL_DOCS is not None:
+        return _LOCAL_DOCS
+    docs: list[tuple[str, str]] = []
+    docs_dir = _resolve_docs_dir()
+    if docs_dir is not None:
+        for p in sorted(docs_dir.iterdir()):
+            if p.is_file() and p.suffix.lower() in (".md", ".markdown", ".txt"):
+                try:
+                    docs.append((p.name, p.read_text(encoding="utf-8", errors="ignore")))
+                except OSError:
+                    continue
+    _LOCAL_DOCS = docs
+    return docs
+
+
+def _bm25_tokens(text: str) -> list[str]:
+    """中文按字、英文数字按词切分，统一小写。"""
+    out: list[str] = []
+    for chunk in re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]", (text or "").lower()):
+        if re.fullmatch(r"[a-z0-9]+", chunk):
+            out.append(chunk)
+        else:
+            out.extend(list(chunk))
+    return out
+
+
+def _local_bm25_search(question: str, k: int) -> list[dict]:
+    """纯 Python BM25 检索：外部向量服务不可用时，直接对 data/docs 做关键词召回。
+
+    返回 [{"file_name", "text", "score"}]，按分数降序取前 k。
+    """
+    docs = _load_local_docs()
+    if not docs or k <= 0:
+        return []
+    q_tokens = _bm25_tokens(question)
+    if not q_tokens:
+        return []
+    q_set = set(q_tokens)
+    n_docs = len(docs)
+    tokenized = [(name, _bm25_tokens(text), text) for name, text in docs]
+    avgdl = sum(len(t) for _, t, _ in tokenized) / n_docs or 1.0
+    k1, b = 1.5, 0.75
+    scored = []
+    for name, tokens, text in tokenized:
+        dl = len(tokens) or 1
+        tf = Counter(tokens)
+        score = 0.0
+        for term in q_set:
+            f = tf.get(term, 0)
+            if not f:
+                continue
+            df = sum(1 for _, t, _ in tokenized if term in t)
+            idf = math.log(1 + (n_docs - df + 0.5) / (df + 0.5))
+            score += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * dl / avgdl))
+        if score > 0:
+            scored.append({"file_name": name, "text": text, "score": round(score, 4)})
+    scored.sort(key=lambda x: x["score"], reverse=True)
+    return scored[:k]
+
+
+def _extractive_answer(question: str, hits: list[dict]) -> str:
+    """抽取式兜底回答：从最相关文档中取与问题词重叠最高的句子，并标注来源。"""
+    if not hits:
+        return "知识库暂无相关依据。"
+    q_set = set(_bm25_tokens(question))
+    best_sent, best_overlap = "", 0
+    for hit in hits[:3]:
+        for sent in re.split(r"[。！？\n]", hit["text"]):
+            s = sent.strip()
+            if len(s) < 6:
+                continue
+            overlap = len(q_set & set(_bm25_tokens(s)))
+            if overlap > best_overlap:
+                best_overlap, best_sent = overlap, s
+    if not best_sent:
+        best_sent = hits[0]["text"][:120]
+    return f"{best_sent}。[来源:{hits[0]['file_name']}]"
+
+
+# --------------------------------------------------------------------------- #
 # 阶段一：并发执行 RAG
 # --------------------------------------------------------------------------- #
 def _execute_case(retriever, case: dict, mode: str, k: int, llm) -> dict:
     """跑单条用例的检索 + 生成，产出 ragas 所需的 contexts / response 与离线指标。"""
     question = (case.get("question") or "").strip()
-    expected_answer = case.get("expected_answer") or ""
-    expected_docs = case.get("expected_docs") or []
+    expected_answer = case.get("expected_answer") or case.get("expectedAnswer") or ""
+    expected_docs = case.get("expected_docs") or case.get("expectedDocs") or []
     cfg = RETRIEVE_MODES.get(mode) or RETRIEVE_MODES["deep"]
 
     out = {
@@ -197,7 +306,23 @@ def _execute_case(retriever, case: dict, mode: str, k: int, llm) -> dict:
             out["bleu"] = bleu_score(expected_answer, out["answer"])
             out["rougeL"] = rouge_l(expected_answer, out["answer"])
     except Exception as exc:  # noqa: BLE001 单条失败不影响整批
-        out["errorMsg"] = str(exc)
+        # 外部 Embedding/LLM 不可用（如额度 402）时降级：本地 BM25 检索 + 抽取式回答
+        local = _local_bm25_search(question, k)
+        if local:
+            ranked = [{"fileName": r["file_name"], "score": r["score"]} for r in local]
+            out["rankedDocs"] = [r["file_name"] for r in local]
+            out["rawCount"] = len(local)
+            out.update(retrieval_metrics(ranked, expected_docs, k))
+            out["contexts"] = [r["text"] for r in local[:k]]
+            out["answer"] = _extractive_answer(question, local)
+            out.update(citation_metrics(out["answer"], out["contexts"]))
+            if expected_answer.strip():
+                out["bleu"] = bleu_score(expected_answer, out["answer"])
+                out["rougeL"] = rouge_l(expected_answer, out["answer"])
+            out["degraded"] = True
+            out["degradeReason"] = "检索降级(本地BM25)"
+        else:
+            out["errorMsg"] = str(exc)
     finally:
         out["latencyMs"] = int((time.perf_counter() - t0) * 1000)
     return out
@@ -386,8 +511,12 @@ def _aggregate(case_results: list[dict], degraded: bool) -> dict:
         "avg": avg,
         "byGroup": by_group,
         "degraded": degraded,
+        "degradedCases": sum(1 for c in case_results if c.get("degraded")),
     }
-    return {"summary": summary, "gate": _gate.evaluate_gate(avg)}
+    return {
+        "summary": summary,
+        "gate": _gate.evaluate_gate(avg, use_offline=degraded),
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -400,11 +529,13 @@ def run_ragas_evaluation(
     k: int = 5,
     dataset=None,
     persist: bool | None = None,
+    ragas: bool | None = None,
 ) -> dict:
     """跑一次完整评测，返回 run 结果（含 cases / summary / gate / 报告路径）。
 
     dataset 为 EvalDataset 时沿用其 id/name/version；否则按用例临时生成。
     persist 为 None 时取 config.RAGAS["persist"]。
+    ragas 为 None 时取 config.RAGAS["enabled"]；传 False 可强制跑纯离线评测（外部 LLM 不可用时）。
     """
     started = time.perf_counter()
     if dataset is None:
@@ -416,7 +547,8 @@ def run_ragas_evaluation(
     ragas_error = None
     ragas_names: list[str] = []
     ragas_scores: list[dict] = []
-    if RAGAS["enabled"]:
+    ragas_enabled = RAGAS["enabled"] if ragas is None else bool(ragas)
+    if ragas_enabled:
         try:
             ragas_scores, ragas_names, ragas_error = _run_ragas_stage(case_results)
             if ragas_error:

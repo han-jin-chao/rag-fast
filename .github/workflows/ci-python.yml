@@ -1,0 +1,87 @@
+name: CI · Python
+
+# 触发：push / pull_request 到 main
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+# 同一分支新提交时取消旧运行，节省额度
+concurrency:
+  group: ci-python-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-test:
+    name: Python 3.12 · lint + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python 3.12（含 pip 缓存）
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: meter-kb-platform/ai-service/requirements.txt
+
+      - name: 安装依赖（requirements + pytest + ruff）
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r meter-kb-platform/ai-service/requirements.txt
+          pip install pytest ruff
+
+      # 只卡「正确性」类错误（语法错误 / 未定义名 / 重定义等），
+      # 不因历史遗留的风格类告警（行宽、import 排序等）误伤构建。
+      - name: Ruff 静态检查（正确性门禁）
+        run: python -m ruff check --no-cache --select E9,F63,F7,F82 .
+
+      - name: 单元测试（pytest tests/）
+        run: |
+          if [ -d tests ]; then
+            python -m pytest tests/ -v
+          else
+            echo "::warning::tests/ 目录尚未创建，跳过单元测试（测试用例合入后自动生效）"
+          fi
+
+      # 轻量评测冒烟：验证评测数据集模块可导入、可读写（不依赖 Milvus / LLM / 网络）
+      - name: 评测冒烟（数据集可加载）
+        run: |
+          python - <<'PY'
+          import os
+          import tempfile
+
+          from meter_kb.ragas_eval.dataset import (
+              dataset_from_cases,
+              load_dataset,
+              save_dataset,
+          )
+
+          with tempfile.TemporaryDirectory() as tmp:
+              ds = dataset_from_cases(
+                  [
+                      {
+                          "id": "ci-1",
+                          "group": "通用",
+                          "question": "冒烟问题",
+                          "expectedAnswer": "冒烟答案",
+                      }
+                  ],
+                  name="CI 冒烟数据集",
+                  dataset_id="ci-smoke",
+                  version="1.0",
+              )
+              path = save_dataset(ds, os.path.join(tmp, "ci-smoke.json"))
+              loaded = load_dataset(path)
+              assert len(loaded.cases) == 1, loaded
+              print(
+                  f"dataset smoke OK: id={loaded.id} "
+                  f"version={loaded.version} cases={len(loaded.cases)}"
+              )
+          PY

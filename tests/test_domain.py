@@ -1,0 +1,59 @@
+"""测试 meter_kb.domain.is_meter_domain 的域内 / 域外判定。
+
+覆盖：专业关键词命中、通用前缀优先、大小写与空白、空值与 None。
+"""
+
+import pytest
+
+from meter_kb.domain import is_meter_domain
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "电表怎么校准？",
+        "DL/T 645 规约是什么",
+        "三相四线表接线",
+        "Err-02 故障码怎么处理",
+        "698 报文帧结构",
+        "投标技术规范书怎么写",
+        "请问电表误差如何计算",
+    ],
+)
+def test_domain_keywords_are_in_domain(question):
+    assert is_meter_domain(question) is True
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "今天天气怎么样",
+        "帮我写一段代码",
+        "Python 怎么安装",
+        "你是谁",
+        "历史事件有哪些",
+        "股票行情如何",
+    ],
+)
+def test_generic_prefixes_are_out_of_domain(question):
+    assert is_meter_domain(question) is False
+
+
+def test_generic_prefix_wins_over_domain_keyword():
+    # 通用前缀优先于专业词，避免“今天电表…”被误判为域内
+    assert is_meter_domain("今天电表怎么样") is False
+
+
+def test_case_insensitive_and_whitespace():
+    assert is_meter_domain("  DL/T 645  ") is True
+    assert is_meter_domain("dl/t 645") is True
+
+
+def test_empty_none_and_blank():
+    assert is_meter_domain("") is False
+    assert is_meter_domain(None) is False
+    assert is_meter_domain("   ") is False
+
+
+def test_plain_question_without_keyword_is_out_of_domain():
+    assert is_meter_domain("请介绍一下你自己") is False

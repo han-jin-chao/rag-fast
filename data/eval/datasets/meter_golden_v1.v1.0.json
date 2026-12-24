@@ -1,0 +1,224 @@
+{
+  "id": "meter_golden_v1",
+  "name": "电表知识库黄金评测集 v1",
+  "version": "1.0",
+  "description": "覆盖误差检定、故障码、DL/T645 规约、接线安装、选型参数、计量终端六大领域的 24 条问答，用于检索与生成质量回归评测。",
+  "cases": [
+    {
+      "id": "c01",
+      "group": "误差检定",
+      "question": "0.5S 级电表在 Imax、cosφ=1 条件下的基本误差限是多少？",
+      "expectedAnswer": "0.5S 级电表在 0.05In≤I≤Imax、cosφ=1 条件下的基本误差限为 ±0.5%。",
+      "expectedDocs": ["电表误差分析与检定规程.md"],
+      "tags": ["准确度等级", "误差限"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c02",
+      "group": "误差检定",
+      "question": "相对误差的计算公式是什么？请举例说明。",
+      "expectedAnswer": "相对误差 γ=(P测-P标)/P标×100%。例如测得 2.003kW、标准表 2.000kW，则 γ=+0.15%。",
+      "expectedDocs": ["电表误差分析与检定规程.md"],
+      "tags": ["误差计算"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c03",
+      "group": "误差检定",
+      "question": "电表检定前对环境温度和湿度有什么要求？",
+      "expectedAnswer": "检定环境温度应为 (23±2)℃，相对湿度 45%~75%，电源电压偏差不超过 ±1%，频率偏差不超过 ±0.5%。",
+      "expectedDocs": ["电表误差分析与检定规程.md"],
+      "tags": ["检定条件"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c04",
+      "group": "误差检定",
+      "question": "电表小电流段误差偏大通常是什么原因？",
+      "expectedAnswer": "常见原因是计量芯片零点漂移，长期运行后基准电压漂移导致小电流段误差偏大。",
+      "expectedDocs": ["电表误差分析与检定规程.md"],
+      "tags": ["误差超差", "故障分析"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c05",
+      "group": "误差检定",
+      "question": "电表检定流程包含哪些步骤？",
+      "expectedAnswer": "包括外观检查、工频耐压试验、绝缘电阻测量、基本误差检定、启动试验、潜动试验、走字试验。",
+      "expectedDocs": ["电表误差分析与检定规程.md"],
+      "tags": ["检定流程"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c06",
+      "group": "故障码",
+      "question": "Err-08 故障码代表什么含义？如何处理？",
+      "expectedAnswer": "Err-08 表示电流采样故障，应检查电流采样电阻与计量芯片。",
+      "expectedDocs": ["智能电表故障码与报警处理.md"],
+      "tags": ["故障码", "Err-08"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c07",
+      "group": "故障码",
+      "question": "Err-11 电压相序错误应该怎么处理？",
+      "expectedAnswer": "Err-11 表示电压相序错误，应调整电压相序接线。",
+      "expectedDocs": ["智能电表故障码与报警处理.md"],
+      "tags": ["故障码", "相序"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c08",
+      "group": "故障码",
+      "question": "失压报警的判定条件是什么？",
+      "expectedAnswer": "某相电压低于 70% 额定电压且持续超过设定时间（默认 60 秒），记录失压事件并上报。",
+      "expectedDocs": ["智能电表故障码与报警处理.md"],
+      "tags": ["报警", "失压"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c09",
+      "group": "故障码",
+      "question": "哪些报警组合可以作为反窃电的重要依据？",
+      "expectedAnswer": "磁场报警、开盖报警、失压失流组合报警是反窃电的重要依据，尤其是开盖+磁场+失流同时出现时应重点核查。",
+      "expectedDocs": ["智能电表故障码与报警处理.md"],
+      "tags": ["反窃电", "报警"],
+      "difficulty": "hard"
+    },
+    {
+      "id": "c10",
+      "group": "故障码",
+      "question": "Err-06 数据区读写错如何处理？",
+      "expectedAnswer": "Err-06 表示数据区读写错，应检查数据存储区，必要时清零重写。",
+      "expectedDocs": ["智能电表故障码与报警处理.md"],
+      "tags": ["故障码", "存储器"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c11",
+      "group": "通信规约",
+      "question": "DL/T 645-2007 的帧格式由哪些部分组成？",
+      "expectedAnswer": "帧格式为：地址域A + 域起始68H + 控制码C + 数据长度L + 数据域D + 校验码CS + 帧结束16H。",
+      "expectedDocs": ["DLT645通信规约.md"],
+      "tags": ["帧格式"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c12",
+      "group": "通信规约",
+      "question": "DL/T 645 中读数据、写数据、广播校时分别用什么控制码？",
+      "expectedAnswer": "读数据 01H，写数据 02H，广播校时 00H。",
+      "expectedDocs": ["DLT645通信规约.md"],
+      "tags": ["控制码"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c13",
+      "group": "通信规约",
+      "question": "DL/T 645 中当前正向有功总电能的数据标识 DI 是多少？",
+      "expectedAnswer": "当前正向有功总电能的数据标识 DI 为 00000000。",
+      "expectedDocs": ["DLT645通信规约.md"],
+      "tags": ["数据标识", "DI"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c14",
+      "group": "通信规约",
+      "question": "DL/T 645 默认波特率是多少？校验方式是什么？",
+      "expectedAnswer": "默认波特率 2400bps，校验方式为偶校验，数据位 8 位，停止位 1 位。",
+      "expectedDocs": ["DLT645通信规约.md"],
+      "tags": ["通信参数"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c15",
+      "group": "通信规约",
+      "question": "DL/T 645 从站应答时错误码 04H 代表什么？",
+      "expectedAnswer": "错误码 04H 代表密码错误。",
+      "expectedDocs": ["DLT645通信规约.md"],
+      "tags": ["异常应答", "错误码"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c16",
+      "group": "接线安装",
+      "question": "单相电表 1、2、3、4 四个端子分别接什么线？",
+      "expectedAnswer": "端子1接相线进线L，端子2接相线出线L，端子3接零线进线N，端子4接零线出线N。",
+      "expectedDocs": ["电表接线与安装规范.md"],
+      "tags": ["单相接线"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c17",
+      "group": "接线安装",
+      "question": "电流互感器二次侧为什么严禁开路？",
+      "expectedAnswer": "CT 二次侧开路会产生数千伏高压，危及人身与设备安全，因此严禁开路，且必须一点接地。",
+      "expectedDocs": ["电表接线与安装规范.md"],
+      "tags": ["CT", "安全"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c18",
+      "group": "接线安装",
+      "question": "三相四线电表的 11 个端子如何分布？",
+      "expectedAnswer": "端子1、4、7为A/B/C相电流进线，端子3、6、9为A/B/C相电流出线，端子2、5、8为A/B/C相电压采样，端子10、11为零线N。",
+      "expectedDocs": ["电表接线与安装规范.md"],
+      "tags": ["三相接线"],
+      "difficulty": "hard"
+    },
+    {
+      "id": "c19",
+      "group": "选型参数",
+      "question": "DTZ1352 型号中各字母分别代表什么含义？",
+      "expectedAnswer": "D 表示电能表，T 表示三相四线，Z 表示智能型，1352 为设计序号。",
+      "expectedDocs": ["电表选型与技术参数.md"],
+      "tags": ["型号含义"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c20",
+      "group": "选型参数",
+      "question": "智能电表的启动方式电流是多少？",
+      "expectedAnswer": "0.5S 级为 0.4% In，1.0 级为 0.5% In。",
+      "expectedDocs": ["电表选型与技术参数.md"],
+      "tags": ["技术参数", "启动电流"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c21",
+      "group": "选型参数",
+      "question": "贸易结算关口计量应选择什么准确度等级的电表？",
+      "expectedAnswer": "贸易结算关口应选择 0.2S 或 0.5S 级电表。",
+      "expectedDocs": ["电表选型与技术参数.md"],
+      "tags": ["选型", "准确度"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c22",
+      "group": "计量终端",
+      "question": "用电信息采集系统分为哪三层？",
+      "expectedAnswer": "分为主站层、通信层、采集层三层。",
+      "expectedDocs": ["计量终端与采集系统.md"],
+      "tags": ["系统架构"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "c23",
+      "group": "计量终端",
+      "question": "采集成功率和自动抄表成功率的要求分别是多少？",
+      "expectedAnswer": "采集成功率要求 ≥98%，自动抄表成功率要求 ≥95%。",
+      "expectedDocs": ["计量终端与采集系统.md"],
+      "tags": ["采集指标"],
+      "difficulty": "normal"
+    },
+    {
+      "id": "c24",
+      "group": "计量终端",
+      "question": "某台区线损率突然升高，可能有哪些原因？",
+      "expectedAnswer": "常见原因包括表计故障、窃电、抄表不同期、档案错误、CT 变比错误。",
+      "expectedDocs": ["计量终端与采集系统.md"],
+      "tags": ["线损分析", "故障排查"],
+      "difficulty": "hard"
+    }
+  ]
+}

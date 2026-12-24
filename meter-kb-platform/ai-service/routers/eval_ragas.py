@@ -44,6 +44,8 @@ class RagasRunIn(BaseModel):
     datasetVersion: str = "1.0"
     description: str = ""
     persist: bool | None = None
+    # 是否启用 RAGAS LLM 指标；None 取配置。外部 LLM 额度不足时可传 false 跑纯离线评测。
+    ragas: bool | None = None
 
 
 class DatasetIn(BaseModel):
@@ -151,6 +153,7 @@ def run(payload: RagasRunIn) -> dict:
         k=payload.k,
         dataset=ds,
         persist=payload.persist,
+        ragas=payload.ragas,
     )
 
 

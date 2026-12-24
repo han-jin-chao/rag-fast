@@ -1,0 +1,21 @@
+{
+  "url": "http://localhost:8002/api/catalog/materials?keyword=DTZ1352",
+  "method": "GET",
+  "path": "/api/catalog/materials?keyword=DTZ1352",
+  "concurrency": 40,
+  "requests": 5000,
+  "success": 5000,
+  "failure": 0,
+  "success_rate": 100.0,
+  "total_time_s": 3.7314,
+  "rps": 1339.98,
+  "latency_ms": {
+    "mean": 29.678,
+    "p50": 27.66,
+    "p95": 35.567,
+    "p99": 138.795,
+    "min": 5.263,
+    "max": 164.698
+  },
+  "errors": {}
+}

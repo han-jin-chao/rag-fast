@@ -29,6 +29,7 @@ from .config import (
     RERANK_MODEL,
     RERANK_TIMEOUT,
 )
+from .observability import make_llm_callbacks
 
 
 def setup_llm() -> None:
@@ -68,6 +69,7 @@ def make_chat_llm(**overrides):
         max_tokens=CHAT["num_output"],
     )
     params.update(overrides)
+    params["callbacks"] = make_llm_callbacks(params.get("model") or MODEL)
     return ChatOpenAI(**params)
 
 

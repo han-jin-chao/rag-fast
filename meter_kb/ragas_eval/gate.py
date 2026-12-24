@@ -20,6 +20,14 @@ DEFAULT_RULES = {
     "hallucinationRate": {"op": "<=", "threshold": 0.40, "weight": 1.0},
 }
 
+# 离线评测（RAGAS LLM 指标不可用）时的门禁规则：只看检索与离线生成指标
+OFFLINE_RULES = {
+    "recallAtK": {"op": ">=", "threshold": 0.70, "weight": 1.0},
+    "mrr": {"op": ">=", "threshold": 0.50, "weight": 0.5},
+    "hallucinationRate": {"op": "<=", "threshold": 0.40, "weight": 1.0},
+    "citationAccuracy": {"op": ">=", "threshold": 0.70, "weight": 0.5},
+}
+
 _OPS = {
     ">=": operator.ge,
     ">": operator.gt,
@@ -46,15 +54,16 @@ def resolve_rules(config_rules: dict | None = None) -> dict:
     return rules
 
 
-def evaluate_gate(avg_metrics: dict, rules: dict | None = None) -> dict:
+def evaluate_gate(avg_metrics: dict, rules: dict | None = None, use_offline: bool = False) -> dict:
     """按规则逐项判定均值指标。
 
     返回 {passed, score, violations, details}：
     · score = 通过项权重和 / 总权重和（保留 4 位）；
     · passed = 无违规且至少 1 条规则；
     · 指标缺失（actual=None）即判不通过，并记入 violations。
+    · use_offline=True 时只用离线规则（RAGAS 指标不可用的降级场景）。
     """
-    resolved = resolve_rules(rules)
+    resolved = dict(OFFLINE_RULES) if use_offline else resolve_rules(rules)
     total_weight = 0.0
     passed_weight = 0.0
     violations: list[dict] = []

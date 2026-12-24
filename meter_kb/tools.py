@@ -8,7 +8,9 @@
 工具 docstring 即发给模型的工具说明书，参数注解转 JSON Schema，勿当普通注释删改。
 """
 
+import functools
 import re
+import time
 
 import httpx
 
@@ -17,6 +19,7 @@ from langchain_core.tools import tool
 
 from .calc import ACCURACY_LIMITS, calc_meter_error as calc_error_rule
 from .config import RERANK_MODEL, RETRIEVE_MODES, SEARXNG_BASE_URL
+from .observability import observe_tool
 from .protocol import build_frame, check_frame, parse_frame
 from .retriever import format_retrieved_nodes, rerank_documents
 
@@ -114,12 +117,46 @@ def validate_action(name: str, args: dict) -> tuple[bool, str]:
     return True, ""
 
 
+# ---- 工具执行埋点：包在 @tool 之内，保持函数名 / docstring / 参数签名不变 ----
+def _observed_tool(name: str):
+    """工具执行埋点装饰器：记录调用次数与失败次数（按工具名）。
+
+    用 functools.wraps 保留原函数元信息，因此工具说明书与参数 Schema 不受影响；
+    埋点异常被吞掉，绝不影响工具执行。
+    """
+
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            started = time.perf_counter()
+            try:
+                result = fn(*args, **kwargs)
+            except Exception:
+                try:
+                    observe_tool(
+                        name, False, (time.perf_counter() - started) * 1000, "exception"
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
+            try:
+                observe_tool(name, True, (time.perf_counter() - started) * 1000)
+            except Exception:  # noqa: BLE001
+                pass
+            return result
+
+        return wrapper
+
+    return deco
+
+
 # ---- 检索组：共享 retriever + 检索模式闭包 ----
 def make_retrieval_tools(retriever, mode: str):
     """4 个检索类工具：内容检索 / 文件名 / 故障案例 / 多文档对比。"""
     cfg = RETRIEVE_MODES[mode]
 
     @tool
+    @_observed_tool("search_meter_kb")
     def search_meter_kb(question: str) -> str:
         """检索电表知识库（产品说明书、通信协议、检定规程等）。
         需要电表型号参数、功能说明、接线、协议、故障处理等资料时调用，返回回答和来源文件。"""
@@ -141,6 +178,7 @@ def make_retrieval_tools(retriever, mode: str):
         return format_retrieved_nodes(nodes)
 
     @tool
+    @_observed_tool("list_related_files")
     def list_related_files(question: str) -> str:
         """查询与问题相关的电表文档文件名列表，不返回具体内容。
         只需知道有哪些相关文件、或想先确认资料是否存在时调用。"""
@@ -162,6 +200,7 @@ def make_retrieval_tools(retriever, mode: str):
         return "相关文件：\n" + "\n".join(f"- {n}" for n in names)
 
     @tool
+    @_observed_tool("search_fault_cases")
     def search_fault_cases(keyword: str) -> str:
         """检索电表故障码、故障现象与处理案例。
         遇到 "Err-08 是什么原因"、"电表报警"、"抄表失败" 等诊断类问题时调用，
@@ -188,6 +227,7 @@ def make_retrieval_tools(retriever, mode: str):
         return "\n".join(parts)
 
     @tool
+    @_observed_tool("compare_documents")
     def compare_documents(topic: str) -> str:
         """对比知识库中不同文档对同一主题（标准、参数、流程）的说法。
         遇到 "DL/T645 和 DL/T698 区别"、"新旧版本差异"、"不同资料说法不一致" 时调用，
@@ -214,6 +254,7 @@ def make_retrieval_tools(retriever, mode: str):
         return "\n".join(f"[来源:{k}]\n{v}" for k, v in by_file.items())
 
     @tool
+    @_observed_tool("recommend_meter_model")
     def recommend_meter_model(requirements: str) -> str:
         """根据用电场景与技术要求筛选/推荐电表型号（如电压电流规格、精度等级、
         通信方式、费控/预付费、安装环境等）。返回候选型号资料片段，用于选型对比。"""
@@ -253,6 +294,7 @@ def make_protocol_tools():
     """报文校验工具（为后续协议工具扩展留口）。"""
 
     @tool
+    @_observed_tool("check_protocol_frame")
     def check_protocol_frame(frame: str, protocol: str = "DL/T 645") -> str:
         """校验 DL/T 645 或 DL/T 698 报文是否合法（帧结构、长度域、校验和）。
         用户粘贴一段十六进制报文并要求校验、解析、判断是否符合协议时调用。
@@ -265,6 +307,7 @@ def make_protocol_tools():
         return check_frame(frame, protocol)
 
     @tool
+    @_observed_tool("parse_protocol_frame")
     def parse_protocol_frame(frame: str, protocol: str = "DL/T 645") -> str:
         """解析 DL/T 645 / DL/T 698 报文，输出通信地址、控制码、数据标识(DI)、
         数据内容与校验结果。用户粘贴报文要求解读、分析字段含义时调用。"""
@@ -276,6 +319,7 @@ def make_protocol_tools():
         return parse_frame(frame, protocol)
 
     @tool
+    @_observed_tool("build_protocol_frame")
     def build_protocol_frame(
         address: str,
         control: str = "11",
@@ -306,6 +350,7 @@ def make_calc_tools():
     """检定误差计算与合格判定工具。"""
 
     @tool
+    @_observed_tool("calc_meter_error")
     def calc_meter_error(
         standard_value: float, tested_value: float, accuracy_class: str = "1.0"
     ) -> str:
@@ -333,6 +378,7 @@ def make_skill_tools():
     from .skills.runtime import catalog_text, instruction_text
 
     @tool
+    @_observed_tool("list_skills")
     def list_skills(config: RunnableConfig = None) -> str:
         """列出当前可用的企业技能（投标审核、故障排查、选型推荐、检定分析等）。
         遇到复杂专业任务时先查看有哪些技能可用。"""
@@ -344,6 +390,7 @@ def make_skill_tools():
         return catalog_text(principal_from_config(config))
 
     @tool
+    @_observed_tool("load_skill")
     def load_skill(skill_id: str, config: RunnableConfig = None) -> str:
         """读取指定企业技能的完整操作规范（流程、输入要求、输出结构）。
         skill_id 可先通过 list_skills 查询，例如 bid_review、fault_diagnosis。"""
@@ -363,6 +410,7 @@ def make_web_tools():
     工具线程里可读；域内问题执行前直接拦截，保证「域内只能走知识库」。"""
 
     @tool
+    @_observed_tool("web_search")
     def web_search(query: str, config: RunnableConfig = None) -> str:
         """搜索互联网获取实时信息（时间、天气、新闻、最新政策等）。
         仅用于电表知识库之外的通用问题；电表相关问题请改用知识库检索工具。"""

@@ -1,0 +1,21 @@
+{
+  "url": "http://localhost:8002/api/catalog/product",
+  "method": "POST",
+  "path": "/api/catalog/product",
+  "concurrency": 1,
+  "requests": 500,
+  "success": 500,
+  "failure": 0,
+  "success_rate": 100.0,
+  "total_time_s": 0.6404,
+  "rps": 780.82,
+  "latency_ms": {
+    "mean": 1.278,
+    "p50": 1.247,
+    "p95": 1.546,
+    "p99": 1.866,
+    "min": 1.036,
+    "max": 2.614
+  },
+  "errors": {}
+}

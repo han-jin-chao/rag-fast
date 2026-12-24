@@ -11,6 +11,7 @@ import time
 from langchain_core.callbacks import BaseCallbackHandler
 
 from ..config import TOKEN_METER
+from ..observability import observe_llm
 from .context import current
 from .store import TokenStore
 from .trim import count_tokens
@@ -209,12 +210,15 @@ class UsageCallback(BaseCallbackHandler):
                     usage[key] = est[key]
             usage["total"] = usage.get("prompt", 0) + usage.get("completion", 0)
         _enqueue(_base_row(current(), self.scene, model, usage, latency))
+        # 可观测性：LLM 调用次数 / 延迟 / token 消耗（按模型分）
+        observe_llm(model, latency, usage.get("total", 0))
 
     def on_llm_error(self, error, *, run_id, **kwargs) -> None:
         started = self._starts.pop(run_id, None)
         latency = int((time.time() - started) * 1000) if started else 0
         _enqueue(_base_row(current(), self.scene, "", {"prompt": 0, "completion": 0, "total": 0},
                            latency))
+        observe_llm("", latency, 0)
 
 
 def record_cache_hit(scene: str = "", question: str = "") -> None:

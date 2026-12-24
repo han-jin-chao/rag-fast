@@ -1,0 +1,29 @@
+{
+  "experiment": "客户端进程数扩展实验（判定瓶颈在客户端还是服务端）",
+  "method": "POST /api/catalog/product, 每个进程 --concurrency 20 --requests 5000 --warmup 100",
+  "note": "服务端为单 worker uvicorn 容器（8 vCPU）；客户端为同机 Windows Python。",
+  "cases": [
+    {
+      "client_processes": 1,
+      "concurrency_per_process": 20,
+      "rps_each": [1246.72],
+      "aggregate_rps": 1246.72,
+      "failures": 0
+    },
+    {
+      "client_processes": 2,
+      "concurrency_per_process": 20,
+      "rps_each": [764.46, 762.58],
+      "aggregate_rps": 1527.04,
+      "failures": 0
+    },
+    {
+      "client_processes": 4,
+      "concurrency_per_process": 20,
+      "rps_each": [458.58, 361.41, 361.92, 368.73],
+      "aggregate_rps": 1550.64,
+      "failures": 0
+    }
+  ],
+  "conclusion": "聚合 RPS 从 1 进程 1246 提升到 2 进程 1527，但 4 进程仅 1550（不再增长）→ 服务端吞吐上限约 1550 RPS；单个 Python 客户端进程因 GIL 只能压到约 1250 RPS，是共限因素。"
+}

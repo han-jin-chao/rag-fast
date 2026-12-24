@@ -23,6 +23,7 @@ os.chdir(PROJECT_ROOT)
 from fastapi import FastAPI  # noqa: E402  须先设置 sys.path 再导入
 
 from app_state import state  # noqa: E402
+from meter_kb.observability import PrometheusMiddleware  # noqa: E402
 from routers import (  # noqa: E402
     attachment,
     agents,
@@ -34,6 +35,7 @@ from routers import (  # noqa: E402
     eval_ragas as eval_ragas_router,
     knowledge,
     mcp as mcp_router,
+    metrics,
     ops,
     session,
     skills,
@@ -50,6 +52,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="meter-kb AI service", lifespan=lifespan)
+# 可观测性：请求总数 / 错误数埋点（纯 ASGI，兼容 SSE 流式）
+app.add_middleware(PrometheusMiddleware)
 app.include_router(attachment.router)
 app.include_router(chat.router)
 app.include_router(session.router)
@@ -64,6 +68,7 @@ app.include_router(config_router.router)
 app.include_router(agents.router)
 app.include_router(ops.router)
 app.include_router(device.router)
+app.include_router(metrics.router)
 
 
 @app.get("/health")

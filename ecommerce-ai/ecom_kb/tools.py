@@ -11,12 +11,14 @@ from __future__ import annotations
 
 from langchain_core.tools import StructuredTool
 
+from .observability import instrument_tool
 from .products import list_sales_logs, query_product, search_material
 
 
 # --------------------------------------------------------------------------- #
 # 纯函数实现（无外部依赖，可测试）
 # --------------------------------------------------------------------------- #
+@instrument_tool("query_product")
 def query_product_tool(model: str) -> str:
     """按型号查询商品价格 / 库存 / 交期 / 资质。"""
     p = query_product(model)
@@ -31,6 +33,7 @@ def query_product_tool(model: str) -> str:
     )
 
 
+@instrument_tool("search_material")
 def search_material_tool(keyword: str) -> str:
     """检索素材中台的规格书 / 图片 / 文案。"""
     items = search_material(keyword)
@@ -40,6 +43,7 @@ def search_material_tool(keyword: str) -> str:
     return "\n".join(lines)
 
 
+@instrument_tool("list_sales_logs")
 def list_sales_logs_tool() -> str:
     """列出销售对话记录（供销售考核 Agent 质检）。"""
     logs = list_sales_logs()
@@ -49,6 +53,7 @@ def list_sales_logs_tool() -> str:
                      for s in logs)
 
 
+@instrument_tool("get_sales_log")
 def get_sales_log_tool(sid: str) -> str:
     """读取一条销售对话的完整轮次。"""
     for s in list_sales_logs():
@@ -58,6 +63,7 @@ def get_sales_log_tool(sid: str) -> str:
     return f"未找到会话 {sid}。"
 
 
+@instrument_tool("sync_product_spec")
 def sync_product_spec(model: str, param: str, value: str) -> str:
     """商品维护：把某参数的新值同步进商品资料（骨架写回内存，后续可落库）。"""
     from .products import PRODUCTS

@@ -34,12 +34,15 @@ if str(_root) not in sys.path:
 
 from fastapi import FastAPI
 
+from ecom_kb.observability import install_metrics_middleware, setup_tracing
+
 from .app_state import state
-from .routers import catalog, chat, ops, registry
+from .routers import catalog, chat, eval, metrics, ops, registry
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    setup_tracing()  # 可观测性：未配置 OTEL 端点时降级 no-op
     await state.startup(_root)
     try:
         yield
@@ -58,6 +61,11 @@ app.include_router(chat.router)
 app.include_router(catalog.router)
 app.include_router(ops.router)
 app.include_router(registry.router)
+app.include_router(eval.router)
+app.include_router(metrics.router)
+
+# 可观测性：HTTP 请求总数 / 错误数中间件（纯 ASGI，兼容 SSE 流式）
+install_metrics_middleware(app)
 
 
 @app.get("/")

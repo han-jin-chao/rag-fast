@@ -1,0 +1,48 @@
+name: CI · Frontend
+
+# 触发：push / pull_request 到 main，且改动涉及前端目录
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "meter-kb-platform/front/**"
+      - ".github/workflows/ci-frontend.yml"
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "meter-kb-platform/front/**"
+      - ".github/workflows/ci-frontend.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: meter-kb-platform/front
+
+jobs:
+  build:
+    name: Node 20 · npm ci + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Node 20（含 npm 缓存）
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: meter-kb-platform/front/package-lock.json
+
+      - name: 安装依赖（npm ci）
+        run: npm ci
+
+      # build = tsc --noEmit && vite build（类型检查 + 产物构建）
+      - name: 类型检查 + 构建（npm run build）
+        run: npm run build

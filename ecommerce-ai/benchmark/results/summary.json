@@ -1,0 +1,293 @@
+{
+  "note": "bench_api.py keep-alive; ecom-ai-service 单 worker 容器 8vCPU",
+  "results": [
+    {
+      "file": "health_c10_r5000.json",
+      "url": "http://localhost:8002/api/health",
+      "method": "GET",
+      "path": "/api/health",
+      "concurrency": 10,
+      "requests": 5000,
+      "success": 5000,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 3.8324,
+      "rps": 1304.67,
+      "latency_ms": {
+        "mean": 7.634,
+        "p50": 7.504,
+        "p95": 10.348,
+        "p99": 11.976,
+        "min": 0.952,
+        "max": 15.996
+      },
+      "errors": {}
+    },
+    {
+      "file": "health_c40_r5000.json",
+      "url": "http://localhost:8002/api/health",
+      "method": "GET",
+      "path": "/api/health",
+      "concurrency": 40,
+      "requests": 5000,
+      "success": 5000,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 3.6768,
+      "rps": 1359.87,
+      "latency_ms": {
+        "mean": 29.246,
+        "p50": 27.214,
+        "p95": 34.698,
+        "p99": 122.624,
+        "min": 6.799,
+        "max": 160.464
+      },
+      "errors": {}
+    },
+    {
+      "file": "materials_c10_r5000.json",
+      "url": "http://localhost:8002/api/catalog/materials?keyword=DTZ1352",
+      "method": "GET",
+      "path": "/api/catalog/materials?keyword=DTZ1352",
+      "concurrency": 10,
+      "requests": 5000,
+      "success": 5000,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 3.8891,
+      "rps": 1285.65,
+      "latency_ms": {
+        "mean": 7.733,
+        "p50": 7.591,
+        "p95": 10.399,
+        "p99": 11.871,
+        "min": 1.342,
+        "max": 16.88
+      },
+      "errors": {}
+    },
+    {
+      "file": "materials_c40_r5000.json",
+      "url": "http://localhost:8002/api/catalog/materials?keyword=DTZ1352",
+      "method": "GET",
+      "path": "/api/catalog/materials?keyword=DTZ1352",
+      "concurrency": 40,
+      "requests": 5000,
+      "success": 5000,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 3.7314,
+      "rps": 1339.98,
+      "latency_ms": {
+        "mean": 29.678,
+        "p50": 27.66,
+        "p95": 35.567,
+        "p99": 138.795,
+        "min": 5.263,
+        "max": 164.698
+      },
+      "errors": {}
+    },
+    {
+      "file": "product_GET_405.json",
+      "url": "http://localhost:8002/api/catalog/product",
+      "method": "GET",
+      "path": "/api/catalog/product",
+      "concurrency": 10,
+      "requests": 200,
+      "success": 0,
+      "failure": 200,
+      "success_rate": 0.0,
+      "total_time_s": 0.0797,
+      "rps": 0.0,
+      "latency_ms": {
+        "mean": 3.72,
+        "p50": 3.701,
+        "p95": 4.427,
+        "p99": 5.774,
+        "min": 1.947,
+        "max": 6.48
+      },
+      "errors": {
+        "HTTP 405": 200
+      }
+    },
+    {
+      "file": "product_c100_r10000.json",
+      "url": "http://localhost:8002/api/catalog/product",
+      "method": "POST",
+      "path": "/api/catalog/product",
+      "concurrency": 100,
+      "requests": 10000,
+      "success": 10000,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 8.3525,
+      "rps": 1197.25,
+      "latency_ms": {
+        "mean": 83.019,
+        "p50": 75.527,
+        "p95": 182.022,
+        "p99": 220.647,
+        "min": 9.186,
+        "max": 235.014
+      },
+      "errors": {}
+    },
+    {
+      "file": "product_c10_r200.json",
+      "url": "http://localhost:8002/api/catalog/product",
+      "method": "POST",
+      "path": "/api/catalog/product",
+      "concurrency": 10,
+      "requests": 200,
+      "success": 200,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 0.1719,
+      "rps": 1163.31,
+      "latency_ms": {
+        "mean": 8.275,
+        "p50": 8.075,
+        "p95": 10.623,
+        "p99": 11.842,
+        "min": 1.234,
+        "max": 22.391
+      },
+      "errors": {}
+    },
+    {
+      "file": "product_c10_r500.json",
+      "url": "http://localhost:8002/api/catalog/product",
+      "method": "POST",
+      "path": "/api/catalog/product",
+      "concurrency": 10,
+      "requests": 500,
+      "success": 500,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 0.4701,
+      "rps": 1063.52,
+      "latency_ms": {
+        "mean": 9.22,
+        "p50": 9.039,
+        "p95": 11.931,
+        "p99": 13.042,
+        "min": 1.611,
+        "max": 19.765
+      },
+      "errors": {}
+    },
+    {
+      "file": "product_c10_r5000.json",
+      "url": "http://localhost:8002/api/catalog/product",
+      "method": "POST",
+      "path": "/api/catalog/product",
+      "concurrency": 10,
+      "requests": 5000,
+      "success": 5000,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 4.3099,
+      "rps": 1160.11,
+      "latency_ms": {
+        "mean": 8.597,
+        "p50": 8.185,
+        "p95": 10.579,
+        "p99": 11.998,
+        "min": 1.267,
+        "max": 139.597
+      },
+      "errors": {}
+    },
+    {
+      "file": "product_c1_r500.json",
+      "url": "http://localhost:8002/api/catalog/product",
+      "method": "POST",
+      "path": "/api/catalog/product",
+      "concurrency": 1,
+      "requests": 500,
+      "success": 500,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 0.6404,
+      "rps": 780.82,
+      "latency_ms": {
+        "mean": 1.278,
+        "p50": 1.247,
+        "p95": 1.546,
+        "p99": 1.866,
+        "min": 1.036,
+        "max": 2.614
+      },
+      "errors": {}
+    },
+    {
+      "file": "product_c200_r10000.json",
+      "url": "http://localhost:8002/api/catalog/product",
+      "method": "POST",
+      "path": "/api/catalog/product",
+      "concurrency": 200,
+      "requests": 10000,
+      "success": 10000,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 8.2356,
+      "rps": 1214.24,
+      "latency_ms": {
+        "mean": 161.934,
+        "p50": 151.912,
+        "p95": 255.396,
+        "p99": 264.428,
+        "min": 10.084,
+        "max": 277.336
+      },
+      "errors": {}
+    },
+    {
+      "file": "product_c20_r5000.json",
+      "url": "http://localhost:8002/api/catalog/product",
+      "method": "POST",
+      "path": "/api/catalog/product",
+      "concurrency": 20,
+      "requests": 5000,
+      "success": 5000,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 4.0105,
+      "rps": 1246.72,
+      "latency_ms": {
+        "mean": 15.986,
+        "p50": 15.787,
+        "p95": 19.463,
+        "p99": 21.298,
+        "min": 2.771,
+        "max": 26.011
+      },
+      "errors": {}
+    },
+    {
+      "file": "product_c40_r5000.json",
+      "url": "http://localhost:8002/api/catalog/product",
+      "method": "POST",
+      "path": "/api/catalog/product",
+      "concurrency": 40,
+      "requests": 5000,
+      "success": 5000,
+      "failure": 0,
+      "success_rate": 100.0,
+      "total_time_s": 4.1009,
+      "rps": 1219.24,
+      "latency_ms": {
+        "mean": 32.64,
+        "p50": 30.746,
+        "p95": 39.191,
+        "p99": 126.707,
+        "min": 7.707,
+        "max": 137.78
+      },
+      "errors": {}
+    }
+  ]
+}

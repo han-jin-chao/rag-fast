@@ -1,0 +1,21 @@
+{
+  "url": "http://localhost:8002/api/health",
+  "method": "GET",
+  "path": "/api/health",
+  "concurrency": 40,
+  "requests": 5000,
+  "success": 5000,
+  "failure": 0,
+  "success_rate": 100.0,
+  "total_time_s": 3.6768,
+  "rps": 1359.87,
+  "latency_ms": {
+    "mean": 29.246,
+    "p50": 27.214,
+    "p95": 34.698,
+    "p99": 122.624,
+    "min": 6.799,
+    "max": 160.464
+  },
+  "errors": {}
+}
