@@ -25,11 +25,12 @@ def _env(name: str, default: str) -> str:
 
 
 # ============================ 1. 对话 LLM ============================
-# 与项目A同一供应商/模型，保证两个项目体验一致；可独立改值。
+# 默认走硅基流动 Qwen2.5-72B（与 Embedding/Rerank 同 Key，开箱即用）。
+# 如需切换 LongCat，把下面三项改成对应值即可（LongCat 额度耗尽时会 402）。
 CHAT = {
-    "model": "LongCat-2.5",
-    "base_url": "https://api.longcat.chat/openai/v1",
-    "api_key": "ak_23P1RJ2FN2hW97P50i07m0Q13I56Q",
+    "model": _env("CHAT_MODEL", "Qwen/Qwen2.5-72B-Instruct"),
+    "base_url": _env("CHAT_BASE_URL", "https://api.siliconflow.cn/v1"),
+    "api_key": _env("CHAT_API_KEY", "pk-mvojyvaxgynkmlboowwvngldkhpwngtoerxmvnhdgsfaehsd"),
     "temperature": 0.1,
     "timeout": 60,
     "thinking": False,
@@ -196,3 +197,157 @@ AGENT_ROLES = {
     "assess": "销售考核 Agent",
     "product": "商品维护 Agent",
 }
+
+# ============================ 14. 运行时配置（配置中心热更新）============================
+# 允许在页面 / 接口层覆盖部分配置段，落盘到 data/runtime_config.json 并在进程内热生效；
+# 文件缺失表示全部使用本文件默认值。仅覆盖白名单内的段，其余常量不受影响。
+# 注意：本段为“可测试性 + 平台治理”新增的最小能力，纯追加、不改动上方任何既有逻辑。
+RUNTIME_CONFIG_PATH = _env(
+    "RUNTIME_CONFIG_PATH",
+    str(Path(__file__).resolve().parent.parent / "data" / "runtime_config.json"),
+)
+
+# 允许运行时覆盖的字典段（键与本文件同名段一一对应）
+_RUNTIME_DICT_SECTIONS = ("chat", "embedding", "rerank")
+# 允许运行时覆盖的标量段：段名 -> {键: (模块全局名, 类型转换)}
+_RUNTIME_SCALAR_SECTIONS: dict[str, dict[str, tuple[str, type]]] = {
+    "agent": {
+        "max_tool_calls": ("MAX_TOOL_CALLS", int),
+        "agent_recursion_limit": ("AGENT_RECURSION_LIMIT", int),
+        "tool_result_preview_len": ("TOOL_RESULT_PREVIEW_LEN", int),
+        "default_thread_id": ("DEFAULT_THREAD_ID", str),
+    },
+    "mcp": {
+        "mcp_heartbeat_ttl": ("MCP_HEARTBEAT_TTL", int),
+        "cluster_heartbeat_ttl": ("CLUSTER_HEARTBEAT_TTL", int),
+        "cluster_default_strategy": ("CLUSTER_DEFAULT_STRATEGY", str),
+        "cluster_log_max": ("CLUSTER_LOG_MAX", int),
+        "mcp_protocol_version": ("MCP_PROTOCOL_VERSION", str),
+    },
+}
+
+
+def _deep_merge(base: dict, patch: dict) -> None:
+    """把 patch 深合并进 base（原地修改），dict 嵌套递归、其余直接覆盖。"""
+    for key, value in (patch or {}).items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            _deep_merge(base[key], value)
+        else:
+            base[key] = value
+
+
+def load_runtime_config(path: str | None = None) -> dict:
+    """读取覆盖文件；文件不存在或损坏都返回空字典（不抛异常，保证启动不受影响）。"""
+    p = Path(path or RUNTIME_CONFIG_PATH)
+    if not p.exists():
+        return {}
+    try:
+        import json
+
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _coerce_bool(value) -> bool:
+    """页面传来的布尔可能是 true/false 或字符串，统一转 bool。"""
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
+def apply_runtime_config(patch: dict | None = None) -> list[str]:
+    """把覆盖配置合并进当前进程的各配置段，返回实际生效的键列表（section.key）。
+
+    字典段（chat / embedding / rerank）深合并进对应全局字典；标量段（agent / mcp）
+    按映射写回模块全局。非法类型（如 int() 失败）静默跳过，不影响其余覆盖。
+    """
+    patch = patch or {}
+    changed: list[str] = []
+    for name in _RUNTIME_DICT_SECTIONS:
+        section = patch.get(name)
+        if isinstance(section, dict):
+            target = globals().get(name.upper())
+            if isinstance(target, dict):
+                _deep_merge(target, section)
+                changed.extend(f"{name}.{key}" for key in section)
+    for name, mapping in _RUNTIME_SCALAR_SECTIONS.items():
+        section = patch.get(name)
+        if not isinstance(section, dict):
+            continue
+        for key, (global_name, caster) in mapping.items():
+            if key in section and section[key] is not None:
+                try:
+                    value = caster(section[key])
+                except (TypeError, ValueError):
+                    continue
+                globals()[global_name] = value
+                changed.append(f"{name}.{key}")
+    return changed
+
+
+def save_runtime_config(patch: dict) -> dict:
+    """合并保存到覆盖文件并热更新当前进程，返回落盘内容。"""
+    import json
+
+    merged = load_runtime_config()
+    for name in (*_RUNTIME_DICT_SECTIONS, *_RUNTIME_SCALAR_SECTIONS):
+        if isinstance(patch.get(name), dict):
+            merged.setdefault(name, {})
+            _deep_merge(merged[name], patch[name])
+    path = Path(RUNTIME_CONFIG_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, indent=2)
+    apply_runtime_config(merged)
+    return merged
+
+
+def effective_config() -> dict:
+    """导出当前生效配置（含覆盖后的值），供配置中心页面回显。"""
+    return {
+        "chat": dict(CHAT),
+        "embedding": dict(EMBEDDING),
+        "rerank": dict(RERANK),
+        "agent": {
+            "max_tool_calls": MAX_TOOL_CALLS,
+            "agent_recursion_limit": AGENT_RECURSION_LIMIT,
+            "tool_result_preview_len": TOOL_RESULT_PREVIEW_LEN,
+            "default_thread_id": DEFAULT_THREAD_ID,
+        },
+        "mcp": {
+            "mcp_heartbeat_ttl": MCP_HEARTBEAT_TTL,
+            "cluster_heartbeat_ttl": CLUSTER_HEARTBEAT_TTL,
+            "cluster_default_strategy": CLUSTER_DEFAULT_STRATEGY,
+            "cluster_log_max": CLUSTER_LOG_MAX,
+            "mcp_protocol_version": MCP_PROTOCOL_VERSION,
+        },
+        "retrieve_modes": {
+            name: {
+                "retrieve_top_k": cfg.retrieve_top_k,
+                "use_rerank": cfg.use_rerank,
+                "rerank_top_k": cfg.rerank_top_k,
+            }
+            for name, cfg in RETRIEVE_MODES.items()
+        },
+        "path": str(RUNTIME_CONFIG_PATH),
+    }
+
+# ============================ 15. LLM 评测（eval）============================
+# 数据集目录 / 报告目录（相对项目根；容器内为 /app/data/...）
+EVAL_DATASETS_DIR = _env("EVAL_DATASETS_DIR", "data/eval/datasets")
+EVAL_REPORTS_DIR = _env("EVAL_REPORTS_DIR", "data/eval/reports")
+# 默认评测参数
+EVAL_DEFAULT_DATASET = _env("EVAL_DEFAULT_DATASET", "ecom_golden_v1")
+EVAL_DEFAULT_MODE = _env("EVAL_DEFAULT_MODE", "deep")
+EVAL_DEFAULT_K = int(_env("EVAL_DEFAULT_K", "5"))
+# 并发生成 / 评判的用例线程数（体现高并发）
+EVAL_WORKERS = int(_env("EVAL_WORKERS", "8"))
+# passRate 判定阈值：LLM 正确性 ≥ 该值记为通过
+EVAL_PASS_THRESHOLD = float(_env("EVAL_PASS_THRESHOLD", "0.6"))
+# 离线兜底 passRate 阈值：LLM judge 不可用时，用 ROUGE-L F1 ≥ 该值记为通过
+EVAL_OFFLINE_PASS_THRESHOLD = float(_env("EVAL_OFFLINE_PASS_THRESHOLD", "0.3"))
+# 是否启用 LLM-as-judge；关闭或依赖缺失时降级为 BLEU/ROUGE 离线指标
+EVAL_USE_JUDGE = _env("EVAL_USE_JUDGE", "true").strip().lower() in ("1", "true", "yes", "on")
+EVAL_JUDGE_TIMEOUT = int(_env("EVAL_JUDGE_TIMEOUT", "60"))

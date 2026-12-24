@@ -1,6 +1,12 @@
 # 项目B：工业品垂直 AI 销售服务平台 本地编排
 # 依赖宿主 SQL Server(1433) / Redis(6379) / Milvus(19530) / SearXNG(8888)
 services:
+  # 项目B 专用 Redis（项目A 的 redis 未映射宿主端口，这里独立一份，避免相互影响）
+  ecom-redis:
+    image: hub.rat.dev/library/redis:7-alpine
+    container_name: ecom-redis
+    restart: unless-stopped
+
   ecom-ai:
     build:
       context: .
@@ -32,8 +38,8 @@ services:
     environment:
       SPRING_DATASOURCE_URL: "jdbc:sqlserver://host.docker.internal:1433;databaseName=ecom_ai_platform;encrypt=false;trustServerCertificate=true"
       SPRING_DATASOURCE_USERNAME: sa
-      SPRING_DATASOURCE_PASSWORD: sa_123
-      SPRING_DATA_REDIS_HOST: host.docker.internal
+      SPRING_DATASOURCE_PASSWORD: Sa_12345
+      SPRING_DATA_REDIS_HOST: ecom-redis
       SPRING_DATA_REDIS_PORT: 6379
       APP_AI_BASE_URL: http://ecom-ai:8002
       APP_UPLOAD_DIR: /app/uploads
@@ -46,6 +52,7 @@ services:
       - "host.docker.internal:host-gateway"
     depends_on:
       - ecom-ai
+      - ecom-redis
     restart: unless-stopped
 
   ecom-front:

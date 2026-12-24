@@ -24,10 +24,12 @@ def _env(name: str, default: str) -> str:
 
 
 # ============================ 1. 对话 LLM ============================
+# 默认走硅基流动 Qwen2.5-72B（与 Embedding/Rerank 同 Key，开箱即用）。
+# 如需切换 LongCat，把下面三项改成对应值即可（LongCat 额度耗尽时会 402）。
 CHAT = {
-    "model": "LongCat-2.5",
-    "base_url": "https://api.longcat.chat/openai/v1",
-    "api_key": "ak_23P1RJ2FN2hW97P50i07m0Q13I56Q",
+    "model": _env("CHAT_MODEL", "Qwen/Qwen2.5-72B-Instruct"),
+    "base_url": _env("CHAT_BASE_URL", "https://api.siliconflow.cn/v1"),
+    "api_key": _env("CHAT_API_KEY", "pk-mvojyvaxgynkmlboowwvngldkhpwngtoerxmvnhdgsfaehsd"),
     "temperature": 0.1,
     "timeout": 60,  # 秒
     "thinking": False,  # False=关闭思考模式省 token；True=允许模型思考

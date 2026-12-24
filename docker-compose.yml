@@ -55,7 +55,7 @@ services:
       MSSQL_PORT: "1433"
       MSSQL_DATABASE: meter_kb_platform
       MSSQL_USER: sa
-      MSSQL_PASSWORD: sa_123
+      MSSQL_PASSWORD: Sa_12345
       MSSQL_DRIVER: "ODBC Driver 18 for SQL Server"
       # Milvus / 向量库在宿主机
       MILVUS_URI: http://host.docker.internal:19530
@@ -92,7 +92,7 @@ services:
       # Spring Boot 宽松绑定：覆盖 application.yml 里的 localhost 中文路径
       SPRING_DATASOURCE_URL: "jdbc:sqlserver://host.docker.internal:1433;databaseName=meter_kb_platform;encrypt=false;trustServerCertificate=true"
       SPRING_DATASOURCE_USERNAME: sa
-      SPRING_DATASOURCE_PASSWORD: sa_123
+      SPRING_DATASOURCE_PASSWORD: Sa_12345
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       APP_AI_BASE_URL: http://ai-service:8001

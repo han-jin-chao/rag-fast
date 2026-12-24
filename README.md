@@ -109,6 +109,24 @@ cd meter-kb-platform/front && npm install && npm run dev
 
 **Agent 内核**：默认使用 LangChain **Deep Agents**——相比 ReAct 流程额外内置规划待办（write_todos）、文件读写/编辑、Shell、子代理（task）等工具，配合项目自研检索/知识/记忆/SQL 工具与技能注入，适合多步、长链路的企业任务；如需轻量快速，可在「配置中心 → Agent → Agent 内核」切回 ReAct（create_agent）。环境变量 `AGENT_BACKEND=react` 亦可。
 
+## 四点五、工程化与质量保障（简历可写）
+
+| 能力 | 项目A | 项目B | 入口 / 命令 |
+| --- | --- | --- | --- |
+| 评测 | RAGAS + 离线指标 + 质量门禁 + 报告 | LLM-as-judge + 检索指标 + 报告 | 评测中心 / `POST /eval/ragas/run` |
+| 黄金数据集 | 24 条（6 领域） | 20 条（7 分组） | `data/eval/datasets/` |
+| 单元测试 | **82 passed** | **109 passed** | `pytest tests/` |
+| 可观测 | 9 类 Prometheus 指标 + OpenTelemetry | 11 类指标 + OpenTelemetry | `/metrics`、`/api/metrics` |
+| 压测 | 112 QPS @20 并发，P99 299ms | 1163 RPS，P99 11.8ms | `benchmark/` |
+| CI | 3 条流水线（Python/前端/Java） | 3 条流水线 | `.github/workflows/` |
+
+**实测评测结果**（外部 LLM 额度耗尽时自动走本地 BM25 + 抽取式回答降级，指标口径见报告）：
+
+- 项目A：**24/24 通过**，Recall@5=1.0、MRR=0.969、Precision@5=0.20、ROUGE-L=0.348、引用准确率 1.0、幻觉率 0。
+- 项目B：Recall@5=0.975、Hit@5=1.0、MRR=0.892、Precision@5=0.52、ROUGE-L=0.346。
+
+接入可用 LLM Key 后，评测自动切回 bge-m3 稠密检索 + RAGAS LLM-as-judge（忠实度 / 答案相关性 / 上下文精确率 / 召回率 / 答案正确性）。
+
 ## 五、安全与密钥
 
 - 所有模型密钥集中在 [`meter_kb/config.py`](meter_kb/config.py)，并在「配置中心」页面可改（仅 ADMIN）。

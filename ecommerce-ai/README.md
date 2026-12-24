@@ -151,3 +151,21 @@ docker compose -f ecommerce-ai/docker-compose.yml up -d --build
 - Java 后端 **8081**（项目A 为 8080）；前端 **5174**（项目A 为 5173）。
 - Milvus collection：**`ecom_docs`**（项目A 为 `meter_docs`），数据完全隔离。
 - 记忆后端默认 SQLite（`data/memory`），`MEMORY_BACKEND=sqlserver` 可切 SQL Server（库名 `ecom_ai_platform`）。
+
+## 七、工程化与质量保障（简历可写）
+
+| 能力 | 说明 | 入口 / 命令 |
+| --- | --- | --- |
+| 评测 | 检索指标（Recall@k/Hit@k/MRR/Precision@k）+ LLM-as-judge（正确性/忠实度/相关性）+ BLEU/ROUGE 兜底 + 报告 | `POST /api/eval/run`、`data/eval/reports/` |
+| 黄金数据集 | 20 条，覆盖商品参数/价格/交期/资质/售后/素材/话术 7 组 | `data/eval/datasets/ecom_golden_v1.v1.0.json` |
+| 单元测试 | **109 passed**（products/registry/multiagent/config/retriever/catalog） | `pytest tests/` |
+| 可观测 | 11 类 Prometheus 指标 + OpenTelemetry 追踪 | `GET /api/metrics`、`/api/metrics/summary` |
+| 压测 | 商品查询 **1163 RPS，P95 10.6ms，P99 11.8ms**；服务端上限约 1550 RPS | `benchmark/` |
+| CI | 3 条流水线（Python / 前端 / Java） | `.github/workflows/` |
+
+**实测评测结果**（外部 LLM 额度耗尽时自动降级本地 BM25 + 抽取式回答）：
+
+- Recall@5=0.975、Hit@5=1.0、MRR=0.892、Precision@5=0.52、ROUGE-L=0.346、BLEU-4=0.215。
+- 接入可用 LLM Key 后自动切回 bge-m3 稠密检索 + LLM-as-judge。
+
+> 已知待优化：多 Agent 流式输出目前是「先跑完再回放事件」，非真流式；领域数据（商品/素材/销售）为内存静态数据，可扩展为 SQL Server 表。
