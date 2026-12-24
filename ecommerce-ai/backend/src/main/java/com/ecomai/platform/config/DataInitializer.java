@@ -29,8 +29,10 @@ public class DataInitializer implements CommandLineRunner {
         admin.setPassword(passwordEncoder.encode("admin123"));
         admin.setRole("ADMIN");
         admin.setStatus(1);
+        // 默认口令必须改密：登录后由前端引导修改，避免长期使用初始口令
+        admin.setMustChangePassword(1);
         admin.setDepartment("平台运营");
         userMapper.insert(admin);
-        log.info("已创建默认管理员 admin/admin123");
+        log.warn("已创建默认管理员 admin/admin123（must_change_password=1，请登录后立即修改密码）");
     }
 }

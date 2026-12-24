@@ -22,6 +22,8 @@ services:
       MEMORY_DIR: /app/data/memory
       MCP_TRANSPORT: stdio
       SEARXNG_BASE_URL: http://host.docker.internal:8888
+      # AI 服务内部鉴权令牌（为空=开发模式放行）；backend / nginx 需携带同一值
+      AI_INTERNAL_TOKEN: ${APP_AI_INTERNAL_TOKEN:-dev-internal-token-change-me}
     volumes:
       - ./data:/app/data
     extra_hosts:
@@ -42,6 +44,8 @@ services:
       SPRING_DATA_REDIS_HOST: ecom-redis
       SPRING_DATA_REDIS_PORT: 6379
       APP_AI_BASE_URL: http://ecom-ai:8002
+      # 与 ecom-ai 的 AI_INTERNAL_TOKEN 保持一致，AiClient 会带 X-Internal-Token 头
+      AI_INTERNAL_TOKEN: ${APP_AI_INTERNAL_TOKEN:-dev-internal-token-change-me}
       APP_UPLOAD_DIR: /app/uploads
       APP_DOCS_DIR: /app/data/docs
       APP_JWT_SECRET: ${APP_JWT_SECRET:-ecom-ai-platform-secret-key-please-change-in-prod-0123456789}

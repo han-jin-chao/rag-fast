@@ -5,7 +5,9 @@ import {
   Collapse,
   Empty,
   Input,
+  List,
   Modal,
+  Progress,
   Segmented,
   Space,
   Tag,
@@ -14,6 +16,8 @@ import {
 } from 'antd';
 import { ClusterOutlined, DownloadOutlined, EyeOutlined, SearchOutlined } from '@ant-design/icons';
 import { fileApi, searchApi } from '../api';
+import { structuredSearch } from '../api/structuredSearch';
+import type { StructuredSource } from '../api/structuredSearch';
 import type { ChatMode, SearchResult } from '../api/types';
 
 type SearchScope = 'content' | 'title';
@@ -26,6 +30,9 @@ export default function SearchPage() {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
+  // 结构化来源（chunk 级）：用于「来源卡片」区
+  const [sources, setSources] = useState<StructuredSource[]>([]);
+  const [sourcesLoading, setSourcesLoading] = useState(false);
 
   // 全文预览弹窗状态
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -40,12 +47,26 @@ export default function SearchPage() {
     const trimmed = query.trim();
     if (!trimmed) return;
     setLoading(true);
+    setSourcesLoading(true);
     try {
       const data = await searchApi.search({ query: trimmed, mode, scope });
       setResults(data);
       setSearched(true);
     } finally {
       setLoading(false);
+    }
+    // 结构化来源（chunk 级）：供来源卡片渲染，失败不阻塞主检索结果
+    try {
+      const res = await structuredSearch({
+        question: trimmed,
+        mode: mode as 'fast' | 'deep',
+        k: 5,
+      });
+      setSources(res.sources || []);
+    } catch {
+      setSources([]);
+    } finally {
+      setSourcesLoading(false);
     }
   };
 
@@ -224,6 +245,64 @@ export default function SearchPage() {
           </Card>
         ))}
       </Space>
+
+      {searched && (
+        <Card
+          title="来源卡片"
+          extra={
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              命中片段 {sources.length} 条（chunk 级结构化来源）
+            </Typography.Text>
+          }
+          style={{ marginTop: 16 }}
+        >
+          {sourcesLoading ? (
+            <div style={{ textAlign: 'center', padding: 24 }}>加载来源中...</div>
+          ) : sources.length === 0 ? (
+            <Empty description="无结构化来源" />
+          ) : (
+            <List
+              grid={{ gutter: 12, xs: 1, md: 2 }}
+              dataSource={sources}
+              renderItem={(src) => (
+                <List.Item>
+                  <Card size="small" type="inner">
+                    <Space style={{ marginBottom: 8 }} wrap>
+                      <Tag color="blue">{src.file}</Tag>
+                      <Tag color="default">chunk: {src.chunk_id || '-'}</Tag>
+                      {src.score != null && (
+                        <Progress
+                          percent={Math.round(Math.max(0, Math.min(1, src.score)) * 100)}
+                          size="small"
+                          style={{ width: 140, margin: 0 }}
+                          format={() => `score ${src.score?.toFixed(3)}`}
+                        />
+                      )}
+                    </Space>
+                    <Typography.Paragraph
+                      ellipsis={
+                        src.snippet
+                          ? { rows: 2, expandable: true, symbol: '展开' }
+                          : false
+                      }
+                      style={{ marginBottom: 4, whiteSpace: 'pre-wrap' }}
+                    >
+                      {src.snippet || (
+                        <span style={{ color: '#999' }}>（无摘要）</span>
+                      )}
+                    </Typography.Paragraph>
+                    {src.char_start != null && src.char_end != null && (
+                      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                        字符区间 [{src.char_start}, {src.char_end})
+                      </Typography.Text>
+                    )}
+                  </Card>
+                </List.Item>
+              )}
+            />
+          )}
+        </Card>
+      )}
 
       <Modal
         title={previewName}

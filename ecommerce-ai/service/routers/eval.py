@@ -13,7 +13,7 @@ import json
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ecom_kb.config import (
@@ -26,6 +26,7 @@ from ecom_kb.config import (
     EVAL_WORKERS,
 )
 from ..app_state import state
+from ..security import require_internal
 
 router = APIRouter(prefix="/api/eval", tags=["eval"])
 
@@ -38,7 +39,7 @@ class EvalRunIn(BaseModel):
     useJudge: bool | None = Field(default=None, description="是否启用 LLM-as-judge，缺省读配置")
 
 
-@router.post("/run")
+@router.post("/run", dependencies=[Depends(require_internal)])
 async def run_eval_api(req: EvalRunIn) -> dict:
     """执行评测：加载数据集 → 并发检索/生成/评判 → 聚合 → 落盘报告。"""
     from ecom_kb.eval.dataset import load_dataset

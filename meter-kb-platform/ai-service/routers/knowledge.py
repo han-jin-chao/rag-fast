@@ -5,7 +5,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 
 from meter_kb.config import DOCS_DIR, MILVUS_COLLECTION, RETRIEVE_MODES
 from meter_kb.readers.doc import read_document_text
@@ -13,15 +13,31 @@ from meter_kb.index import add_new_documents, get_indexed_file_names, make_milvu
 from meter_kb.retriever import build_retriever, rerank_documents
 
 from app_state import state
+from identity import current_principal
 from schemas import DocumentDeleteRequest, SearchRequest, VectorDeleteRequest
 
 router = APIRouter()
+
+# 单页捞取上限：Milvus 不支持 GROUP BY，循环分页查全量后在 Python 端聚合
+_PAGE_SIZE = 16384
 
 # 全链路进度文件：解析 / 索引 / 完成各阶段实时落盘，运维监控页读取（跨进程共享）
 _PROGRESS_PATH = (
     Path(__file__).resolve().parent.parent.parent.parent / "data" / "ingest_progress.json"
 )
 _progress_lock = threading.Lock()
+
+# 幂等键 → 首次处理结果（内存记录，进程重启后失效；上限防止无限增长）
+_idempotency_store: dict[str, dict] = {}
+_idempotency_lock = threading.Lock()
+_IDEMPOTENCY_MAX = 1024
+
+
+def _remember_idempotent(key: str, result: dict) -> None:
+    with _idempotency_lock:
+        if len(_idempotency_store) >= _IDEMPOTENCY_MAX:
+            _idempotency_store.clear()
+        _idempotency_store[key] = result
 
 
 def _write_progress(**fields) -> None:
@@ -46,6 +62,59 @@ def _write_progress(**fields) -> None:
         _PROGRESS_PATH.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+
+
+def _require_admin(p) -> None:
+    if (getattr(p, "role", "") or "").upper() != "ADMIN":
+        raise HTTPException(403, "仅管理员可执行该操作")
+
+
+def _iter_all_rows(client, filter: str = "", output_fields=None):
+    """循环分页查全量（offset+limit），避免单页 limit 截断。"""
+    offset = 0
+    while True:
+        rows = client.query(
+            collection_name=MILVUS_COLLECTION,
+            filter=filter,
+            output_fields=output_fields,
+            limit=_PAGE_SIZE,
+            offset=offset,
+        )
+        if not rows:
+            break
+        yield from rows
+        if len(rows) < _PAGE_SIZE:
+            break
+        offset += _PAGE_SIZE
+
+
+def _soft_delete(client, key: str) -> int:
+    """把匹配 file_name 或 rel_path 的向量标记为已删除（软删，不动物理向量）。
+
+    Milvus 不支持局部更新，只能取整行（含向量）后 upsert 回写；
+    sparse_embedding 是函数输出字段，upsert 时由 Milvus 依据 text 自动重算。
+    """
+    safe = key.replace('"', '\\"')
+    rows = list(
+        _iter_all_rows(
+            client,
+            filter=f'file_name == "{safe}" or rel_path == "{safe}"',
+            output_fields=["*"],
+        )
+    )
+    if not rows:
+        return 0
+    now = datetime.now().isoformat(timespec="seconds")
+    payload = []
+    for r in rows:
+        r.pop("sparse_embedding", None)
+        r["deleted"] = True
+        r["deleted_at"] = now
+        payload.append(r)
+    for i in range(0, len(payload), 64):
+        client.upsert(collection_name=MILVUS_COLLECTION, data=payload[i : i + 64])
+    client.flush(MILVUS_COLLECTION)
+    return len(payload)
 
 
 def _run_ingest() -> None:
@@ -76,13 +145,26 @@ def _run_ingest() -> None:
 
 
 @router.post("/ingest")
-def ingest(background: BackgroundTasks):
+def ingest(
+    background: BackgroundTasks,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    """触发增量入库；带 Idempotency-Key 时重复请求直接返回上次结果（不重复起任务）。"""
+    key = (idempotency_key or "").strip()
+    if key:
+        with _idempotency_lock:
+            cached = _idempotency_store.get(key)
+        if cached is not None:
+            return cached
     with state.ingest_lock:
         if state.ingest_status["running"]:
             raise HTTPException(status_code=409, detail="已有入库任务在执行")
         state.ingest_status["running"] = True
     background.add_task(_run_ingest)
-    return {"ok": True}
+    result = {"ok": True}
+    if key:
+        _remember_idempotent(key, result)
+    return result
 
 
 @router.get("/ingest/status")
@@ -173,46 +255,47 @@ def document_content(file_name: str = Query(min_length=1, max_length=255)):
 
 @router.post("/documents/delete")
 def delete_document(req: DocumentDeleteRequest):
-    """删除已入库文档：Milvus 按 file_name 删向量 + 删 data/docs 物理文件。"""
-    name = req.file_name
-    client = make_milvus_client()
-    try:
-        if client.has_collection(MILVUS_COLLECTION):
-            safe = name.replace('"', '\\"')
-            client.delete(
-                collection_name=MILVUS_COLLECTION, filter=f'file_name == "{safe}"'
-            )
-    finally:
-        client.close()
-    # 物理文件存在才删（可能已被人工移走）
-    removed = False
-    for p in Path(DOCS_DIR).rglob(name):
-        p.unlink()
-        removed = True
-    return {"ok": True, "file_removed": removed}
+    """软删已入库文档：metadata 标记 deleted=true + deleted_at，不物理删向量。
 
-
-@router.get("/documents")
-def list_documents():
-    """列出向量库中的文件及各自向量块数（按 file_name 聚合），供管理端展示。"""
+    向量保留在库中（可恢复），默认从 /documents 列表与检索中过滤掉；
+    需要彻底删除请走 POST /documents/purge（仅管理员）。
+    """
     client = make_milvus_client()
     try:
         if not client.has_collection(MILVUS_COLLECTION):
-            return []
-        # 匹配全部非空 file_name（Milvus 删除/查询表达式不允许空串）
-        rows = client.query(
-            collection_name=MILVUS_COLLECTION,
-            filter='file_name != ""',
-            output_fields=["file_name", "parent_id"],
-            limit=16384,
-        )
+            return {"ok": True, "deleted": 0, "soft_deleted": True}
+        deleted = _soft_delete(client, req.file_name)
+    finally:
+        client.close()
+    return {"ok": True, "deleted": deleted, "soft_deleted": True}
+
+
+@router.get("/documents")
+def list_documents(include_deleted: bool = Query(default=False)):
+    """列出向量库中的文件及各自向量块数（按 rel_path 聚合，兼容旧数据回退 file_name）。
+
+    include_deleted=false（默认）过滤软删文件；true 时连已删文件一起返回。
+    """
+    client = make_milvus_client()
+    rows: list[dict] = []
+    try:
+        if client.has_collection(MILVUS_COLLECTION):
+            rows = list(
+                _iter_all_rows(
+                    client,
+                    filter="",
+                    output_fields=["file_name", "rel_path", "parent_id", "deleted"],
+                )
+            )
     finally:
         client.close()
 
     counts: dict[str, int] = {}
     parents: dict[str, set] = {}
     for row in rows:
-        name = row.get("file_name")
+        if not include_deleted and row.get("deleted"):
+            continue
+        name = row.get("rel_path") or row.get("file_name")
         if name:
             counts[name] = counts.get(name, 0) + 1
             pid = row.get("parent_id")
@@ -235,6 +318,24 @@ def list_documents():
     }
 
 
+@router.post("/documents/purge")
+def purge_documents(req: DocumentDeleteRequest, p=Depends(current_principal)):
+    """硬删已入库文档：按 file_name / rel_path 物理删除向量（仅管理员）。"""
+    _require_admin(p)
+    name = req.file_name
+    client = make_milvus_client()
+    try:
+        if client.has_collection(MILVUS_COLLECTION):
+            safe = name.replace('"', '\\"')
+            client.delete(
+                collection_name=MILVUS_COLLECTION,
+                filter=f'file_name == "{safe}" or rel_path == "{safe}"',
+            )
+    finally:
+        client.close()
+    return {"ok": True}
+
+
 @router.get("/documents/{file_name}/chunks")
 def document_chunks(file_name: str):
     """子母索引结构：返回该文件的母块列表及每个母块下的子块。
@@ -248,7 +349,7 @@ def document_chunks(file_name: str):
         safe = file_name.replace('"', '\\"')
         rows = client.query(
             collection_name=MILVUS_COLLECTION,
-            filter=f'file_name == "{safe}"',
+            filter=f'file_name == "{safe}" or rel_path == "{safe}"',
             output_fields=["id", "text", "parent_id", "parent_text", "parent_index"],
             limit=16384,
         )
@@ -307,7 +408,8 @@ def delete_vectors(req: VectorDeleteRequest):
         if client.has_collection(MILVUS_COLLECTION):
             safe = req.file_name.replace('"', '\\"')
             client.delete(
-                collection_name=MILVUS_COLLECTION, filter=f'file_name == "{safe}"'
+                collection_name=MILVUS_COLLECTION,
+                filter=f'file_name == "{safe}" or rel_path == "{safe}"',
             )
     finally:
         client.close()

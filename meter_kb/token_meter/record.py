@@ -11,6 +11,7 @@ import time
 from langchain_core.callbacks import BaseCallbackHandler
 
 from ..config import TOKEN_METER
+from ..cost import estimate_cost
 from ..observability import observe_llm
 from .context import current
 from .store import TokenStore
@@ -122,6 +123,8 @@ def _extract_usage(response) -> tuple[dict, str]:
 
 def _base_row(ctx, scene: str, model: str, usage: dict, latency_ms: int,
               cache_hit: bool = False) -> dict:
+    prompt_tokens = usage.get("prompt", 0)
+    completion_tokens = usage.get("completion", 0)
     return {
         "ts": time.time(),
         "user_id": ctx.user_id or "anonymous",
@@ -133,11 +136,13 @@ def _base_row(ctx, scene: str, model: str, usage: dict, latency_ms: int,
         "thread_id": ctx.thread_id or "",
         "run_id": ctx.run_id or "",
         "model": model or "",
-        "prompt_tokens": usage.get("prompt", 0),
-        "completion_tokens": usage.get("completion", 0),
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
         "total_tokens": usage.get("total", 0),
         "latency_ms": latency_ms,
         "cache_hit": 1 if cache_hit else 0,
+        # 成本（元）：按模型单价表估算，未知模型为 0
+        "cost": estimate_cost(model, prompt_tokens, completion_tokens),
     }
 
 

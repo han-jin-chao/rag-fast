@@ -99,6 +99,8 @@ public class AuthService {
         info.put("role", user.getRole());
         info.put("department", user.getDepartment());
         info.put("status", user.getStatus());
+        // 默认口令用户标记需改密，前端据此提示
+        info.put("mustChangePassword", user.getMustChangePassword() != null && user.getMustChangePassword() == 1);
         return info;
     }
 }

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 public class AppProperties {
 
     private String aiBaseUrl = "http://localhost:8002";
+    private String aiInternalToken = "dev-internal-token-change-me";
     private String uploadDir = "../ecom-uploads";
     private String docsDir = "../ecommerce-ai/data/docs";
     private String jwtSecret = "ecom-ai-platform-secret-key-please-change-in-prod-0123456789";

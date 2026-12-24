@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, Depends
 
 from ..app_state import state
+from ..security import require_internal
 from ecom_kb.index import add_new_documents
 from ecom_kb.multiagent.core import GRAPH_SCHEMA
 
-from . import trace
+from . import trace, usage
 
 router = APIRouter(prefix="/api", tags=["ops"])
 
 # Agent 调用轨迹可视化：挂在 /api 前缀下 → /api/trace/recent、/api/trace/record
 router.include_router(trace.router)
+# Token 用量汇总 / 上报：挂在 /api 前缀下 → /api/usage/summary、/api/usage/report
+router.include_router(usage.router)
 
 
 async def _run_ingest() -> None:
@@ -53,7 +56,7 @@ def graph_schema() -> dict:
     return GRAPH_SCHEMA
 
 
-@router.post("/ingest")
+@router.post("/ingest", dependencies=[Depends(require_internal)])
 def ingest(background: BackgroundTasks) -> dict:
     background.add_task(_run_ingest)
     return {"ok": True, "message": "入库任务已提交"}

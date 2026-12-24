@@ -16,4 +16,6 @@ public class SysUser extends BaseEntity {
     private String role;
     private String department;
     private Integer status;
+    /** 是否必须修改初始密码（默认口令登录后强制改密）：1 是 / 0 否 */
+    private Integer mustChangePassword;
 }

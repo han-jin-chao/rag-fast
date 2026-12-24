@@ -20,10 +20,12 @@ if str(PROJECT_ROOT) not in sys.path:
 # meter_kb 的 DOCS_DIR / MEMORY_DIR 是相对路径，统一切到项目根运行
 os.chdir(PROJECT_ROOT)
 
-from fastapi import FastAPI  # noqa: E402  须先设置 sys.path 再导入
+from fastapi import Depends, FastAPI  # noqa: E402  须先设置 sys.path 再导入
 
 from app_state import state  # noqa: E402
 from meter_kb.observability import PrometheusMiddleware  # noqa: E402
+from meter_kb.resilience import RateLimitMiddleware  # noqa: E402
+from security import InternalTokenMiddleware, require_internal  # noqa: E402
 from routers import (  # noqa: E402
     attachment,
     agents,
@@ -39,6 +41,7 @@ from routers import (  # noqa: E402
     metrics,
     ops,
     quality,
+    search_structured,
     session,
     skills,
     token as token_router,
@@ -57,23 +60,32 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="meter-kb AI service", lifespan=lifespan)
 # 可观测性：请求总数 / 错误数埋点（纯 ASGI，兼容 SSE 流式）
 app.add_middleware(PrometheusMiddleware)
+# 全局限流：按客户端 IP 令牌桶（默认 20 req/s），超限返回 429；健康 / 指标端点豁免
+app.add_middleware(
+    RateLimitMiddleware,
+    max_per_second=20.0,
+    exempt=("/health", "/metrics", "/metrics/summary"),
+)
+# 内部鉴权：AI_INTERNAL_TOKEN 非空时，除白名单外所有请求必须携带令牌
+app.add_middleware(InternalTokenMiddleware)
 app.include_router(attachment.router)
 app.include_router(chat.router)
 app.include_router(session.router)
-app.include_router(knowledge.router)
+app.include_router(knowledge.router, dependencies=[Depends(require_internal)])
 app.include_router(eval_router.router)
 app.include_router(eval_ragas_router.router)
 app.include_router(bid_review.router)
 app.include_router(skills.router)
 app.include_router(mcp_router.router)
 app.include_router(token_router.router)
-app.include_router(config_router.router)
+app.include_router(config_router.router, dependencies=[Depends(require_internal)])
 app.include_router(agents.router)
 app.include_router(ops.router)
 app.include_router(device.router)
 app.include_router(metrics.router)
 app.include_router(benchmark.router)
 app.include_router(quality.router)
+app.include_router(search_structured.router)
 app.include_router(trace.router)
 
 

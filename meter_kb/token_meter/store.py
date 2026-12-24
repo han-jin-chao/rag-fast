@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS token_usage (
     completion_tokens INTEGER NOT NULL DEFAULT 0,
     total_tokens    INTEGER NOT NULL DEFAULT 0,
     latency_ms      INTEGER NOT NULL DEFAULT 0,
-    cache_hit       INTEGER NOT NULL DEFAULT 0
+    cache_hit       INTEGER NOT NULL DEFAULT 0,
+    cost            REAL    NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_usage_user_ts ON token_usage(user_id, ts);
 CREATE INDEX IF NOT EXISTS idx_usage_ts ON token_usage(ts);
@@ -64,6 +65,10 @@ class TokenStore:
         self._lock = threading.RLock()
         self._conn = _connect(db_path)
         self._conn.executescript(_SCHEMA)
+        # 兼容旧库：早期 token_usage 无 cost 列，补列避免写入报错
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(token_usage)")}
+        if "cost" not in cols:
+            self._conn.execute("ALTER TABLE token_usage ADD COLUMN cost REAL NOT NULL DEFAULT 0")
         self._conn.commit()
 
     # ---------------- 明细 ----------------
@@ -74,7 +79,7 @@ class TokenStore:
         sql = (
             "INSERT INTO token_usage (ts,user_id,username,role,department,scene,mode,"
             "thread_id,run_id,model,prompt_tokens,completion_tokens,total_tokens,"
-            "latency_ms,cache_hit) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            "latency_ms,cache_hit,cost) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         )
         now = time.time()
         with self._lock:
@@ -97,6 +102,7 @@ class TokenStore:
                         int(r.get("total_tokens", 0) or 0),
                         int(r.get("latency_ms", 0) or 0),
                         1 if r.get("cache_hit") else 0,
+                        float(r.get("cost", 0) or 0),
                     )
                     for r in rows
                 ],
@@ -136,6 +142,7 @@ class TokenStore:
                 "COALESCE(SUM(prompt_tokens),0) AS prompt, "
                 "COALESCE(SUM(completion_tokens),0) AS completion, "
                 "COALESCE(SUM(total_tokens),0) AS total, "
+                "COALESCE(SUM(cost),0) AS cost, "
                 "COALESCE(SUM(CASE WHEN cache_hit=1 THEN 1 ELSE 0 END),0) AS cache_hits "
                 "FROM token_usage" + clause,
                 args,
@@ -162,6 +169,7 @@ class TokenStore:
             "promptTokens": row["prompt"],
             "completionTokens": row["completion"],
             "totalTokens": row["total"],
+            "cost": round(float(row["cost"]), 6),
             "cacheHits": row["cache_hits"],
             "byScene": by_scene,
             "byUser": by_user,
@@ -171,12 +179,13 @@ class TokenStore:
         """按 run_id 汇总单次请求的 token（用于 done 事件回传与配额扣减）。"""
         if not run_id:
             return {"calls": 0, "promptTokens": 0, "completionTokens": 0,
-                    "totalTokens": 0, "cacheHits": 0}
+                    "totalTokens": 0, "cost": 0.0, "cacheHits": 0}
         with self._lock:
             row = self._conn.execute(
                 "SELECT COUNT(*) AS calls, COALESCE(SUM(prompt_tokens),0) AS prompt, "
                 "COALESCE(SUM(completion_tokens),0) AS completion, "
                 "COALESCE(SUM(total_tokens),0) AS total, "
+                "COALESCE(SUM(cost),0) AS cost, "
                 "COALESCE(SUM(CASE WHEN cache_hit=1 THEN 1 ELSE 0 END),0) AS cache_hits "
                 "FROM token_usage WHERE run_id=?",
                 (run_id,),
@@ -186,7 +195,26 @@ class TokenStore:
             "promptTokens": row["prompt"],
             "completionTokens": row["completion"],
             "totalTokens": row["total"],
+            "cost": round(float(row["cost"]), 6),
             "cacheHits": row["cache_hits"],
+        }
+
+    def cost_summary(self) -> dict:
+        """全量成本与 token 汇总（不分用户 / 时间），供成本看板与 trace 统计聚合。"""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COALESCE(SUM(cost),0) AS cost, "
+                "COALESCE(SUM(total_tokens),0) AS total, "
+                "COALESCE(SUM(prompt_tokens),0) AS prompt, "
+                "COALESCE(SUM(completion_tokens),0) AS completion, "
+                "COUNT(*) AS calls FROM token_usage"
+            ).fetchone()
+        return {
+            "cost": round(float(row["cost"]), 6),
+            "totalTokens": int(row["total"]),
+            "promptTokens": int(row["prompt"]),
+            "completionTokens": int(row["completion"]),
+            "calls": int(row["calls"]),
         }
 
     def daily_series(self, days: int = 30, user_id: str | None = None) -> list[dict]:

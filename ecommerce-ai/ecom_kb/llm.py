@@ -14,6 +14,7 @@ from llama_index.core import Settings
 from llama_index.embeddings.openai import OpenAIEmbedding
 from llama_index.llms.openai import OpenAI
 
+from . import usage as usage_store
 from .config import (
     API_KEY,
     BASE_URL,
@@ -69,8 +70,44 @@ def make_chat_llm(**overrides):
         max_tokens=CHAT["num_output"],
     )
     params.update(overrides)
-    params["callbacks"] = make_llm_callbacks(params.get("model") or MODEL)
+    model = params.get("model") or MODEL
+    params["callbacks"] = make_llm_callbacks(model) + _usage_callbacks(model)
     return ChatOpenAI(**params)
+
+
+def _usage_callbacks(model: str) -> list:
+    """采集 LLM 调用的 prompt / completion tokens，写入进程内用量存储（usage.py）。
+
+    与 observability 的指标回调独立：这里只负责「用量记账」，失败不影响主流程。
+    """
+    try:
+        from langchain_core.callbacks import BaseCallbackHandler
+    except Exception:  # noqa: BLE001 依赖缺失时不计量
+        return []
+
+    class _UsageHandler(BaseCallbackHandler):
+        def on_llm_end(self, response, **kwargs) -> None:
+            prompt_tokens = completion_tokens = 0
+            llm_output = getattr(response, "llm_output", None) or {}
+            token_usage = llm_output.get("token_usage") or {}
+            prompt_tokens = int(token_usage.get("prompt_tokens") or 0)
+            completion_tokens = int(token_usage.get("completion_tokens") or 0)
+            if not (prompt_tokens or completion_tokens):
+                # 新版 LangChain：usage_metadata 挂在 message 上
+                try:
+                    msg = response.generations[0][0].message
+                    meta = getattr(msg, "usage_metadata", None) or {}
+                    prompt_tokens = int(meta.get("input_tokens") or 0)
+                    completion_tokens = int(meta.get("output_tokens") or 0)
+                except Exception:  # noqa: BLE001
+                    pass
+            if prompt_tokens or completion_tokens:
+                try:
+                    usage_store.record(model, prompt_tokens, completion_tokens)
+                except Exception:  # noqa: BLE001 计量失败不影响主流程
+                    pass
+
+    return [_UsageHandler()]
 
 
 def check_embedding(embed_model) -> None:

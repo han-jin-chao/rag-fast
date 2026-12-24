@@ -16,10 +16,24 @@ concurrency:
   group: ci-python-${{ github.ref }}
   cancel-in-progress: true
 
+# ============================ 门禁阈值（可用仓库变量覆盖）============================
+# COV_FAIL_UNDER       覆盖率门禁（%），低于该值构建失败
+# EVAL_MIN_CASES       黄金集最少用例数
+# EVAL_MIN_PASS_RATE   离线评测 passRate 下限（口径：ROUGE-L F1 ≥ EVAL_OFFLINE_PASS_THRESHOLD）
+# EVAL_MIN_RECALL      离线评测 Recall@k 下限（检索质量，防止检索整体退化）
+env:
+  COV_FAIL_UNDER: ${{ vars.COV_FAIL_UNDER || '60' }}
+  EVAL_MIN_CASES: ${{ vars.EVAL_MIN_CASES || '10' }}
+  EVAL_MIN_PASS_RATE: ${{ vars.EVAL_MIN_PASS_RATE || '0.3' }}
+  EVAL_MIN_RECALL: ${{ vars.EVAL_MIN_RECALL || '0.5' }}
+  # 评测门禁强制离线：不探测外部 LLM，避免依赖额度 / 网络
+  EVAL_USE_JUDGE: "false"
+
 jobs:
   python:
-    name: Lint + Test + Smoke
+    name: Lint + Test + Coverage + Eval Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: ecommerce-ai
@@ -38,18 +52,96 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest ruff
+          pip install pytest pytest-cov ruff
 
       - name: Lint (ruff · 仅正确性错误)
         run: ruff check . --select E9,F63,F7,F82
 
-      - name: Test (pytest, 目录存在才跑)
+      - name: Test + Coverage (pytest --cov=ecom_kb)
         run: |
           if [ -d tests ]; then
-            pytest tests/ -v
+            pytest tests/ -v --cov=ecom_kb --cov-report=term --cov-report=xml
           else
             echo "tests/ 目录不存在，跳过 pytest"
           fi
+
+      - name: Coverage gate (覆盖率门禁)
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+
+          threshold = float(os.environ.get("COV_FAIL_UNDER", "60"))
+          try:
+              root = ET.parse("coverage.xml").getroot()
+              pct = float(root.get("line-rate")) * 100
+          except Exception as exc:  # noqa: BLE001 报告缺失视为不通过
+              print(f"::error::无法解析 coverage.xml：{exc}")
+              sys.exit(1)
+
+          print(f"覆盖率 {pct:.2f}% / 门禁 {threshold:.0f}%")
+          if pct < threshold:
+              print(f"::error::覆盖率 {pct:.2f}% 低于门禁 {threshold:.0f}%")
+              sys.exit(1)
+          print("覆盖率门禁通过")
+          PY
+
+      - name: Eval gate · 黄金集用例数断言
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+
+          from ecom_kb.eval.dataset import load_dataset
+
+          min_cases = int(os.environ.get("EVAL_MIN_CASES", "10"))
+          ds = load_dataset(os.environ.get("EVAL_DEFAULT_DATASET", "ecom_golden_v1"))
+          print(f"黄金集 {ds.datasetId} v{ds.version}：用例数 {len(ds.cases)}（门禁 {min_cases}）")
+          if len(ds.cases) <= 0:
+              print("::error::黄金集用例数为 0，评测门禁失效")
+              sys.exit(1)
+          if len(ds.cases) < min_cases:
+              print(f"::error::黄金集用例数 {len(ds.cases)} 少于门禁 {min_cases}")
+              sys.exit(1)
+          if not all(c.question for c in ds.cases):
+              print("::error::存在 question 为空的用例")
+              sys.exit(1)
+          print("黄金集门禁通过")
+          PY
+
+      - name: Eval gate · 离线评测 passRate / Recall 断言
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+
+          from ecom_kb.eval.dataset import load_dataset
+          from ecom_kb.eval.runner import run_eval
+
+          min_pass = float(os.environ.get("EVAL_MIN_PASS_RATE", "0.3"))
+          min_recall = float(os.environ.get("EVAL_MIN_RECALL", "0.5"))
+          ds = load_dataset(os.environ.get("EVAL_DEFAULT_DATASET", "ecom_golden_v1"))
+          # index=None → 检索自动降级为本地 BM25，全程离线、不依赖 Milvus / 外部 LLM
+          result = run_eval(ds, None, mode="fast", k=5, workers=4, use_judge=False)
+
+          pass_rate = result["passRate"]
+          recall = result["metrics"]["recall@k"]
+          print(f"离线评测：caseCount={result['caseCount']} passMetric={result['passMetric']}")
+          print(f"passRate={pass_rate}（门禁 {min_pass}） recall@k={recall}（门禁 {min_recall}）")
+          print(f"metrics={result['metrics']}")
+
+          failed = False
+          if pass_rate < min_pass:
+              print(f"::error::passRate {pass_rate} 低于门禁 {min_pass}")
+              failed = True
+          if recall < min_recall:
+              print(f"::error::Recall@k {recall} 低于门禁 {min_recall}")
+              failed = True
+          if failed:
+              sys.exit(1)
+          print("离线评测门禁通过")
+          PY
 
       - name: Smoke test (导入 ecom_kb.products 并断言 query_product 非空)
         run: python -c "from ecom_kb.products import query_product; p = query_product('DTZ1352'); assert p, 'query_product(DTZ1352) 返回为空'; print('smoke ok:', p['model'])"

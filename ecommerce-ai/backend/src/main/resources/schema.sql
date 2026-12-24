@@ -10,11 +10,16 @@ CREATE TABLE sys_user (
     role        NVARCHAR(32)  NOT NULL DEFAULT 'USER',
     department  NVARCHAR(64)  NULL,
     status      INT           NOT NULL DEFAULT 1,
+    must_change_password INT  NOT NULL DEFAULT 0,
     deleted     INT           NOT NULL DEFAULT 0,
     create_time DATETIME2     NULL,
     update_time DATETIME2     NULL,
     CONSTRAINT uk_sys_user_username UNIQUE (username)
 );
+
+-- 幂等加列：已存在的 sys_user 表补 must_change_password（默认口令改密标记）
+IF OBJECT_ID('sys_user', 'U') IS NOT NULL AND COL_LENGTH('sys_user', 'must_change_password') IS NULL
+ALTER TABLE sys_user ADD must_change_password INT NOT NULL DEFAULT 0;
 
 IF OBJECT_ID('chat_conversation', 'U') IS NULL
 CREATE TABLE chat_conversation (

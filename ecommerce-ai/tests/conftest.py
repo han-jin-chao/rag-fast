@@ -78,6 +78,11 @@ class _FakeStateGraph(_Dummy):
 
 
 class _FakeStructuredTool(_Dummy):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
     @classmethod
     def from_function(cls, func=None, name=None, description=None, **kwargs):
         inst = cls()
@@ -115,6 +120,9 @@ def _install_stubs() -> None:
     # langchain 系列
     _ensure("langchain_core")
     _ensure("langchain_core.tools", StructuredTool=_FakeStructuredTool)
+    # mcp adapters（mcp_client 导入期需要；测试用 monkeypatch 替换为假实现）
+    _ensure("langchain_mcp_adapters")
+    _ensure("langchain_mcp_adapters.client", MultiServerMCPClient=_Dummy)
 
 
 _install_stubs()

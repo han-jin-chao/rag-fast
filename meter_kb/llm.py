@@ -4,6 +4,8 @@ API 启动时调用一次 setup_llm() + setup_embed() 即可；
 模型名 / 地址 / Key / 超时全部来自 meter_kb/config.py。
 """
 
+import time
+
 from llama_index.core import Settings
 from llama_index.core.base.llms.types import LLMMetadata
 from llama_index.embeddings.openai import OpenAIEmbedding
@@ -23,6 +25,85 @@ from .config import (
     TOKEN_METER,
 )
 from .token_meter import UsageCallback, configure, is_enabled
+from .resilience import (
+    CircuitBreaker,
+    CircuitBreakerOpen,
+    async_retry,
+    is_retryable,
+    retry,
+)
+
+# LLM 调用可靠性参数：全局熔断器（连续失败 5 次打开 30s）+ 重试（最多 3 次，指数退避）
+_LLM_RETRY = {"max_attempts": 3, "base_delay": 0.5, "max_delay": 5.0}
+_llm_breaker = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
+
+
+class _ResilientChatOpenAI(ChatOpenAI):
+    """ChatOpenAI 子类：在底层生成方法外包 retry + 熔断，覆盖所有调用路径。
+
+    langchain 的 invoke / stream / ainvoke 以及 bind_tools 最终都会走
+    ``_generate`` / ``_stream`` / ``_agenerate``，因此只需在此收口，
+    上层 agent 编排与工具绑定完全无感知。
+    """
+
+    @staticmethod
+    def _record_failure(exc: BaseException) -> None:
+        """只有可重试异常（网络 / 超时 / 5xx）才计入熔断，避免 4xx 业务错误误触发。"""
+        if is_retryable(exc):
+            _llm_breaker.record_failure()
+
+    def _generate(self, *args, **kwargs):
+        if not _llm_breaker.allow():
+            raise CircuitBreakerOpen("LLM 熔断器已打开，请稍后重试")
+        try:
+            result = retry(
+                lambda: ChatOpenAI._generate(self, *args, **kwargs), **_LLM_RETRY
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._record_failure(exc)
+            raise
+        _llm_breaker.record_success()
+        return result
+
+    async def _agenerate(self, *args, **kwargs):
+        if not _llm_breaker.allow():
+            raise CircuitBreakerOpen("LLM 熔断器已打开，请稍后重试")
+
+        async def _once():
+            return await ChatOpenAI._agenerate(self, *args, **kwargs)
+
+        try:
+            result = await async_retry(_once, **_LLM_RETRY)
+        except Exception as exc:  # noqa: BLE001
+            self._record_failure(exc)
+            raise
+        _llm_breaker.record_success()
+        return result
+
+    def _stream(self, *args, **kwargs):
+        """流式重试：仅在尚未产出任何 chunk 时重试，避免重复输出。"""
+        max_attempts = _LLM_RETRY["max_attempts"]
+        if not _llm_breaker.allow():
+            raise CircuitBreakerOpen("LLM 熔断器已打开，请稍后重试")
+        for attempt in range(1, max_attempts + 1):
+            produced = False
+            try:
+                for chunk in ChatOpenAI._stream(self, *args, **kwargs):
+                    produced = True
+                    yield chunk
+            except Exception as exc:  # noqa: BLE001
+                self._record_failure(exc)
+                if not produced and attempt < max_attempts and is_retryable(exc):
+                    time.sleep(
+                        min(
+                            _LLM_RETRY["max_delay"],
+                            _LLM_RETRY["base_delay"] * (2 ** (attempt - 1)),
+                        )
+                    )
+                    continue
+                raise
+            _llm_breaker.record_success()
+            return
 
 
 class LongCatLLM(OpenAI):
@@ -102,7 +183,7 @@ def _build_chat_llm(model: str, base_url: str, api_key: str, temperature: float,
         kwargs["callbacks"] = [UsageCallback()]
     if not CHAT["thinking"]:
         kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
-    return ChatOpenAI(**kwargs)
+    return _ResilientChatOpenAI(**kwargs)
 
 
 def make_chat_llm(temperature: float = 0.1, streaming: bool = True) -> ChatOpenAI:

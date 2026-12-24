@@ -45,7 +45,7 @@ API_KEY = CHAT["api_key"]
 EMBEDDING = {
     "model": "BAAI/bge-m3",
     "base_url": "https://api.siliconflow.cn/v1",
-    "api_key": "pk-mvojyvaxgynkmlboowwvngldkhpwngtoerxmvnhdgsfaehsd",
+    "api_key": _env("EMBEDDING_API_KEY", "pk-mvojyvaxgynkmlboowwvngldkhpwngtoerxmvnhdgsfaehsd"),
     "dim": 1024,  # bge-m3 固定输出维度
     "batch_size": 32,
     "timeout": 120,  # 秒

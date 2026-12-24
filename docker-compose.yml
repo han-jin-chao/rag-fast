@@ -49,6 +49,8 @@ services:
     ports:
       - "8001:8001"
     environment:
+      # 内部鉴权：非空时 AI 服务除白名单外均要求 X-Internal-Token（backend 会带上同名头）
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-dev-internal-token-change-me}
       # 记忆后端切到 SQL Server（不设或 sqlite 则走原 SQLite 文件）
       MEMORY_BACKEND: sqlserver
       MSSQL_SERVER: host.docker.internal
@@ -98,6 +100,10 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       APP_AI_BASE_URL: http://ai-service:8001
+      # 与 ai-service 的 AI_INTERNAL_TOKEN 保持一致，backend 调用时自动带 X-Internal-Token
+      APP_AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-dev-internal-token-change-me}
+      # CORS 白名单（前端容器对外端口 5173）
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       APP_UPLOAD_DIR: /app/uploads
       APP_DOCS_DIR: /app/data/docs
       APP_JWT_SECRET: meter-kb-platform-jwt-secret-key-2024-change-in-production

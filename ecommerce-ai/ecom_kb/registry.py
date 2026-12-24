@@ -4,6 +4,7 @@
   1. MCP 服务注册：记录各 MCP Server 的传输方式、端点、协议版本、鉴权方式、
      工具清单与健康状态，支持 TTL 过期剔除；
   2. Agent 集群节点注册：节点上报心跳，按权重/轮询/最少调用选择目标节点；
+     dispatch 选节点前做主动探活（心跳超 TTL 立即摘除并顺延，记录失败转移次数）；
   3. 路由规则：route_key -> strategy（round_robin / weighted_random / least_used）；
   4. 调用日志：内存环形缓冲，供统计与排障，可按需落盘。
 
@@ -51,6 +52,8 @@ class Registry:
         self.routes: dict[str, dict] = {}
         self.call_logs: deque[dict] = deque(maxlen=CLUSTER_LOG_MAX)
         self._rr_cursor: dict[str, int] = {}
+        # 主动探活失败转移计数：dispatch 选节点时因心跳超时被摘除的次数累计
+        self.failover_total = 0
         self.loaded = False
 
     # ==================== 持久化 ====================
@@ -233,6 +236,56 @@ class Registry:
                 if now - last > CLUSTER_HEARTBEAT_TTL and record.get("status") == "UP":
                     record["status"] = "DOWN"
 
+    # -------------------- 主动探活（dispatch 前置健康检查） --------------------
+
+    def is_healthy(self, node: dict, now: float | None = None) -> bool:
+        """节点健康判定：状态 UP 且心跳未超过 CLUSTER_HEARTBEAT_TTL。"""
+        if node.get("status") != "UP":
+            return False
+        last = float(node.get("lastHeartbeat") or 0)
+        return (now if now is not None else _now()) - last <= CLUSTER_HEARTBEAT_TTL
+
+    def _evict_node(self, node: dict, now: float | None = None) -> None:
+        """摘除不可用节点：标记 DOWN 并记录原因（不物理删除，便于追溯）。"""
+        code = node.get("nodeCode", "")
+        now = now if now is not None else _now()
+        last = float(node.get("lastHeartbeat") or 0)
+        reason = (f"heartbeat timeout > {CLUSTER_HEARTBEAT_TTL}s"
+                  if now - last > CLUSTER_HEARTBEAT_TTL else f"status={node.get('status')}")
+        with _lock:
+            record = self.nodes.get(code, node)
+            record["status"] = "DOWN"
+            record["downReason"] = reason
+            record["downAt"] = _ts()
+
+    def _pick_healthy(self, nodes: list[dict], route_key: str,
+                      strategy: str) -> tuple[dict | None, int, list[str]]:
+        """按策略选节点并做健康探测：命中不健康节点则摘除并顺延下一个。
+
+        返回 (节点, 失败转移次数, 被摘除的节点编码列表)；候选全部不可用时节点为 None。
+        """
+        pool = list(nodes)
+        removed: list[str] = []
+        failovers = 0
+        now = _now()
+        while pool:
+            if strategy == "weighted_random":
+                node = self._weighted_random(pool)
+            elif strategy == "least_used":
+                node = self._least_used(pool, route_key)
+            else:
+                node = self._round_robin(pool, route_key)
+            if self.is_healthy(node, now):
+                return node, failovers, removed
+            self._evict_node(node, now)
+            removed.append(str(node.get("nodeCode", "")))
+            failovers += 1
+            with _lock:
+                self.failover_total += 1
+            code = node.get("nodeCode")
+            pool = [n for n in pool if n.get("nodeCode") != code]
+        return None, failovers, removed
+
     # ==================== 路由 ====================
 
     def save_route(self, payload: dict) -> dict:
@@ -267,26 +320,48 @@ class Registry:
             return sorted(self.routes.values(), key=lambda x: x["routeKey"])
 
     def dispatch(self, route_key: str, task: str = "") -> dict:
-        """按路由策略选节点，并记录调用日志。"""
+        """按路由策略选节点（选前做主动探活），并记录调用日志。
+
+        健康检查：心跳超过 CLUSTER_HEARTBEAT_TTL 的节点先摘除（标记 DOWN），再顺延到
+        下一个候选；候选全部不可用时抛出明确错误。摘除次数计入失败转移计数。
+        """
         self._ensure_loaded()
         route = self.routes.get(route_key)
         if route is None or not route.get("enabled", 1):
             raise KeyError(f"路由规则不存在或未启用：{route_key}")
-        candidates = self.list_nodes(agent_role=route.get("agentRole") or None, only_up=True)
-        if not candidates and route.get("fallbackRole"):
-            candidates = self.list_nodes(agent_role=route["fallbackRole"], only_up=True)
-        if not candidates:
-            raise RuntimeError(f"无可用节点，路由：{route_key}")
-
         strategy = route.get("strategy") or CLUSTER_DEFAULT_STRATEGY
-        if strategy == "weighted_random":
-            node = self._weighted_random(candidates)
-        elif strategy == "least_used":
-            node = self._least_used(candidates, route_key)
-        else:
-            node = self._round_robin(candidates, route_key)
+        self._expire_nodes()
 
-        self.record_call(route_key=route_key, node=node, strategy=strategy, task=task)
+        # 候选池：先按主角色探活选节点，全部不可用再回退到 fallbackRole（agentRole 为空表示不限角色）
+        primary = route.get("agentRole") or None
+        fallback = route.get("fallbackRole") or None
+        roles: list[str | None] = [primary]
+        if primary is not None and fallback and fallback != primary:
+            roles.append(fallback)
+
+        node: dict | None = None
+        failovers = 0
+        removed: list[str] = []
+        for role_name in roles:
+            nodes = self.list_nodes(agent_role=role_name)
+            if not nodes:
+                continue
+            picked, skipped, evicted = self._pick_healthy(nodes, route_key, strategy)
+            failovers += skipped
+            removed.extend(evicted)
+            if picked is not None:
+                node = picked
+                break
+        if node is None:
+            raise RuntimeError(
+                f"无可用节点，路由：{route_key}"
+                f"（健康探测失败：已摘除 {failovers} 个不可用节点 "
+                f"[{'、'.join(removed) or '无'}]，心跳 TTL={CLUSTER_HEARTBEAT_TTL}s，"
+                f"agentRole={route.get('agentRole') or 'any'}）"
+            )
+
+        self.record_call(route_key=route_key, node=node, strategy=strategy,
+                         task=task, failovers=failovers)
         return {
             "routeKey": route_key,
             "strategy": strategy,
@@ -294,6 +369,8 @@ class Registry:
             "nodeName": node["nodeName"],
             "endpoint": node["endpoint"],
             "agentRole": node["agentRole"],
+            "failovers": failovers,
+            "removedNodes": removed,
         }
 
     def _round_robin(self, nodes: list[dict], key: str) -> dict:
@@ -317,7 +394,7 @@ class Registry:
 
     def record_call(self, route_key: str, node: dict, strategy: str,
                     task: str = "", success: bool = True,
-                    latency_ms: int = 0, error: str = "") -> dict:
+                    latency_ms: int = 0, error: str = "", failovers: int = 0) -> dict:
         log = {
             "ts": _ts(),
             "routeKey": route_key,
@@ -328,6 +405,7 @@ class Registry:
             "success": 1 if success else 0,
             "latencyMs": latency_ms,
             "error": error,
+            "failovers": failovers,
         }
         with _lock:
             self.call_logs.append(log)
@@ -351,6 +429,7 @@ class Registry:
             "byRole": by_role,
             "calls": len(logs),
             "successRate": round(success * 100.0 / len(logs), 2) if logs else 0.0,
+            "failoverTotal": self.failover_total,
             "routeTotal": len(self.routes),
             "routes": self.list_routes(),
         }

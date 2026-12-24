@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 /** 素材管理增强服务：标签、打标签、授权、AI 生成、检索、概览统计。 */
 @Slf4j
@@ -188,7 +189,11 @@ public class MatService extends ServiceImpl<MatTagMapper, MatTag> {
 
     /** 当前用户可见素材：ALL 或 USER+本人 或 DEPT+本人部门，且未过期。 */
     public List<MaterialAsset> authorizedAssets() {
-        LoginUser user = SecurityUtils.current();
+        return authorizedAssets(SecurityUtils.current());
+    }
+
+    /** 指定用户的可见素材（授权判定与过期过滤的唯一入口，供 Controller 复用）。 */
+    public List<MaterialAsset> authorizedAssets(LoginUser user) {
         Long deptId = parseLongOrNull(user.department());
         List<MatGrant> grants = grantMapper.selectList(new LambdaQueryWrapper<MatGrant>()
                 .and(w -> w.isNull(MatGrant::getExpireTime)
@@ -209,6 +214,11 @@ public class MatService extends ServiceImpl<MatTagMapper, MatTag> {
         return materialAssetMapper.selectList(new LambdaQueryWrapper<MaterialAsset>()
                 .in(MaterialAsset::getId, assetIds)
                 .orderByDesc(MaterialAsset::getId));
+    }
+
+    /** 当前用户可见素材ID集合（用于列表接口的授权过滤）。 */
+    public Set<Long> authorizedAssetIds(LoginUser user) {
+        return authorizedAssets(user).stream().map(MaterialAsset::getId).collect(Collectors.toSet());
     }
 
     // ==================== AI 生成 ====================

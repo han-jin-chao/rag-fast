@@ -1,5 +1,6 @@
 """文档读取 + Milvus 索引生命周期（建 / 载 / 增）。"""
 
+from pathlib import Path
 from time import perf_counter, sleep
 
 from llama_index.core import (
@@ -88,12 +89,29 @@ def split_nodes_with_parents(documents):
     return children
 
 
+def _rel_path(file_path: str) -> str:
+    """文件相对 DOCS_DIR 的 POSIX 路径（如 subdir/xxx.md）。
+
+    跨目录同名文件靠 rel_path 区分；取不到相对路径时退回文件名。
+    """
+    try:
+        return Path(file_path).resolve().relative_to(Path(DOCS_DIR).resolve()).as_posix()
+    except (ValueError, OSError):
+        return Path(file_path).name
+
+
 def load_documents():
-    return SimpleDirectoryReader(
+    documents = SimpleDirectoryReader(
         input_dir=DOCS_DIR,
         recursive=True,
         required_exts=SUPPORTED_EXTS,
     ).load_data()
+    # 写入 rel_path：增量去重 / 列表聚合按此区分跨目录同名文件
+    for doc in documents:
+        file_path = doc.metadata.get("file_path")
+        if file_path:
+            doc.metadata["rel_path"] = _rel_path(file_path)
+    return documents
 
 
 def make_milvus_client(retries: int = 60, delay: float = 2.0) -> MilvusClient:
@@ -186,21 +204,36 @@ def create_or_load_index(rebuild: bool = False) -> VectorStoreIndex:
 
 
 def get_indexed_file_names() -> set[str]:
-    """查询已入库的文件名集合（增量入库时用来去重）。
+    """查询已入库文件的去重键集合（增量入库时用来去重）。
 
-    Milvus 不支持 GROUP BY，查出所有节点的 file_name 后在 Python 端用 set 去重。
+    去重键优先用 rel_path（跨目录同名文件可区分），旧数据没有 rel_path 时
+    回退用 file_name。Milvus 不支持 GROUP BY，循环分页查全量后在 Python 端去重。
     """
     client = make_milvus_client()
     try:
         if not client.has_collection(collection_name=MILVUS_COLLECTION):
             return set()
-        rows = client.query(
-            collection_name=MILVUS_COLLECTION,
-            filter="",
-            output_fields=["file_name"],
-            limit=INDEXED_FILES_QUERY_LIMIT,
-        )
-        return {r["file_name"] for r in rows if r.get("file_name")}
+        keys: set[str] = set()
+        page_size = INDEXED_FILES_QUERY_LIMIT
+        offset = 0
+        while True:
+            rows = client.query(
+                collection_name=MILVUS_COLLECTION,
+                filter="",
+                output_fields=["file_name", "rel_path"],
+                limit=page_size,
+                offset=offset,
+            )
+            if not rows:
+                break
+            for r in rows:
+                key = r.get("rel_path") or r.get("file_name")
+                if key:
+                    keys.add(key)
+            if len(rows) < page_size:
+                break
+            offset += page_size
+        return keys
     finally:
         client.close()
 
@@ -211,7 +244,9 @@ def add_new_documents(index: VectorStoreIndex) -> None:
     print(f"已入库 {len(existing)} 个文件，扫描 {DOCS_DIR}...", flush=True)
 
     new_docs = [
-        d for d in load_documents() if d.metadata.get("file_name") not in existing
+        d
+        for d in load_documents()
+        if (d.metadata.get("rel_path") or d.metadata.get("file_name")) not in existing
     ]
     if not new_docs:
         print("没有新文档需要添加。")
@@ -219,7 +254,7 @@ def add_new_documents(index: VectorStoreIndex) -> None:
 
     print(f"发现 {len(new_docs)} 个新文档：")
     for doc in new_docs:
-        print(f"  - {doc.metadata.get('file_name')}")
+        print(f"  - {doc.metadata.get('rel_path') or doc.metadata.get('file_name')}")
 
     t0 = perf_counter()
     nodes = split_nodes_with_parents(new_docs)

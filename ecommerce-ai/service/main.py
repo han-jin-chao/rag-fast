@@ -38,6 +38,7 @@ from ecom_kb.observability import install_metrics_middleware, setup_tracing
 
 from .app_state import state
 from .routers import benchmark, catalog, chat, eval, metrics, ops, quality, registry
+from .security import InternalAuthMiddleware
 
 
 @asynccontextmanager
@@ -65,6 +66,9 @@ app.include_router(eval.router)
 app.include_router(metrics.router)
 app.include_router(benchmark.router)
 app.include_router(quality.router)
+
+# 内部鉴权：AI_INTERNAL_TOKEN 非空时，非白名单请求需带 X-Internal-Token / Bearer（纯 ASGI，兼容 SSE）
+app.add_middleware(InternalAuthMiddleware)
 
 # 可观测性：HTTP 请求总数 / 错误数中间件（纯 ASGI，兼容 SSE 流式）
 install_metrics_middleware(app)

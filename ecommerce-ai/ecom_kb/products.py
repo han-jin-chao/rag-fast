@@ -1,7 +1,12 @@
-"""电商领域静态数据底座：商品 / 素材 / 销售对话样例。
+"""电商领域数据底座：商品 / 素材 / 销售对话样例（SQLite 持久化）。
 
-骨架阶段用内存数据（不接数据库），让四个 Agent 与 MCP 工具有真实可调用的数据。
-后续可平滑替换为 SQL Server 表 / 电商中台接口，调用方无需改动。
+骨架阶段用内存数据；本模块在保留内存兜底的前提下，把领域数据落库到
+`data/products.db`（表 products / materials / sales_logs）：
+
+  · 启动时 init_db()：建表；库为空则用内置示例数据播种；随后载入内存缓存；
+  · query_product / search_material / list_sales_logs 从内存缓存读（缓存由 DB 载入）；
+  · DB 不可用时自动回退到内置内存数据，保证服务可运行；
+  · reload() 从 DB 重新载入缓存（供 /api/catalog/reload 调用）。
 
 数据结构：
   Product   商品（型号 / 类别 / 参数 / 价格 / 库存 / 交期 / 资质）
@@ -11,7 +16,12 @@
 
 from __future__ import annotations
 
+import copy
+import json
+import sqlite3
+import threading
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 
 @dataclass
@@ -52,9 +62,9 @@ class SalesLog:
 
 
 # --------------------------------------------------------------------------- #
-# 内置示例数据（工业品 / 电表行业，便于与项目A 知识库形成上下游呼应）
+# 内置示例数据（工业品 / 电表行业）：DB 为空时播种；DB 不可用时作为内存兜底
 # --------------------------------------------------------------------------- #
-PRODUCTS: dict[str, Product] = {
+_SEED_PRODUCTS: dict[str, Product] = {
     "DTZ1352": Product(
         model="DTZ1352",
         category="三相智能电能表",
@@ -87,7 +97,7 @@ PRODUCTS: dict[str, Product] = {
     ),
 }
 
-MATERIALS: dict[str, Material] = {
+_SEED_MATERIALS: dict[str, Material] = {
     "m-datasheet-dtz1352": Material(
         mid="m-datasheet-dtz1352",
         model="DTZ1352",
@@ -114,7 +124,7 @@ MATERIALS: dict[str, Material] = {
     ),
 }
 
-SALES_LOGS: dict[str, SalesLog] = {
+_SEED_SALES_LOGS: dict[str, SalesLog] = {
     "s-001": SalesLog(
         sid="s-001",
         customer="某电力物资公司·张工",
@@ -139,15 +149,204 @@ SALES_LOGS: dict[str, SalesLog] = {
     ),
 }
 
+# 运行时内存缓存：启动 / reload 时由 DB 载入；DB 不可用时即内置数据（兜底）。
+# 用 deepcopy 隔离种子与工作副本，避免 sync_product_spec 等写回污染播种源。
+PRODUCTS: dict[str, Product] = copy.deepcopy(_SEED_PRODUCTS)
+MATERIALS: dict[str, Material] = copy.deepcopy(_SEED_MATERIALS)
+SALES_LOGS: dict[str, SalesLog] = copy.deepcopy(_SEED_SALES_LOGS)
 
+
+# --------------------------------------------------------------------------- #
+# SQLite 持久化（data/products.db）
+# --------------------------------------------------------------------------- #
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "products.db"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS products (
+    model      TEXT PRIMARY KEY,
+    category   TEXT NOT NULL,
+    specs      TEXT NOT NULL,
+    price      REAL NOT NULL,
+    stock      INTEGER NOT NULL,
+    lead_time  TEXT NOT NULL,
+    certs      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS materials (
+    mid      TEXT PRIMARY KEY,
+    model    TEXT NOT NULL,
+    kind     TEXT NOT NULL,
+    title    TEXT NOT NULL,
+    content  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sales_logs (
+    sid       TEXT PRIMARY KEY,
+    customer  TEXT NOT NULL,
+    sales     TEXT NOT NULL,
+    turns     TEXT NOT NULL
+);
+"""
+
+_db_lock = threading.RLock()
+_db_state = "init"        # init | ready | failed
+_db_error: str | None = None
+
+
+def _connect() -> sqlite3.Connection:
+    """打开 SQLite 连接（自动建目录），行以 sqlite3.Row 返回。"""
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=5)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _seed_if_empty(conn: sqlite3.Connection) -> dict:
+    """逐表判断：表为空则用内置示例数据播种（幂等）。返回各表播种条数。"""
+    seeded = {"products": 0, "materials": 0, "salesLogs": 0}
+    if conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0:
+        for p in _SEED_PRODUCTS.values():
+            conn.execute(
+                "INSERT INTO products(model, category, specs, price, stock, lead_time, certs)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (p.model, p.category, json.dumps(p.specs, ensure_ascii=False),
+                 float(p.price), int(p.stock), p.lead_time,
+                 json.dumps(p.certs, ensure_ascii=False)),
+            )
+        seeded["products"] = len(_SEED_PRODUCTS)
+    if conn.execute("SELECT COUNT(*) FROM materials").fetchone()[0] == 0:
+        for m in _SEED_MATERIALS.values():
+            conn.execute(
+                "INSERT INTO materials(mid, model, kind, title, content) VALUES(?,?,?,?,?)",
+                (m.mid, m.model, m.kind, m.title, m.content),
+            )
+        seeded["materials"] = len(_SEED_MATERIALS)
+    if conn.execute("SELECT COUNT(*) FROM sales_logs").fetchone()[0] == 0:
+        for s in _SEED_SALES_LOGS.values():
+            conn.execute(
+                "INSERT INTO sales_logs(sid, customer, sales, turns) VALUES(?,?,?,?)",
+                (s.sid, s.customer, s.sales, json.dumps(s.turns, ensure_ascii=False)),
+            )
+        seeded["salesLogs"] = len(_SEED_SALES_LOGS)
+    conn.commit()
+    return seeded
+
+
+def _load_into_cache(conn: sqlite3.Connection) -> dict:
+    """从 DB 载入到内存缓存（原地替换，保持外部已持有的 dict 引用有效）。"""
+    products: dict[str, Product] = {}
+    for row in conn.execute("SELECT * FROM products"):
+        products[row["model"]] = Product(
+            model=row["model"], category=row["category"],
+            specs=json.loads(row["specs"]), price=float(row["price"]),
+            stock=int(row["stock"]), lead_time=row["lead_time"],
+            certs=json.loads(row["certs"]),
+        )
+    materials: dict[str, Material] = {}
+    for row in conn.execute("SELECT * FROM materials"):
+        materials[row["mid"]] = Material(
+            mid=row["mid"], model=row["model"], kind=row["kind"],
+            title=row["title"], content=row["content"],
+        )
+    sales_logs: dict[str, SalesLog] = {}
+    for row in conn.execute("SELECT * FROM sales_logs"):
+        sales_logs[row["sid"]] = SalesLog(
+            sid=row["sid"], customer=row["customer"], sales=row["sales"],
+            turns=json.loads(row["turns"]),
+        )
+    PRODUCTS.clear()
+    PRODUCTS.update(products)
+    MATERIALS.clear()
+    MATERIALS.update(materials)
+    SALES_LOGS.clear()
+    SALES_LOGS.update(sales_logs)
+    return {"products": len(products), "materials": len(materials),
+            "salesLogs": len(sales_logs)}
+
+
+def init_db() -> dict:
+    """建表 + 空库播种 + 载入内存缓存。DB 不可用时返回 ok=False 并保留内存兜底。"""
+    global _db_state, _db_error
+    try:
+        conn = _connect()
+    except Exception as exc:  # noqa: BLE001 连不上 DB → 内存兜底
+        _db_state = "failed"
+        _db_error = str(exc)
+        return {"ok": False, "db": str(DB_PATH), "error": str(exc),
+                "counts": {"products": len(PRODUCTS), "materials": len(MATERIALS),
+                           "salesLogs": len(SALES_LOGS)}}
+    try:
+        conn.executescript(_SCHEMA)
+        conn.commit()
+        seeded = _seed_if_empty(conn)
+        counts = _load_into_cache(conn)
+        _db_state = "ready"
+        _db_error = None
+        return {"ok": True, "db": str(DB_PATH), "seeded": seeded, "counts": counts}
+    except Exception as exc:  # noqa: BLE001 DB 不可用 → 保留内存兜底
+        _db_state = "failed"
+        _db_error = str(exc)
+        return {"ok": False, "db": str(DB_PATH), "error": str(exc),
+                "counts": {"products": len(PRODUCTS), "materials": len(MATERIALS),
+                           "salesLogs": len(SALES_LOGS)}}
+    finally:
+        conn.close()
+
+
+def _ensure_ready() -> None:
+    """首次访问时惰性初始化（线程安全，仅一次）；DB 失败则保持内存兜底。"""
+    global _db_state
+    if _db_state != "init":
+        return
+    with _db_lock:
+        if _db_state == "init":
+            try:
+                init_db()
+            except Exception as exc:  # noqa: BLE001 任何异常都不影响查询
+                _db_state = "failed"
+                _db_error = str(exc)
+
+
+def reload() -> dict:
+    """从 DB 重新载入领域数据到内存缓存（供 /api/catalog/reload 调用）。"""
+    global _db_state
+    with _db_lock:
+        try:
+            conn = _connect()
+        except Exception as exc:  # noqa: BLE001
+            _db_state = "failed"
+            return {"ok": False, "db": str(DB_PATH), "error": str(exc)}
+        try:
+            conn.executescript(_SCHEMA)
+            conn.commit()
+            counts = _load_into_cache(conn)
+            _db_state = "ready"
+            return {"ok": True, "db": str(DB_PATH), **counts}
+        except Exception as exc:  # noqa: BLE001
+            _db_state = "failed"
+            return {"ok": False, "db": str(DB_PATH), "error": str(exc)}
+        finally:
+            conn.close()
+
+
+def db_status() -> dict:
+    """返回落库状态（供运维 / 排查）。"""
+    return {"db": str(DB_PATH), "state": _db_state, "error": _db_error,
+            "products": len(PRODUCTS), "materials": len(MATERIALS),
+            "salesLogs": len(SALES_LOGS)}
+
+
+# --------------------------------------------------------------------------- #
+# 查询接口（读内存缓存；缓存由 DB 载入，DB 不可用时回退内置数据）
+# --------------------------------------------------------------------------- #
 def query_product(model: str) -> dict | None:
     """按型号查商品，不存在返回 None。"""
-    p = PRODUCTS.get(model.upper())
+    _ensure_ready()
+    p = PRODUCTS.get((model or "").upper())
     return p.to_dict() if p else None
 
 
 def search_material(keyword: str) -> list[dict]:
     """按关键词模糊检索素材（标题/内容/型号），返回素材字典列表。"""
+    _ensure_ready()
     kw = (keyword or "").lower()
     if not kw:
         return [m.to_dict() for m in MATERIALS.values()]
@@ -161,6 +360,7 @@ def search_material(keyword: str) -> list[dict]:
 
 def list_sales_logs() -> list[dict]:
     """列出全部销售对话记录（供销售考核 Agent 使用）。"""
+    _ensure_ready()
     return [s.to_dict() for s in SALES_LOGS.values()]
 
 
@@ -168,6 +368,13 @@ __all__ = [
     "Product",
     "Material",
     "SalesLog",
+    "PRODUCTS",
+    "MATERIALS",
+    "SALES_LOGS",
+    "DB_PATH",
+    "init_db",
+    "reload",
+    "db_status",
     "query_product",
     "search_material",
     "list_sales_logs",

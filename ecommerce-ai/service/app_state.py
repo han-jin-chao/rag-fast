@@ -36,6 +36,14 @@ class AppState:
     async def startup(self, project_root: Path) -> None:
         setup_llm()
         setup_embed()
+        # 领域数据落库：建表 + 空库播种 + 载入内存缓存（失败走内存兜底）
+        try:
+            from ecom_kb.products import init_db
+
+            catalog = init_db()
+            print(f"  [Catalog] 领域数据落库：{catalog.get('counts')}", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"  [Catalog] 领域数据落库失败（走内存兜底）：{exc}", flush=True)
         self.index = create_or_load_index()
         self.checkpointer, self.memory = self._exit_stack.enter_context(
             open_checkpointer_and_memory()

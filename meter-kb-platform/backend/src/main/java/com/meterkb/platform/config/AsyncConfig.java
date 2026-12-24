@@ -18,7 +18,12 @@ public class AsyncConfig implements AsyncConfigurer {
 
     @Bean
     public WebClient webClient(AppProperties props) {
-        return WebClient.builder().baseUrl(props.getAiBaseUrl()).build();
+        WebClient.Builder builder = WebClient.builder().baseUrl(props.getAiBaseUrl());
+        String token = props.getAiInternalToken();
+        if (token != null && !token.isBlank()) {
+            builder.defaultHeader("X-Internal-Token", token);
+        }
+        return builder.build();
     }
 
     /** 通用异步线程池：核心 4、最大 8、队列 200，满了由调用线程自己执行（不丢任务） */

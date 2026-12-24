@@ -12,7 +12,13 @@ public class AsyncConfig {
 
     @Bean
     public WebClient webClient(AppProperties props) {
-        return WebClient.builder().baseUrl(props.getAiBaseUrl()).build();
+        WebClient.Builder builder = WebClient.builder().baseUrl(props.getAiBaseUrl());
+        String internalToken = props.getAiInternalToken();
+        if (internalToken != null && !internalToken.isBlank()) {
+            // AI 服务内部鉴权：携带共享密钥，避免被 401 拦截
+            builder.defaultHeader("X-Internal-Token", internalToken);
+        }
+        return builder.build();
     }
 
     @Bean(name = "taskExecutor")

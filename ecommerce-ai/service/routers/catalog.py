@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from ecom_kb.products import list_sales_logs, search_material
+from ecom_kb.products import db_status, list_sales_logs, reload, search_material
 from ecom_kb.tools import query_product_tool
 from ..schemas import MaterialQuery, ProductQuery
 
@@ -31,3 +31,15 @@ def list_materials() -> dict:
 @router.get("/sales-logs")
 def sales_logs() -> dict:
     return {"ok": True, "count": len(list_sales_logs()), "items": list_sales_logs()}
+
+
+@router.post("/reload")
+def reload_catalog() -> dict:
+    """从 SQLite（data/products.db）重新载入领域数据到内存缓存。"""
+    return reload()
+
+
+@router.get("/status")
+def catalog_status() -> dict:
+    """返回领域数据落库状态（DB 路径 / 状态 / 各表条数）。"""
+    return {"ok": True, **db_status()}

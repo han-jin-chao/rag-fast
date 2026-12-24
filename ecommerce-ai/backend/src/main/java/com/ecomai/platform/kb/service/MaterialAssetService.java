@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -20,9 +21,19 @@ import java.util.Map;
 public class MaterialAssetService extends ServiceImpl<MaterialAssetMapper, MaterialAsset> {
 
     public PageResult<MaterialAsset> page(String keyword, String category, int page, int size) {
+        return page(keyword, category, page, size, null);
+    }
+
+    /** 带授权过滤的分页：assetIds 为 null 表示不过滤（管理员），否则只返回该集合内的素材。 */
+    public PageResult<MaterialAsset> page(String keyword, String category, int page, int size,
+                                          Collection<Long> assetIds) {
+        if (assetIds != null && assetIds.isEmpty()) {
+            return PageResult.of(List.of(), 0);
+        }
         LambdaQueryWrapper<MaterialAsset> wrapper = new LambdaQueryWrapper<MaterialAsset>()
                 .like(keyword != null && !keyword.isBlank(), MaterialAsset::getTitle, keyword)
                 .eq(category != null && !category.isBlank(), MaterialAsset::getCategory, category)
+                .in(assetIds != null, MaterialAsset::getId, assetIds)
                 .orderByDesc(MaterialAsset::getId);
         Page<MaterialAsset> result = page(new Page<>(page, size), wrapper);
         return PageResult.of(result.getRecords(), result.getTotal());

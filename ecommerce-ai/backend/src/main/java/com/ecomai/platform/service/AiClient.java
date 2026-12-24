@@ -2,9 +2,15 @@ package com.ecomai.platform.service;
 
 import com.ecomai.platform.common.BusinessException;
 import com.ecomai.platform.config.AppProperties;
+import com.ecomai.platform.config.ResilienceConfig;
 import com.ecomai.platform.security.LoginUser;
 import com.ecomai.platform.security.SecurityUtils;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.decorators.Decorators;
+import io.github.resilience4j.ratelimiter.RateLimiter;
+import io.github.resilience4j.retry.Retry;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
@@ -18,6 +24,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * 对 ecom_kb AI 服务（FastAPI，默认 8002）的 WebClient 封装。
@@ -29,14 +36,37 @@ public class AiClient {
 
     private final WebClient webClient;
     private final AppProperties props;
+    private final CircuitBreaker circuitBreaker;
+    private final RateLimiter rateLimiter;
+    private final Retry retry;
 
-    public AiClient(WebClient webClient, AppProperties props) {
+    public AiClient(WebClient webClient,
+                    AppProperties props,
+                    @Qualifier(ResilienceConfig.CB_AI_CLIENT) CircuitBreaker circuitBreaker,
+                    @Qualifier(ResilienceConfig.RL_AI_CLIENT) RateLimiter rateLimiter,
+                    @Qualifier(ResilienceConfig.RETRY_AI_CLIENT) Retry retry) {
         this.webClient = webClient;
         this.props = props;
+        this.circuitBreaker = circuitBreaker;
+        this.rateLimiter = rateLimiter;
+        this.retry = retry;
     }
 
     public String baseUrl() {
         return props.getAiBaseUrl();
+    }
+
+    /**
+     * 可靠性装饰：限流（20/s）→ 熔断（失败率 50% / 慢调用 70%）→ 重试（最多 3 次，指数退避）。
+     * 重试放在最外层，保证每次重试都重新经过熔断器计数。
+     */
+    private <T> T resilient(Supplier<T> supplier) {
+        return Decorators.ofSupplier(supplier)
+                .withRateLimiter(rateLimiter)
+                .withCircuitBreaker(circuitBreaker)
+                .withRetry(retry)
+                .decorate()
+                .get();
     }
 
     private WebClient.RequestBodySpec post(String path) {
@@ -85,40 +115,41 @@ public class AiClient {
                 .filter(data -> !data.isEmpty());
     }
 
-    /** 普通 JSON 调用。 */
+    /** 普通 JSON 调用（受熔断 / 限流 / 重试保护）。 */
     public Map<String, Object> getJson(String path) {
         try {
-            Map<?, ?> raw = get(path).retrieve().bodyToMono(Map.class)
-                    .block(Duration.ofSeconds(30));
+            Map<?, ?> raw = resilient(() -> get(path).retrieve().bodyToMono(Map.class)
+                    .block(Duration.ofSeconds(30)));
             return raw == null ? Map.of() : new HashMap<>((Map<String, Object>) raw);
         } catch (Exception e) {
             throw new BusinessException(502, "调用 AI 服务失败：" + e.getMessage());
         }
     }
 
+    /** 普通 JSON 调用（受熔断 / 限流 / 重试保护）。 */
     public Map<String, Object> postJson(String path, Map<String, Object> body) {
         try {
-            Map<?, ?> raw = post(path)
+            Map<?, ?> raw = resilient(() -> post(path)
                     .contentType(MediaType.APPLICATION_JSON)
                     .bodyValue(body)
                     .retrieve()
                     .bodyToMono(Map.class)
-                    .block(Duration.ofSeconds(60));
+                    .block(Duration.ofSeconds(60)));
             return raw == null ? Map.of() : new HashMap<>((Map<String, Object>) raw);
         } catch (Exception e) {
             throw new BusinessException(502, "调用 AI 服务失败：" + e.getMessage());
         }
     }
 
-    /** 文件上传到 AI 服务。 */
+    /** 文件上传到 AI 服务（受熔断 / 限流 / 重试保护）。 */
     public Map<String, Object> upload(String path, String filename, Resource resource, String contentType) {
         try {
-            Map<?, ?> raw = post(path)
+            Map<?, ?> raw = resilient(() -> post(path)
                     .contentType(MediaType.MULTIPART_FORM_DATA)
                     .bodyValue(Map.of("file", resource))
                     .retrieve()
                     .bodyToMono(Map.class)
-                    .block(Duration.ofMinutes(2));
+                    .block(Duration.ofMinutes(2)));
             return raw == null ? Map.of() : new HashMap<>((Map<String, Object>) raw);
         } catch (Exception e) {
             throw new BusinessException(502, "上传 AI 服务失败：" + e.getMessage());

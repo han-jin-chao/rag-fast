@@ -118,6 +118,64 @@ def format_retrieved_nodes(nodes: list[NodeWithScore]) -> str:
     return "\n\n----\n\n".join(parts)
 
 
+def _node_char_span(node, meta: dict):
+    """取节点在原文档中的字符偏移区间，优先 start_char_idx/end_char_idx。
+
+    兼容 SentenceSplitter 写入的 start_char_offset/end_char_offset（属性或 metadata）。
+    取不到时返回 (None, None)。
+    """
+
+    def _pick(attr: str, meta_key: str):
+        val = getattr(node, attr, None)
+        if val is None:
+            val = meta.get(meta_key)
+        return val
+
+    start = _pick("start_char_idx", "start_char_idx")
+    if start is None:
+        start = _pick("start_char_offset", "start_char_offset")
+    end = _pick("end_char_idx", "end_char_idx")
+    if end is None:
+        end = _pick("end_char_offset", "end_char_offset")
+    return start, end
+
+
+def structured_sources(nodes: list[NodeWithScore], top_k: int = 5) -> list[dict]:
+    """把检索命中的节点转成前端可渲染的结构化来源列表。
+
+    每项字段：
+      · file        命中文件名（metadata.file_name）
+      · chunk_id    节点 id（node.id_ / node_id，回退 metadata.id）
+      · score       相关性分数（精排 / RRF），无则 None
+      · snippet     节点文本前 120 字摘要
+      · char_start  节点在原文档起始字符偏移（无则 None）
+      · char_end    节点在原文档结束字符偏移（无则 None）
+
+    按 score 降序，最多返回 top_k 条。
+    """
+    items: list[dict] = []
+    for n in nodes or []:
+        node = getattr(n, "node", n)
+        meta = _node_meta(n)
+        text = getattr(node, "text", "") or ""
+        score = getattr(n, "score", None)
+        start, end = _node_char_span(node, meta)
+        items.append(
+            {
+                "file": meta.get("file_name", "未知"),
+                "chunk_id": getattr(node, "id_", None)
+                or getattr(node, "node_id", None)
+                or meta.get("id"),
+                "score": float(score) if score is not None else None,
+                "snippet": text[:120],
+                "char_start": start,
+                "char_end": end,
+            }
+        )
+    items.sort(key=lambda s: (s["score"] is not None, s["score"] or 0.0), reverse=True)
+    return items[:top_k]
+
+
 def _ensure_file_coverage(
     nodes: list[NodeWithScore], top_n: int
 ) -> list[NodeWithScore]:

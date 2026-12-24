@@ -9,6 +9,7 @@ import time
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
+from ecom_kb import usage
 from ecom_kb.observability import observe_ttft
 
 from ..app_state import state
@@ -44,6 +45,7 @@ async def _single_stream(req: ChatRequest):
     sentinel = object()
     ttft_start = time.perf_counter()
     ttft_recorded = False
+    usage_start = time.time()
 
     def _produce() -> None:
         try:
@@ -79,12 +81,13 @@ async def _single_stream(req: ChatRequest):
                 ttft_recorded = True
             answer += str(content)
             yield _sse("token", {"content": str(content)})
-    yield _sse("done", {"answer": answer})
+    yield _sse("done", {"answer": answer, "usage": usage.since(usage_start)})
 
 
 async def _multi_stream(req: ChatRequest):
     from ecom_kb.multiagent.core import new_run_state, set_event_sink
 
+    usage_start = time.time()
     events: list = []
     set_event_sink(events)
     try:
@@ -95,7 +98,7 @@ async def _multi_stream(req: ChatRequest):
         set_event_sink(None)
     for e in events:
         yield _sse("event", e)
-    yield _sse("done", {"answer": result.get("answer") or ""})
+    yield _sse("done", {"answer": result.get("answer") or "", "usage": usage.since(usage_start)})
 
 
 async def _multi_stream_live(req: ChatRequest):
@@ -109,6 +112,7 @@ async def _multi_stream_live(req: ChatRequest):
     loop = asyncio.get_running_loop()
     q: asyncio.Queue = asyncio.Queue()
     sentinel = object()
+    usage_start = time.time()
 
     class _QueueSink:
         """把 core 的 _emit 事件线程安全地投递到事件循环队列。"""
@@ -146,4 +150,4 @@ async def _multi_stream_live(req: ChatRequest):
         set_event_sink(None)
         if not task.done():
             task.cancel()
-    yield _sse("done", {"answer": answer})
+    yield _sse("done", {"answer": answer, "usage": usage.since(usage_start)})

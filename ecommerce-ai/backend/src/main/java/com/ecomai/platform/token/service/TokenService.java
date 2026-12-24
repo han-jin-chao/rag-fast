@@ -7,6 +7,7 @@ import com.ecomai.platform.common.PageResult;
 import com.ecomai.platform.dto.Requests;
 import com.ecomai.platform.security.LoginUser;
 import com.ecomai.platform.security.SecurityUtils;
+import com.ecomai.platform.service.AiClient;
 import com.ecomai.platform.system.entity.SysUser;
 import com.ecomai.platform.system.mapper.SysUserMapper;
 import com.ecomai.platform.token.entity.TokenQuota;
@@ -34,6 +35,12 @@ public class TokenService {
     private final TokenQuotaMapper quotaMapper;
     private final TokenUsageMapper usageMapper;
     private final SysUserMapper userMapper;
+    private final AiClient aiClient;
+
+    /** 从 AI 服务拉取 token 用量汇总（GET /api/usage/summary，按模型 / 会话）。 */
+    public Map<String, Object> pullAiUsage() {
+        return aiClient.getJson("/api/usage/summary");
+    }
 
     /** 当前用户配额状态：总额、已用、剩余、今日用量。 */
     public Map<String, Object> myStatus() {
