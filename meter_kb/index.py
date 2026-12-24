@@ -12,8 +12,9 @@ from llama_index.core import (
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.vector_stores.milvus import MilvusVectorStore
 from llama_index.vector_stores.milvus.utils import BM25BuiltInFunction
-from pymilvus import MilvusClient
+from pymilvus import DataType, MilvusClient
 
+from . import versioning
 from .config import (
     CHUNK_OVERLAP,
     CHUNK_SIZE,
@@ -40,12 +41,12 @@ def _node_span(node) -> tuple[int | None, int | None]:
     return start, end
 
 
-def split_nodes_with_parents(documents):
+def split_nodes_with_parents(documents, version: str | None = None):
     """双层切块（子母索引）：母块 = 大上下文，子块 = 检索单元。
 
     检索时命中的是子块；对话时把子块所属母块（更大上下文）喂给模型，
     兼顾「检索精度」与「上下文完整性」。子块 metadata 记录：
-      parent_id / parent_text / parent_index。
+      parent_id / parent_text / parent_index / version。
     """
     parent_splitter = SentenceSplitter(
         chunk_size=PARENT_CHILD["chunk_size"], chunk_overlap=0
@@ -64,6 +65,8 @@ def split_nodes_with_parents(documents):
 
     parent_seq: dict[str, int] = {}
     for c in children:
+        # 版本标签：检索按此过滤，回滚 / 清理按此定位
+        c.metadata["version"] = version if version else ""
         fn = c.metadata.get("file_name", "")
         plist = parents_by_doc.get(fn, [])
         cs, _ = _node_span(c)
@@ -156,15 +159,121 @@ def make_vector_store(overwrite: bool = False) -> MilvusVectorStore:
     )
 
 
-def create_or_load_index(rebuild: bool = False) -> VectorStoreIndex:
+def _add_version_field(client: MilvusClient) -> None:
+    """在 meter_docs 上新增 version 字段（VARCHAR, max_length=64, nullable, default=''）。
+
+    不同 pymilvus 版本方法名不同：优先 add_collection_field，回退 add_field。
+    """
+    kwargs = dict(
+        collection_name=MILVUS_COLLECTION,
+        field_name="version",
+        max_length=64,
+        nullable=True,
+        default_value="",
+    )
+    if hasattr(client, "add_collection_field"):
+        client.add_collection_field(data_type=DataType.VARCHAR, **kwargs)
+    elif hasattr(client, "add_field"):
+        client.add_field(field_type=DataType.VARCHAR, **kwargs)
+    else:
+        raise AttributeError("MilvusClient 不支持新增字段（无 add_collection_field / add_field）")
+
+
+def ensure_version_field() -> dict:
+    """确保 meter_docs 有 version 字段；返回报告 dict。
+
+    字段 schema：VARCHAR, max_length=64, nullable=True, default_value=''。
+    若新增字段不被支持，则重建 collection（overwrite=True）后重试，并在报告说明。
+    """
+    report = {"field_present": False, "added": False, "rebuilt": False, "message": ""}
+    client = make_milvus_client()
+    try:
+        if not client.has_collection(collection_name=MILVUS_COLLECTION):
+            report["message"] = f"集合 {MILVUS_COLLECTION} 不存在，无需处理"
+            return report
+        names = {
+            f.get("name")
+            for f in client.describe_collection(collection_name=MILVUS_COLLECTION).get("fields", [])
+        }
+        if "version" in names:
+            report["field_present"] = True
+            report["message"] = "version 字段已存在"
+            return report
+        try:
+            _add_version_field(client)
+            report["added"] = True
+            report["field_present"] = True
+            report["message"] = "已新增 version 字段（VARCHAR/64, nullable, default=''）"
+            print(f"  [版本] {report['message']}", flush=True)
+            return report
+        except Exception as exc:  # noqa: BLE001 新增字段失败 → 回退重建
+            print(f"  [版本] 新增 version 字段失败（{exc}），回退重建 collection...", flush=True)
+            report["rebuilt"] = True
+            report["message"] = f"新增字段失败（{exc}），已重建 collection"
+            make_vector_store(overwrite=True)
+            try:
+                _add_version_field(client)
+                report["added"] = True
+                report["field_present"] = True
+                report["message"] += "；重建后新增 version 字段成功"
+            except Exception as exc2:  # noqa: BLE001
+                report["message"] += f"；重建后新增字段仍失败（{exc2}）"
+            print(f"  [版本] {report['message']}", flush=True)
+            return report
+    finally:
+        client.close()
+
+
+def _count_version_chunks(version: str) -> int:
+    """统计某版本已写入的 chunk 数（Milvus 不支持 GROUP BY，分页查回计数）。"""
+    if not version:
+        return 0
+    client = make_milvus_client()
+    try:
+        if not client.has_collection(collection_name=MILVUS_COLLECTION):
+            return 0
+        expr = f'version == "{version}"'
+        total = 0
+        offset = 0
+        while True:
+            rows = client.query(
+                collection_name=MILVUS_COLLECTION,
+                filter=expr,
+                output_fields=["id"],
+                limit=INDEXED_FILES_QUERY_LIMIT,
+                offset=offset,
+            )
+            if not rows:
+                break
+            total += len(rows)
+            if len(rows) < INDEXED_FILES_QUERY_LIMIT:
+                break
+            offset += INDEXED_FILES_QUERY_LIMIT
+        return total
+    finally:
+        client.close()
+
+
+def create_or_load_index(
+    rebuild: bool = False, version: str | None = None, force: bool = False
+) -> VectorStoreIndex:
+    """建 / 载向量索引。
+
+    :param rebuild: True=覆盖重建（overwrite，旧数据被清掉，用于 CLI --rebuild-index）。
+    :param version: 写入块携带的版本号；为空时取 active 版本，再退化为新建版本号。
+    :param force: True=强制走写入路径（不覆盖旧数据），用于版本全量重建（旧版本保留可回滚）。
+    """
     client = make_milvus_client()
     try:
         exists = client.has_collection(collection_name=MILVUS_COLLECTION)
-        if exists and not rebuild:
+        if exists and not rebuild and not force:
             print(f"加载已有向量索引：{MILVUS_COLLECTION}", flush=True)
             return VectorStoreIndex.from_vector_store(
                 make_vector_store(), embed_model=Settings.embed_model
             )
+
+        # 写入路径：确定本次写入的版本号（入参 → active → 新建）
+        version = version or versioning.get_active_version() or versioning.new_version()
 
         print(f"读取 {DOCS_DIR} 文档...", flush=True)
         t0 = perf_counter()
@@ -179,7 +288,7 @@ def create_or_load_index(rebuild: bool = False) -> VectorStoreIndex:
             flush=True,
         )
         t0 = perf_counter()
-        nodes = split_nodes_with_parents(documents)
+        nodes = split_nodes_with_parents(documents, version=version)
         print(f"切分完成：{len(nodes)} 子块（含母块上下文），用时 {perf_counter() - t0:.1f}s", flush=True)
 
         print(f"向量化 {len(nodes)} 块（{EMBEDDING_MODEL}）...", flush=True)
@@ -187,6 +296,8 @@ def create_or_load_index(rebuild: bool = False) -> VectorStoreIndex:
         storage = StorageContext.from_defaults(
             vector_store=make_vector_store(overwrite=rebuild)
         )
+        # 集合已建 / 重建，补 version 字段（overwrite 会重建集合，必须在其后执行）
+        ensure_version_field()
         index = VectorStoreIndex(
             nodes,
             storage_context=storage,
@@ -195,7 +306,7 @@ def create_or_load_index(rebuild: bool = False) -> VectorStoreIndex:
             insert_batch_size=64,
         )
         print(
-            f"写入完成：{MILVUS_COLLECTION}，用时 {perf_counter() - t0:.1f}s",
+            f"写入完成：{MILVUS_COLLECTION}（version={version}），用时 {perf_counter() - t0:.1f}s",
             flush=True,
         )
         return index
@@ -238,8 +349,13 @@ def get_indexed_file_names() -> set[str]:
         client.close()
 
 
-def add_new_documents(index: VectorStoreIndex) -> None:
-    """增量入库：只向量化并追加 data/docs 里尚未入库的新文档，不动旧数据。"""
+def add_new_documents(index: VectorStoreIndex, version: str | None = None) -> None:
+    """增量入库：只向量化并追加 data/docs 里尚未入库的新文档，不动旧数据。
+
+    新块带 version（默认取当前 active 版本）；无 active 版本时 version 为空串。
+    """
+    version = version or versioning.get_active_version()
+    ensure_version_field()
     existing = get_indexed_file_names()
     print(f"已入库 {len(existing)} 个文件，扫描 {DOCS_DIR}...", flush=True)
 
@@ -257,7 +373,27 @@ def add_new_documents(index: VectorStoreIndex) -> None:
         print(f"  - {doc.metadata.get('rel_path') or doc.metadata.get('file_name')}")
 
     t0 = perf_counter()
-    nodes = split_nodes_with_parents(new_docs)
+    nodes = split_nodes_with_parents(new_docs, version=version)
     print(f"切分 {len(nodes)} 子块（含母块上下文），开始向量化写入...", flush=True)
     index.insert_nodes(nodes)
-    print(f"新增完成，用时 {perf_counter() - t0:.1f}s", flush=True)
+    print(f"新增完成（version={version}），用时 {perf_counter() - t0:.1f}s", flush=True)
+
+
+def rebuild_with_version(version: str | None = None) -> str:
+    """全量重建并原子切换版本：新建版本 → begin_build → 全量重建 → activate。
+
+    重建走「追加写入」（不覆盖旧数据），旧版本 chunk 保留，切换失败可回滚。
+    失败时回滚到上一个 active 版本并抛出异常。返回本次构建的版本号。
+    """
+    version = version or versioning.new_version()
+    versioning.begin_build(version)
+    try:
+        # force=True：强制全量写入且不 overwrite，旧版本数据保留供回滚
+        create_or_load_index(rebuild=False, version=version, force=True)
+        chunk_count = _count_version_chunks(version)
+        versioning.activate(version, chunk_count=chunk_count)
+    except Exception:
+        versioning.rollback()
+        raise
+    print(f"  [版本] 重建完成并激活：{version}（{chunk_count} 块）", flush=True)
+    return version

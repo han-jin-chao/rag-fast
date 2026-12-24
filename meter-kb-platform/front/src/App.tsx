@@ -11,6 +11,7 @@ import SearchPage from './pages/Search';
 import AuditPage from './pages/Audit';
 import UsersPage from './pages/Users';
 import KbManagePage from './pages/KbManage';
+import VersionManagePage from './pages/VersionManage';
 import BidReviewPage from './pages/BidReview';
 import SkillsPage from './pages/Skills';
 import TokenCenterPage from './pages/TokenCenter';
@@ -65,6 +66,14 @@ export default function App() {
                 }
               />
               <Route path="/kb" element={<KbManagePage />} />
+              <Route
+                path="/version"
+                element={
+                  <RequireAdmin>
+                    <VersionManagePage />
+                  </RequireAdmin>
+                }
+              />
               <Route
                 path="/config"
                 element={

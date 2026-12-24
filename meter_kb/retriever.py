@@ -86,16 +86,104 @@ def _safe_observe(mode: str, started: float, chunks: int) -> None:
         pass
 
 
-def build_retriever(index, mode: str):
+def _active_version() -> str | None:
+    """取当前活跃版本号；versioning 不可用或无活跃版本时返回 None。
+
+    延迟导入 versioning，避免与索引/版本模块形成循环依赖。
+    """
+    try:
+        from . import versioning
+
+        return versioning.get_active_version()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+class _VersionFilterRetriever:
+    """版本过滤代理：优先 Milvus 元数据过滤，不可用时回退 Python 后过滤。
+
+    · Milvus 过滤：把 filters=MetadataFilters([MetadataFilter(key="version", ...)])
+      交给 index.as_retriever，由向量库在检索时按版本过滤。
+    · 后过滤：Milvus 过滤 API 不可用或检索报错时，把 similarity_top_k 放大 5 倍
+      召回，再在 Python 端按 node.metadata["version"] 过滤，取前 top_k。
+
+    过滤发生在 retrieve() 内，早于调用方的 rerank / 文件覆盖。
+    """
+
+    def __init__(self, index, cfg, version: str):
+        self._index = index
+        self._version = str(version)
+        self._top_k = cfg.retrieve_top_k
+        self._filtered = None
+        self._base = None
+        try:
+            from llama_index.core.vector_stores import (
+                MetadataFilter,
+                MetadataFilters,
+            )
+
+            self._filtered = index.as_retriever(
+                vector_store_query_mode="hybrid",
+                similarity_top_k=self._top_k,
+                filters=MetadataFilters(
+                    filters=[
+                        MetadataFilter(
+                            key="version", value=self._version, operator="=="
+                        )
+                    ]
+                ),
+            )
+        except Exception:  # noqa: BLE001
+            self._filtered = None
+
+    def _ensure_base(self):
+        """惰性构建后过滤用的基础检索器（top_k 放大 5 倍）。"""
+        if self._base is None:
+            self._base = self._index.as_retriever(
+                vector_store_query_mode="hybrid", similarity_top_k=self._top_k * 5
+            )
+        return self._base
+
+    def retrieve(self, *args, **kwargs):
+        if self._filtered is not None:
+            try:
+                return self._filtered.retrieve(*args, **kwargs)
+            except Exception:  # noqa: BLE001
+                # Milvus 过滤不可用（如字段缺失），降级为后过滤
+                self._filtered = None
+        nodes = self._ensure_base().retrieve(*args, **kwargs) or []
+        version = self._version
+        matched = [n for n in nodes if _node_meta(n).get("version") == version]
+        return matched[: self._top_k]
+
+    def __getattr__(self, item):
+        retriever = self.__dict__.get("_filtered")
+        if retriever is None:
+            retriever = self.__dict__.get("_base")
+        if retriever is None:
+            raise AttributeError(item)
+        return getattr(retriever, item)
+
+
+def build_retriever(index, mode: str, version: str | None = None):
     """根据检索模式从 index 构建 LlamaIndex retriever（混合检索）。
+
+    version 非空时只命中该版本的 chunk：优先用 Milvus 元数据过滤，
+    不可用则回退 Python 后过滤（见 _VersionFilterRetriever）。
+    version 为 None 时取当前活跃版本；无活跃版本则不过滤，行为与原来一致。
 
     返回值套一层 _ObservedRetriever 代理：只给 retrieve() 加计时 + 指标埋点，
     其余属性与行为完全透传，对调用方无感知。
     """
     cfg = RETRIEVE_MODES[mode]
-    retriever = index.as_retriever(
-        vector_store_query_mode="hybrid", similarity_top_k=cfg.retrieve_top_k
-    )
+    if version is None:
+        version = _active_version()
+    if version:
+        retriever = _VersionFilterRetriever(index, cfg, version)
+    else:
+        retriever = index.as_retriever(
+            vector_store_query_mode="hybrid", similarity_top_k=cfg.retrieve_top_k
+        )
     return _ObservedRetriever(retriever, mode)
 
 

@@ -96,6 +96,16 @@ SUPPORTED_EXTS = [
     ".csv",
 ]
 
+# ============================ 5.5 索引版本 ============================
+# 索引版本状态落盘（meter_kb/versioning.py）：新版本全量构建完成后原子切换，旧版本保留可回滚。
+# 状态文件默认 ./data/version_state.json（./data 已挂载进容器，可写）。
+VERSION_STATE_PATH = _env(
+    "VERSION_STATE_PATH",
+    str(Path(__file__).resolve().parent.parent / "data" / "version_state.json"),
+)
+# 版本机制总开关：关闭后入库不再打 version 标签（保持旧行为）
+VERSION_ENABLED = _env("VERSION_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+
 # ============================ 6. 检索模式 ============================
 
 

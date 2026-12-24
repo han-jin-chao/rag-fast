@@ -46,6 +46,7 @@ from routers import (  # noqa: E402
     skills,
     token as token_router,
     trace,
+    version,
 )
 
 
@@ -87,6 +88,7 @@ app.include_router(benchmark.router)
 app.include_router(quality.router)
 app.include_router(search_structured.router)
 app.include_router(trace.router)
+app.include_router(version.router)
 
 
 @app.get("/health")

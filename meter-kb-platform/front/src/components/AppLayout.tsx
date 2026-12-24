@@ -10,6 +10,7 @@ import {
   DatabaseOutlined,
   ExperimentOutlined,
   GoldOutlined,
+  HistoryOutlined,
   InteractionOutlined,
   LogoutOutlined,
   MonitorOutlined,
@@ -62,6 +63,7 @@ export default function AppLayout() {
         label: '知识与数据',
         children: [
           { key: '/kb', icon: <DatabaseOutlined />, label: '知识库' },
+          { key: '/version', icon: <HistoryOutlined />, label: '索引版本' },
         ],
       },
       ...(isAdmin
