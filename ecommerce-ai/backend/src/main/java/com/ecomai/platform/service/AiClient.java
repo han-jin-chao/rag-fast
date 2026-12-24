@@ -6,7 +6,6 @@ import com.ecomai.platform.config.ResilienceConfig;
 import com.ecomai.platform.security.LoginUser;
 import com.ecomai.platform.security.SecurityUtils;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import io.github.resilience4j.decorators.Decorators;
 import io.github.resilience4j.ratelimiter.RateLimiter;
 import io.github.resilience4j.retry.Retry;
 import lombok.extern.slf4j.Slf4j;
@@ -61,12 +60,11 @@ public class AiClient {
      * 重试放在最外层，保证每次重试都重新经过熔断器计数。
      */
     private <T> T resilient(Supplier<T> supplier) {
-        return Decorators.ofSupplier(supplier)
-                .withRateLimiter(rateLimiter)
-                .withCircuitBreaker(circuitBreaker)
-                .withRetry(retry)
-                .decorate()
-                .get();
+        // 用 resilience4j-core 原生 decorateSupplier 链式装饰（不依赖 decorators 模块）
+        Supplier<T> rateLimited = RateLimiter.decorateSupplier(rateLimiter, supplier);
+        Supplier<T> guarded = CircuitBreaker.decorateSupplier(circuitBreaker, rateLimited);
+        Supplier<T> retried = Retry.decorateSupplier(retry, guarded);
+        return retried.get();
     }
 
     private WebClient.RequestBodySpec post(String path) {

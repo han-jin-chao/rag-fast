@@ -84,7 +84,7 @@ public class ResilienceConfig {
                 .maxAttempts(3)
                 .intervalFunction(IntervalFunction.ofExponentialBackoff(
                         Duration.ofMillis(500), 2.0, Duration.ofSeconds(5)))
-                .retryExceptionPredicate(ResilienceConfig::isRetryable)
+                .retryOnException(ResilienceConfig::isRetryable)
                 .build();
         return Retry.of(RETRY_AI_CLIENT, config);
     }
