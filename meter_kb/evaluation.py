@@ -178,6 +178,27 @@ def retrieval_metrics(ranked: list[dict], expected_docs: list[str], k: int) -> d
     }
 
 
+def ndcg_at_k(ranked: list[dict], expected_docs: list[str], k: int) -> float | None:
+    """NDCG@k：相关=1（二元），按位置折损 DCG / IDCG，衡量排序质量。
+
+    DCG@k = Σ_{i=1..k} rel_i / log2(i+1)，i 为 1 起始名次；
+    IDCG 为理想排序（相关文档全部排在前面）的 DCG；无相关文档时返回 None。
+    ranked 为 [{fileName, score}] 文件级排序，expected_docs 为期望文件名列表。
+    """
+    exp = {_normalize_file(x) for x in expected_docs if x and x.strip()}
+    if not exp or k <= 0:
+        return None
+
+    gains = [1.0 if _normalize_file(r["fileName"]) in exp else 0.0 for r in ranked[:k]]
+    dcg = sum(g / math.log2(i + 2) for i, g in enumerate(gains))
+    if dcg <= 0:
+        return 0.0
+
+    ideal = [1.0] * min(len(exp), k)
+    idcg = sum(g / math.log2(i + 2) for i, g in enumerate(ideal))
+    return round(dcg / idcg, 4) if idcg > 0 else None
+
+
 # --------------------------------------------------------------------------- #
 # 单条评测
 # --------------------------------------------------------------------------- #

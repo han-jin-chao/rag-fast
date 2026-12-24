@@ -23,6 +23,8 @@ from typing import Any
 _prom: Any = None
 # 指标实例缓存（惰性构建，保证只注册一次，避免重复注册报错）
 _metrics_cache: dict[str, Any] | None = None
+# 进程启动时间戳（用于 /metrics/summary 上报 uptimeSeconds）
+_START_TIME = time.time()
 
 
 # ============================ Prometheus（软依赖，延迟导入） ============================
@@ -65,6 +67,13 @@ def _build_metrics(prom) -> dict[str, Any]:
             "LLM 调用耗时（毫秒，按模型分）",
             labelnames=["model"],
             buckets=(50, 100, 250, 500, 1500, 3000, 8000, 20000, 60000),
+        ),
+        # TTFT：首 token 延迟（毫秒，按模型分）
+        "ttft": prom.Histogram(
+            "kb_ttft_ms",
+            "首 token 延迟 TTFT（毫秒，按模型分）",
+            labelnames=["model"],
+            buckets=(50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 60000),
         ),
         # 工具：调用次数 / 失败次数（按工具名分）
         "tool_calls": prom.Counter(
@@ -134,6 +143,17 @@ def observe_llm(model: str, latency_ms: float | None = None, tokens: int = 0) ->
         if tokens:
             m["tokens"].labels(model=name, kind="total").inc(int(tokens))
     except Exception:  # noqa: BLE001
+        pass
+
+
+def observe_ttft(ms: float, model: str = "") -> None:
+    """记录一次首 token 延迟（TTFT，按模型分）。"""
+    m = _metrics()
+    if m is None:
+        return
+    try:
+        m["ttft"].labels(model=model or "unknown").observe(float(ms))
+    except Exception:  # noqa: BLE001 埋点异常绝不影响业务
         pass
 
 
@@ -210,12 +230,79 @@ def render_metrics() -> str:
         return f"# 指标渲染失败：{exc}\n"
 
 
+def _percentile_from_buckets(samples: list[dict[str, Any]], pct: float) -> float | None:
+    """从 Prometheus Histogram 的 bucket 样本估算分位数（桶内线性插值）。
+
+    samples 需包含 ``*_bucket``（labels 含 le）与 ``*_count`` 样本。
+    """
+    buckets: list[tuple[float, float]] = []
+    total: float | None = None
+    for s in samples:
+        name = str(s.get("name", ""))
+        labels = s.get("labels", {}) or {}
+        try:
+            value = float(s.get("value", 0))
+        except (TypeError, ValueError):
+            continue
+        if name.endswith("_count"):
+            total = value
+            continue
+        if not name.endswith("_bucket"):
+            continue
+        le = labels.get("le")
+        if le is None:
+            continue
+        try:
+            upper = float(le)
+        except (TypeError, ValueError):
+            # 跳过 +Inf 桶（总量已由 _count 提供）
+            continue
+        buckets.append((upper, value))
+    if not buckets:
+        return None
+    buckets.sort(key=lambda x: x[0])
+    if total is None:
+        total = buckets[-1][1]
+    if total <= 0:
+        return None
+    target = total * pct
+    prev_upper = 0.0
+    prev_count = 0.0
+    for upper, count in buckets:
+        if count >= target:
+            width = upper - prev_upper
+            in_bucket = count - prev_count
+            if in_bucket <= 0:
+                return upper
+            frac = (target - prev_count) / in_bucket
+            return round(prev_upper + width * frac, 1)
+        prev_upper = upper
+        prev_count = count
+    return round(buckets[-1][0], 1)
+
+
 def metrics_summary() -> dict[str, Any]:
-    """汇总关键指标当前值（供 /metrics/summary JSON）。"""
+    """汇总关键指标当前值（供 /metrics/summary JSON，结构面向前端直接画图）。
+
+    返回结构::
+
+        {
+          "available": bool,
+          "metrics": [{"name", "type", "value", "labels"}],   # 扁平样本数组
+          "ttft": {"count", "avg", "p50", "p95"},
+          "requests": {"total", "errors", "errorRate"},
+          "uptimeSeconds": float,
+          "families": {name: {"type", "samples": [...]}}      # 保留原结构
+        }
+    """
     prom = _load_prom()
     _metrics()
     summary: dict[str, Any] = {
         "available": prom is not None,
+        "metrics": [],
+        "ttft": {"count": 0, "avg": None, "p50": None, "p95": None},
+        "requests": {"total": 0, "errors": 0, "errorRate": 0.0},
+        "uptimeSeconds": round(time.time() - _START_TIME, 1),
         "families": {},
     }
     if prom is None or getattr(prom, "REGISTRY", None) is None:
@@ -235,6 +322,48 @@ def metrics_summary() -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         summary["error"] = str(exc)
     summary["families"] = families
+
+    # 扁平样本数组：便于前端直接遍历渲染
+    metrics_list: list[dict[str, Any]] = []
+    for fam in families.values():
+        for s in fam["samples"]:
+            metrics_list.append(
+                {
+                    "name": s["name"],
+                    "type": fam["type"],
+                    "value": s["value"],
+                    "labels": s["labels"],
+                }
+            )
+    summary["metrics"] = metrics_list
+
+    # TTFT：计数 / 均值 / P50 / P95
+    ttft_samples = families.get("kb_ttft_ms", {}).get("samples", [])
+    ttft_count = 0.0
+    ttft_sum = 0.0
+    for s in ttft_samples:
+        if s["name"] == "kb_ttft_ms_count":
+            ttft_count = float(s["value"])
+        elif s["name"] == "kb_ttft_ms_sum":
+            ttft_sum = float(s["value"])
+    summary["ttft"] = {
+        "count": int(ttft_count),
+        "avg": round(ttft_sum / ttft_count, 1) if ttft_count else None,
+        "p50": _percentile_from_buckets(ttft_samples, 0.5),
+        "p95": _percentile_from_buckets(ttft_samples, 0.95),
+    }
+
+    # 请求错误率：status=error 的占比
+    req_samples = families.get("kb_requests_total", {}).get("samples", [])
+    req_total = sum(float(s["value"]) for s in req_samples)
+    req_errors = sum(
+        float(s["value"]) for s in req_samples if s["labels"].get("status") == "error"
+    )
+    summary["requests"] = {
+        "total": int(req_total),
+        "errors": int(req_errors),
+        "errorRate": round(req_errors / req_total, 4) if req_total else 0.0,
+    }
     return summary
 
 
@@ -378,6 +507,7 @@ __all__ = [
     "observe_retrieval",
     "observe_tokens",
     "observe_tool",
+    "observe_ttft",
     "render_metrics",
     "setup_tracing",
 ]

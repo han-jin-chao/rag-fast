@@ -37,7 +37,7 @@ from fastapi import FastAPI
 from ecom_kb.observability import install_metrics_middleware, setup_tracing
 
 from .app_state import state
-from .routers import catalog, chat, eval, metrics, ops, registry
+from .routers import benchmark, catalog, chat, eval, metrics, ops, quality, registry
 
 
 @asynccontextmanager
@@ -63,6 +63,8 @@ app.include_router(ops.router)
 app.include_router(registry.router)
 app.include_router(eval.router)
 app.include_router(metrics.router)
+app.include_router(benchmark.router)
+app.include_router(quality.router)
 
 # 可观测性：HTTP 请求总数 / 错误数中间件（纯 ASGI，兼容 SSE 流式）
 install_metrics_middleware(app)

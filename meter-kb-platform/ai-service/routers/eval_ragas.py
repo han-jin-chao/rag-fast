@@ -4,6 +4,8 @@
 评测执行（检索 + 生成 + LLM-as-judge）为同步阻塞操作，FastAPI 会在线程池跑。
 """
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
@@ -182,6 +184,84 @@ def run_report(run_id: str, format: str = Query("html", pattern="^(html|markdown
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     return Response(content=content, media_type=media)
+
+
+def _score(case: dict, key: str):
+    """从用例 scores 中安全取指标值（缺失返回 None）。"""
+    return (case.get("scores") or {}).get(key)
+
+
+@router.get("/runs/{run_id}/metrics")
+def run_metrics(run_id: str) -> dict:
+    """图表友好的指标聚合：概览 / 分组 / 逐用例 / 趋势（该数据集最近 10 次 run）。
+
+    供前端可视化看板直接消费：雷达图取 summary.avg + passRate，柱状图取 groups，
+    折线图取 trend，表格取 cases。
+    """
+    run = runner.get_run(run_id)
+    if run is None:
+        raise HTTPException(404, "评测记录不存在")
+
+    summary = run.get("summary") or {}
+    avg = summary.get("avg") or {}
+
+    groups = [
+        {
+            "group": name,
+            "total": (g or {}).get("total"),
+            "passRate": (g or {}).get("passRate"),
+            "avgRecall": (g or {}).get("avgRecall"),
+        }
+        for name, g in (summary.get("byGroup") or {}).items()
+    ]
+
+    cases = [
+        {
+            "id": c.get("id"),
+            "group": c.get("group"),
+            "recallAtK": _score(c, "recallAtK"),
+            "mrr": _score(c, "mrr"),
+            "precisionAtK": _score(c, "precisionAtK"),
+            "rougeL": _score(c, "rougeL"),
+            "ndcgAtK": _score(c, "ndcgAtK"),
+            "bleu": _score(c, "bleu"),
+            "citationAccuracy": _score(c, "citationAccuracy"),
+            "hallucinationRate": _score(c, "hallucinationRate"),
+            "passed": bool(c.get("passed")),
+        }
+        for c in (run.get("cases") or [])
+    ]
+
+    # 趋势：该数据集最近 10 次 run，按创建时间升序（折线图从左到右）
+    dataset_id = (run.get("dataset") or {}).get("id")
+    rows = runner.list_runs(dataset_id, 10)
+    trend = []
+    for r in sorted(rows, key=lambda x: x.get("created_at") or ""):
+        metrics = json.loads(r.get("metrics_json") or "{}")
+        r_avg = metrics.get("avg") or {}
+        trend.append(
+            {
+                "runId": r.get("id"),
+                "createdAt": r.get("created_at"),
+                "passRate": r.get("pass_rate"),
+                "recallAtK": r_avg.get("recallAtK"),
+                "mrr": r_avg.get("mrr"),
+            }
+        )
+
+    return {
+        "runId": run.get("runId"),
+        "createdAt": run.get("createdAt"),
+        "summary": {
+            "passRate": summary.get("passRate"),
+            "total": summary.get("total"),
+            "passed": summary.get("passed"),
+            "avg": avg,
+        },
+        "groups": groups,
+        "cases": cases,
+        "trend": trend,
+    }
 
 
 @router.get("/trend")

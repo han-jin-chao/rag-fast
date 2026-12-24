@@ -14,8 +14,16 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ReloadOutlined } from '@ant-design/icons';
+import ReactECharts from 'echarts-for-react';
+import type { EChartsOption } from 'echarts';
 import { mcpApi, opsApi } from '../api';
 import type { HealthStatus, IngestStatus, McpStatus, McpTool } from '../api/types';
+import { getMetricsSummary } from '../api/metricsViz';
+import type {
+  HistogramGroup,
+  MetricSample,
+  MetricsSummary,
+} from '../api/metricsViz';
 
 type ComponentRow = NonNullable<HealthStatus['components']>[number];
 
@@ -39,6 +47,249 @@ const componentColumns: ColumnsType<ComponentRow> = [
   },
   { title: '详情', dataIndex: 'detail', key: 'detail', ellipsis: true },
 ];
+
+// ============================ AI 指标看板 ============================ //
+
+const METRIC_POLL_MS = 5000;
+
+/** 秒 → 毫秒展示 */
+function fmtMs(v?: number): string {
+  if (v == null || !Number.isFinite(v)) return '-';
+  return `${(v * 1000).toFixed(0)} ms`;
+}
+
+/** 累积桶 → 每桶增量（用于柱状图） */
+function histogramBars(groups?: Record<string, HistogramGroup>) {
+  if (!groups) return { labels: [] as string[], values: [] as number[] };
+  const agg = new Map<number | null, number>();
+  Object.values(groups).forEach((g) => {
+    (g.buckets || []).forEach((b) => {
+      agg.set(b.le, (agg.get(b.le) ?? 0) + b.count);
+    });
+  });
+  const les = Array.from(agg.keys()).sort((a, b) => {
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return a - b;
+  });
+  const labels: string[] = [];
+  const values: number[] = [];
+  let prev = 0;
+  les.forEach((le) => {
+    const cum = agg.get(le) ?? 0;
+    labels.push(le === null ? '+Inf' : `${le}s`);
+    values.push(Math.max(0, cum - prev));
+    prev = cum;
+  });
+  return { labels, values };
+}
+
+/** LLM 调用次数 / Token 消耗（按 model） */
+function llmByModel(metrics?: MetricSample[]) {
+  const calls = new Map<string, number>();
+  const tokens = new Map<string, number>();
+  (metrics || []).forEach((m) => {
+    const model = m.labels?.model || 'unknown';
+    if (m.name === 'ecom_llm_calls_total') {
+      calls.set(model, (calls.get(model) ?? 0) + m.value);
+    } else if (m.name === 'ecom_tokens_total' && m.labels?.kind === 'total') {
+      tokens.set(model, (tokens.get(model) ?? 0) + m.value);
+    }
+  });
+  const models = Array.from(new Set([...calls.keys(), ...tokens.keys()]));
+  return {
+    models,
+    calls: models.map((m) => calls.get(m) ?? 0),
+    tokens: models.map((m) => tokens.get(m) ?? 0),
+  };
+}
+
+/** 工具调用 / 失败（按 tool） */
+function toolStats(metrics?: MetricSample[]) {
+  const calls = new Map<string, number>();
+  const fails = new Map<string, number>();
+  (metrics || []).forEach((m) => {
+    const tool = m.labels?.tool || 'unknown';
+    if (m.name === 'ecom_tool_calls_total') {
+      calls.set(tool, (calls.get(tool) ?? 0) + m.value);
+    } else if (m.name === 'ecom_tool_failures_total') {
+      fails.set(tool, (fails.get(tool) ?? 0) + m.value);
+    }
+  });
+  const tools = Array.from(new Set([...calls.keys(), ...fails.keys()]));
+  return {
+    tools,
+    calls: tools.map((t) => calls.get(t) ?? 0),
+    fails: tools.map((t) => fails.get(t) ?? 0),
+  };
+}
+
+/** AI 指标看板：检索延迟分布 / LLM 调用与 Token / 工具调用失败 / TTFT 与错误率 */
+function AiMetricsPanel() {
+  const [summary, setSummary] = useState<MetricsSummary | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const s = await getMetricsSummary();
+        if (alive) setSummary(s);
+      } catch {
+        // 指标端点不可用时静默，不影响页面其它区块
+      }
+    };
+    load();
+    const timer = window.setInterval(load, METRIC_POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const lat = histogramBars(summary?.histograms?.['ecom_retrieval_latency_seconds']);
+  const llm = llmByModel(summary?.metrics);
+  const tool = toolStats(summary?.metrics);
+  const ttft = summary?.ttft;
+  const req = summary?.requests;
+  const errorRate = req?.errorRate ?? 0;
+
+  const latOption = {
+    tooltip: { trigger: 'axis' as const },
+    grid: { left: 48, right: 24, top: 24, bottom: 44 },
+    xAxis: {
+      type: 'category' as const,
+      name: '延迟',
+      data: lat.labels,
+      axisLabel: { rotate: 30, fontSize: 11 },
+    },
+    yAxis: { type: 'value' as const, name: '次数' },
+    series: [
+      { name: '检索次数', type: 'bar' as const, data: lat.values, itemStyle: { color: '#1677ff' } },
+    ],
+  } as EChartsOption;
+
+  const llmOption = {
+    tooltip: { trigger: 'axis' as const },
+    legend: { data: ['调用次数', 'Token 消耗'] },
+    grid: { left: 56, right: 56, top: 32, bottom: 28 },
+    xAxis: { type: 'category' as const, data: llm.models },
+    yAxis: [
+      { type: 'value' as const, name: '次数' },
+      { type: 'value' as const, name: 'Token' },
+    ],
+    series: [
+      { name: '调用次数', type: 'bar' as const, data: llm.calls, itemStyle: { color: '#13c2c2' } },
+      {
+        name: 'Token 消耗',
+        type: 'line' as const,
+        yAxisIndex: 1,
+        smooth: true,
+        data: llm.tokens,
+        itemStyle: { color: '#fa8c16' },
+      },
+    ],
+  } as EChartsOption;
+
+  const toolOption = {
+    tooltip: { trigger: 'axis' as const },
+    legend: { data: ['调用', '失败'] },
+    grid: { left: 48, right: 24, top: 32, bottom: 28 },
+    xAxis: { type: 'category' as const, data: tool.tools },
+    yAxis: { type: 'value' as const },
+    series: [
+      { name: '调用', type: 'bar' as const, data: tool.calls, itemStyle: { color: '#52c41a' } },
+      { name: '失败', type: 'bar' as const, data: tool.fails, itemStyle: { color: '#cf1322' } },
+    ],
+  } as EChartsOption;
+
+  const errOption = {
+    series: [
+      {
+        type: 'gauge' as const,
+        min: 0,
+        max: 1,
+        radius: '90%',
+        progress: { show: true },
+        axisLine: { lineStyle: { width: 10 } },
+        detail: { formatter: (v: number) => `${(v * 100).toFixed(2)}%`, fontSize: 18 },
+        data: [{ value: errorRate, name: '请求错误率' }],
+      },
+    ],
+  } as EChartsOption;
+
+  const hasLat = lat.values.some((v) => v > 0);
+  const hasLlm = llm.models.length > 0;
+  const hasTool = tool.tools.length > 0;
+
+  return (
+    <div style={{ marginTop: 24 }}>
+      <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between' }}>
+        <span className="page-hero-title">AI 指标</span>
+        <span style={{ color: '#8c8c8c', fontSize: 12 }}>
+          每 5 秒自动刷新 · uptime{' '}
+          {summary?.uptimeSeconds != null ? `${Math.round(summary.uptimeSeconds)}s` : '-'}
+        </span>
+      </div>
+
+      <Row gutter={[16, 16]}>
+        {[
+          { title: 'TTFT P50', value: fmtMs(ttft?.p50) },
+          { title: 'TTFT P95', value: fmtMs(ttft?.p95) },
+          { title: 'TTFT 样本数', value: ttft?.count ?? 0 },
+          { title: '请求错误率', value: `${(errorRate * 100).toFixed(2)}%` },
+        ].map((k) => (
+          <Col xs={12} sm={6} key={k.title}>
+            <Card className="enterprise-card">
+              <div className="stat-label">{k.title}</div>
+              <div className="stat-value">{k.value}</div>
+            </Card>
+          </Col>
+        ))}
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24} lg={12}>
+          <Card title="检索延迟分布" className="enterprise-card">
+            {hasLat ? (
+              <ReactECharts option={latOption} style={{ height: 280 }} />
+            ) : (
+              <Empty description="暂无检索延迟数据" />
+            )}
+          </Card>
+        </Col>
+        <Col xs={24} lg={12}>
+          <Card title="LLM 调用 / Token 消耗（按模型）" className="enterprise-card">
+            {hasLlm ? (
+              <ReactECharts option={llmOption} style={{ height: 280 }} />
+            ) : (
+              <Empty description="暂无 LLM 调用数据" />
+            )}
+          </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24} lg={16}>
+          <Card title="工具调用 / 失败" className="enterprise-card">
+            {hasTool ? (
+              <ReactECharts option={toolOption} style={{ height: 280 }} />
+            ) : (
+              <Empty description="暂无工具调用数据" />
+            )}
+          </Card>
+        </Col>
+        <Col xs={24} lg={8}>
+          <Card title="请求错误率" className="enterprise-card">
+            <ReactECharts option={errOption} style={{ height: 280 }} />
+            <div className="stat-sub" style={{ textAlign: 'center' }}>
+              请求 {req?.total ?? 0} · 错误 {req?.errors ?? 0}
+            </div>
+          </Card>
+        </Col>
+      </Row>
+    </div>
+  );
+}
 
 /** 运维监控：健康检查 / 组件状态 / 入库进度 / MCP，每 3s 轮询 */
 export default function OpsMonitor() {
@@ -195,6 +446,8 @@ export default function OpsMonitor() {
           </Card>
         </Col>
       </Row>
+
+      <AiMetricsPanel />
     </div>
   );
 }

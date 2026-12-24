@@ -18,6 +18,9 @@ import ConfigCenter from './pages/ConfigCenter';
 import Audit from './pages/Audit';
 import Users from './pages/Users';
 import OpsMonitor from './pages/OpsMonitor';
+import Benchmark from './pages/Benchmark';
+import Quality from './pages/Quality';
+import Trace from './pages/Trace';
 import CustomerService from './pages/CustomerService';
 import DataPlatform from './pages/DataPlatform';
 import MaterialCenter from './pages/MaterialCenter';
@@ -69,6 +72,30 @@ export default function App() {
                 element={
                   <RequireAdmin>
                     <EvalCenter />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="benchmark"
+                element={
+                  <RequireAdmin>
+                    <Benchmark />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="quality"
+                element={
+                  <RequireAdmin>
+                    <Quality />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="trace"
+                element={
+                  <RequireAdmin>
+                    <Trace />
                   </RequireAdmin>
                 }
               />

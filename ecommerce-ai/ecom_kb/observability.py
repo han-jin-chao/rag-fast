@@ -9,6 +9,7 @@
 指标清单（前缀 ecom_）：
   ecom_retrieval_latency_seconds   检索延迟（Histogram，label: mode）
   ecom_retrieval_chunks            检索块数（Histogram，label: mode）
+  ecom_ttft_seconds                LLM 首字延迟 TTFT（Histogram，label: model，可空）
   ecom_llm_calls_total             LLM 调用次数（Counter，label: model）
   ecom_llm_latency_seconds         LLM 调用延迟（Histogram，label: model）
   ecom_tool_calls_total            工具调用次数（Counter，label: tool）
@@ -39,6 +40,8 @@ _START_TS = time.time()           # 进程启动时间（用于 uptime）
 # 检索延迟分桶（秒）与检索块数分桶
 _LATENCY_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
 _CHUNK_BUCKETS = (1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 100)
+# TTFT 分桶（秒）：首字延迟通常集中在 0.1~5s
+_TTFT_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 30.0)
 
 
 # --------------------------------------------------------------------------- #
@@ -61,6 +64,10 @@ def _init_prometheus() -> None:
             "retrieval_chunks": Histogram(
                 "ecom_retrieval_chunks", "单次检索返回块数", ["mode"],
                 registry=_REGISTRY, buckets=_CHUNK_BUCKETS,
+            ),
+            "ttft": Histogram(
+                "ecom_ttft_seconds", "LLM 首字延迟 TTFT（秒）", ["model"],
+                registry=_REGISTRY, buckets=_TTFT_BUCKETS,
             ),
             "llm_calls": Counter(
                 "ecom_llm_calls_total", "LLM 调用次数", ["model"], registry=_REGISTRY
@@ -135,6 +142,14 @@ def observe_llm_call(model: str, latency_seconds: float,
         m["tokens"].labels(model=model, kind="total").inc(
             prompt_tokens + completion_tokens
         )
+
+
+def observe_ttft(ttft_seconds: float, model: str = "") -> None:
+    """记录一次首字延迟（TTFT，秒）；model 可空。"""
+    m = _m()
+    if not m:
+        return
+    m["ttft"].labels(model=str(model or "unknown")).observe(ttft_seconds)
 
 
 def observe_tool_call(tool: str, latency_seconds: float = 0.0) -> None:
@@ -257,30 +272,169 @@ def get_metrics() -> bytes:
     return generate_latest(_REGISTRY)
 
 
+def _histogram_quantile(buckets: list, q: float) -> float:
+    """由 Prometheus 累积桶估算分位数（等价 histogram_quantile 的线性插值）。
+
+    buckets: [{"le": float | None, "count": 累积计数}]；le 为 None 表示 +Inf。
+    """
+    pts = [(float("inf") if b["le"] is None else b["le"], b["count"]) for b in buckets]
+    pts.sort(key=lambda p: p[0])
+    if not pts:
+        return 0.0
+    total = pts[-1][1]
+    if total <= 0:
+        return 0.0
+    rank = q * total
+    prev_le, prev_cum = 0.0, 0.0
+    for le, cum in pts:
+        if cum >= rank:
+            if le == float("inf"):
+                return prev_le
+            if cum == prev_cum:
+                return le
+            return prev_le + (le - prev_le) * (rank - prev_cum) / (cum - prev_cum)
+        prev_le, prev_cum = le, cum
+    return 0.0
+
+
+def _parse_histogram(metric) -> dict:
+    """解析 Histogram 为前端友好结构：{labelKey: {buckets, count, sum, avg, p50, p95}}。
+
+    labelKey 为除 le 外所有 label 的 "k=v|k=v" 拼接；无 label 时为 ""。
+    +Inf 桶的 le 记为 None（JSON 中为 null）。
+    """
+    groups: dict = {}
+    for mo in metric.collect():
+        for s in mo.samples:
+            labels = dict(s.labels)
+            le = labels.pop("le", None)
+            key = "|".join(f"{k}={v}" for k, v in sorted(labels.items()))
+            g = groups.setdefault(key, {"buckets": [], "count": 0.0, "sum": 0.0})
+            if s.name.endswith("_bucket"):
+                le_val = None if le in (None, "+Inf", "Inf") else float(le)
+                g["buckets"].append(
+                    {"le": le_val, "leLabel": le or "+Inf", "count": float(s.value)}
+                )
+            elif s.name.endswith("_count"):
+                g["count"] = float(s.value)
+            elif s.name.endswith("_sum"):
+                g["sum"] = float(s.value)
+    for g in groups.values():
+        g["buckets"].sort(key=lambda b: (b["le"] is None, b["le"] or 0.0))
+        g["avg"] = (g["sum"] / g["count"]) if g["count"] else 0.0
+        g["p50"] = _histogram_quantile(g["buckets"], 0.5)
+        g["p95"] = _histogram_quantile(g["buckets"], 0.95)
+    return groups
+
+
+def _merge_histograms(groups: dict) -> dict:
+    """把多个 label 分组的直方图合并为整体分位数（用于 TTFT 总览）。"""
+    merged: dict = {}
+    count = 0.0
+    total = 0.0
+    for g in groups.values():
+        count += g.get("count", 0.0)
+        total += g.get("sum", 0.0)
+        for b in g.get("buckets", []):
+            merged[b["le"]] = merged.get(b["le"], 0.0) + b["count"]
+    buckets = [
+        {"le": k, "leLabel": "+Inf" if k is None else str(k), "count": v}
+        for k, v in merged.items()
+    ]
+    buckets.sort(key=lambda b: (b["le"] is None, b["le"] or 0.0))
+    return {
+        "count": count,
+        "sum": total,
+        "avg": (total / count) if count else 0.0,
+        "p50": _histogram_quantile(buckets, 0.5),
+        "p95": _histogram_quantile(buckets, 0.95),
+    }
+
+
+def _sum_samples(metric_key: str, sample_suffix: str) -> float:
+    """对某指标的指定后缀样本求和（如 Counter 的 _total）。"""
+    metric = (_METRICS or {}).get(metric_key)
+    if metric is None:
+        return 0.0
+    total = 0.0
+    for mo in metric.collect():
+        for s in mo.samples:
+            if s.name.endswith(sample_suffix):
+                total += s.value
+    return float(total)
+
+
 def metrics_summary() -> dict:
-    """返回 JSON 可序列化的指标汇总（供 /api/metrics/summary 使用）。"""
+    """返回 JSON 可序列化的指标汇总（供 /api/metrics/summary 使用）。
+
+    结构面向前端画图：metrics（扁平样本）、histograms（直方图分桶）、
+    ttft（P50/P95）、requests（总量/错误/错误率）、uptimeSeconds。
+    同时保留历史字段 families / uptime_seconds / prometheus_available。
+    """
     _m()
+    uptime = round(time.time() - _START_TS, 3)
     if not _PROM_READY:
         return {
             "service": "ecommerce-ai",
+            "prometheusAvailable": False,
             "prometheus_available": False,
             "message": "prometheus_client 未安装，指标为 no-op",
             "families": {},
+            "metrics": [],
+            "histograms": {},
+            "ttft": {"count": 0, "avg": 0.0, "p50": 0.0, "p95": 0.0},
+            "requests": {"total": 0, "errors": 0, "errorRate": 0.0},
+            "uptimeSeconds": uptime,
+            "uptime_seconds": uptime,
         }
+
     families: dict = {}
+    flat: list = []
+    histograms: dict = {}
     for key, metric in _METRICS.items():
         rows = []
         name = key
+        mtype = getattr(metric, "_type", "") or ""
         for mo in metric.collect():
             name = mo.name
+            mtype = mo.type or mtype
             for s in mo.samples:
-                rows.append({"name": s.name, "labels": dict(s.labels), "value": s.value})
+                labels = dict(s.labels)
+                rows.append({"name": s.name, "labels": labels, "value": s.value})
+                flat.append(
+                    {"name": s.name, "type": mtype, "value": s.value, "labels": labels}
+                )
         families[name] = rows
+        if mtype == "histogram":
+            histograms[name] = _parse_histogram(metric)
+
+    requests_total = _sum_samples("http_requests", "_total")
+    requests_errors = _sum_samples("http_errors", "_total")
+    error_rate = (requests_errors / requests_total) if requests_total else 0.0
+
+    ttft_merged = _merge_histograms(histograms.get("ecom_ttft_seconds", {}))
+    ttft = {
+        "count": ttft_merged["count"],
+        "avg": round(ttft_merged["avg"], 6),
+        "p50": round(ttft_merged["p50"], 6),
+        "p95": round(ttft_merged["p95"], 6),
+    }
+
     return {
         "service": "ecommerce-ai",
+        "prometheusAvailable": True,
         "prometheus_available": True,
-        "uptime_seconds": round(time.time() - _START_TS, 3),
+        "uptimeSeconds": uptime,
+        "uptime_seconds": uptime,
         "families": families,
+        "metrics": flat,
+        "histograms": histograms,
+        "ttft": ttft,
+        "requests": {
+            "total": requests_total,
+            "errors": requests_errors,
+            "errorRate": round(error_rate, 6),
+        },
     }
 
 
@@ -434,6 +588,7 @@ def install_metrics_middleware(app):
 __all__ = [
     "observe_retrieval",
     "observe_llm_call",
+    "observe_ttft",
     "observe_tool_call",
     "observe_tool_failure",
     "observe_http_request",

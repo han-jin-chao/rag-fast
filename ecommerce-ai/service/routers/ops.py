@@ -10,7 +10,12 @@ from ..app_state import state
 from ecom_kb.index import add_new_documents
 from ecom_kb.multiagent.core import GRAPH_SCHEMA
 
+from . import trace
+
 router = APIRouter(prefix="/api", tags=["ops"])
+
+# Agent 调用轨迹可视化：挂在 /api 前缀下 → /api/trace/recent、/api/trace/record
+router.include_router(trace.router)
 
 
 async def _run_ingest() -> None:

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Card,
@@ -22,10 +22,12 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { DashboardOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import type { EChartsOption } from 'echarts';
 import { evalApi } from '../api';
+import { getRunMetrics, listRuns as listEvalRuns } from '../api/evalViz';
+import type { EvalRunBrief, RunMetrics, RunMetricsCase } from '../api/evalViz';
 import type { EvalCase, EvalPlan, EvalRun, EvalTrace } from '../api/types';
 
 interface CaseForm {
@@ -93,6 +95,12 @@ export default function EvalCenter() {
   const [scoreValue, setScoreValue] = useState<number>(60);
   const [scoring, setScoring] = useState<EvalTrace | null>(null);
 
+  // 指标看板（图表可视化）
+  const [vizRuns, setVizRuns] = useState<EvalRunBrief[]>([]);
+  const [vizRunId, setVizRunId] = useState<string | undefined>(undefined);
+  const [vizData, setVizData] = useState<RunMetrics | null>(null);
+  const [vizLoading, setVizLoading] = useState(false);
+
   const loadGroups = async () => {
     try {
       setGroups(await evalApi.groups());
@@ -152,6 +160,31 @@ export default function EvalCenter() {
     }
   };
 
+  /** 拉取单次评测的图表指标（AI 服务） */
+  const loadViz = async (runId: string) => {
+    setVizLoading(true);
+    try {
+      setVizData(await getRunMetrics(runId));
+    } catch {
+      setVizData(null);
+    } finally {
+      setVizLoading(false);
+    }
+  };
+
+  /** 拉取评测历史，默认选中最近一次 */
+  const loadVizRuns = async () => {
+    try {
+      const rs = await listEvalRuns();
+      setVizRuns(rs || []);
+      if (rs && rs.length > 0) {
+        setVizRunId((cur) => cur ?? rs[0].runId);
+      }
+    } catch {
+      setVizRuns([]);
+    }
+  };
+
   useEffect(() => {
     loadGroups();
   }, []);
@@ -167,8 +200,15 @@ export default function EvalCenter() {
       loadRuns(1);
     }
     if (tab === 'traces') loadTraces(1);
+    if (tab === 'viz') loadVizRuns();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, groupName]);
+
+  // 选中 run 变化时拉取指标
+  useEffect(() => {
+    if (vizRunId) loadViz(vizRunId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vizRunId]);
 
   const submitCase = async () => {
     const values = await caseForm.validateFields();
@@ -455,6 +495,175 @@ export default function EvalCenter() {
     ],
   } as EChartsOption;
 
+  // ---- 指标看板图表配置 ----
+
+  /** 指标雷达图：Recall@K / Hit@K / MRR / Precision@K / ROUGE-L / 通过率（归一化 0~1） */
+  const vizRadarOption = useMemo(() => {
+    const avg = vizData?.summary?.avg || {};
+    const raw: { name: string; value: number | null }[] = [
+      { name: 'Recall@K', value: avg.recallAtK ?? null },
+      { name: 'Hit@K', value: avg.hitAtK ?? null },
+      { name: 'MRR', value: avg.mrr ?? null },
+      { name: 'Precision@K', value: avg.precisionAtK ?? null },
+      { name: 'ROUGE-L', value: avg.rougeL ?? null },
+      { name: '通过率', value: vizData?.summary?.passRate ?? null },
+    ];
+    const clamp = (v: number | null) => (v == null ? 0 : Math.max(0, Math.min(1, Number(v))));
+    return {
+      tooltip: {},
+      radar: {
+        indicator: raw.map((r) => ({ name: r.name, max: 1 })),
+        radius: '62%',
+        splitNumber: 4,
+      },
+      series: [
+        {
+          type: 'radar' as const,
+          areaStyle: {},
+          data: [{ value: raw.map((r) => clamp(r.value)), name: '指标' }],
+        },
+      ],
+    };
+  }, [vizData]);
+
+  /** 分组柱状图：各分组 passRate / avgRecall */
+  const vizGroupOption = useMemo(() => {
+    const groups = vizData?.groups || [];
+    return {
+      tooltip: { trigger: 'axis' as const },
+      legend: { data: ['通过率', '平均召回'], top: 0 },
+      grid: { left: 44, right: 20, top: 36, bottom: 28 },
+      xAxis: { type: 'category' as const, data: groups.map((g) => g.group) },
+      yAxis: { type: 'value' as const, min: 0, max: 1 },
+      series: [
+        {
+          name: '通过率',
+          type: 'bar' as const,
+          barMaxWidth: 32,
+          itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
+          data: groups.map((g) => g.passRate ?? 0),
+        },
+        {
+          name: '平均召回',
+          type: 'bar' as const,
+          barMaxWidth: 32,
+          itemStyle: { color: '#52c41a', borderRadius: [4, 4, 0, 0] },
+          data: groups.map((g) => g.avgRecall ?? 0),
+        },
+      ],
+    };
+  }, [vizData]);
+
+  /** 趋势折线图：最近 10 次 run 的 passRate / Recall@K / MRR */
+  const vizTrendOption = useMemo(() => {
+    const trend = vizData?.trend || [];
+    return {
+      tooltip: { trigger: 'axis' as const },
+      legend: { data: ['通过率', 'Recall@K', 'MRR'], top: 0 },
+      grid: { left: 44, right: 20, top: 36, bottom: 28 },
+      xAxis: {
+        type: 'category' as const,
+        boundaryGap: false,
+        data: trend.map((t) => String(t.createdAt || '').slice(5, 16)),
+      },
+      yAxis: { type: 'value' as const, min: 0, max: 1 },
+      series: [
+        {
+          name: '通过率',
+          type: 'line' as const,
+          smooth: true,
+          connectNulls: true,
+          itemStyle: { color: '#1677ff' },
+          data: trend.map((t) => t.passRate),
+        },
+        {
+          name: 'Recall@K',
+          type: 'line' as const,
+          smooth: true,
+          connectNulls: true,
+          itemStyle: { color: '#52c41a' },
+          data: trend.map((t) => t.recallAtK),
+        },
+        {
+          name: 'MRR',
+          type: 'line' as const,
+          smooth: true,
+          connectNulls: true,
+          itemStyle: { color: '#fa8c16' },
+          data: trend.map((t) => t.mrr),
+        },
+      ],
+    };
+  }, [vizData]);
+
+  /** 逐用例指标表（可排序） */
+  const vizColumns: ColumnsType<RunMetricsCase> = useMemo(
+    () => [
+      {
+        title: '用例ID',
+        dataIndex: 'id',
+        width: 100,
+        sorter: (a, b) => String(a.id).localeCompare(String(b.id)),
+      },
+      {
+        title: '分组',
+        dataIndex: 'group',
+        width: 110,
+        sorter: (a, b) => String(a.group).localeCompare(String(b.group)),
+      },
+      {
+        title: 'Recall@K',
+        dataIndex: 'recallAtK',
+        width: 100,
+        sorter: (a, b) => (a.recallAtK ?? -1) - (b.recallAtK ?? -1),
+        render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+      },
+      {
+        title: 'Hit@K',
+        dataIndex: 'hitAtK',
+        width: 90,
+        sorter: (a, b) => (a.hitAtK ?? -1) - (b.hitAtK ?? -1),
+        render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+      },
+      {
+        title: 'MRR',
+        dataIndex: 'mrr',
+        width: 90,
+        sorter: (a, b) => (a.mrr ?? -1) - (b.mrr ?? -1),
+        render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+      },
+      {
+        title: 'Precision@K',
+        dataIndex: 'precisionAtK',
+        width: 110,
+        sorter: (a, b) => (a.precisionAtK ?? -1) - (b.precisionAtK ?? -1),
+        render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+      },
+      {
+        title: 'ROUGE-L',
+        dataIndex: 'rougeL',
+        width: 100,
+        sorter: (a, b) => (a.rougeL ?? -1) - (b.rougeL ?? -1),
+        render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+      },
+      {
+        title: 'BLEU',
+        dataIndex: 'bleu',
+        width: 90,
+        sorter: (a, b) => (a.bleu ?? -1) - (b.bleu ?? -1),
+        render: (v: number | null) => (v == null ? '-' : Number(v).toFixed(3)),
+      },
+      {
+        title: '通过',
+        dataIndex: 'passed',
+        width: 90,
+        sorter: (a, b) => Number(a.passed) - Number(b.passed),
+        render: (v: boolean) => <Tag color={v ? 'success' : 'error'}>{v ? '通过' : '未通过'}</Tag>,
+      },
+    ],
+    [],
+  );
+
   const tabItems = [
     {
       key: 'cases',
@@ -651,6 +860,91 @@ export default function EvalCenter() {
             locale={{ emptyText: <Empty description="暂无评测轨迹" /> }}
           />
         </Card>
+      ),
+    },
+    {
+      key: 'viz',
+      label: (
+        <Space>
+          <DashboardOutlined />
+          指标看板
+        </Space>
+      ),
+      children: (
+        <>
+          <Card
+            className="enterprise-card"
+            title="指标看板"
+            extra={
+              <Space wrap>
+                <span>评测批次：</span>
+                <Select
+                  style={{ width: 340 }}
+                  value={vizRunId}
+                  onChange={setVizRunId}
+                  placeholder="选择评测批次"
+                  options={vizRuns.map((r) => ({
+                    value: r.runId,
+                    label: `${r.datasetId ?? 'eval'} · ${r.runId}`,
+                  }))}
+                />
+                <Button
+                  icon={<ReloadOutlined />}
+                  loading={vizLoading}
+                  onClick={() => vizRunId && loadViz(vizRunId)}
+                >
+                  刷新
+                </Button>
+              </Space>
+            }
+          >
+            <div style={{ color: '#888', fontSize: 12 }}>
+              汇总单次评测的雷达指标、分组表现与逐用例明细；趋势取最近 10 次 run。
+            </div>
+          </Card>
+
+          <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+            <Col xs={24} lg={12}>
+              <Card title="指标雷达（归一化 0~1）" className="enterprise-card">
+                {vizData ? (
+                  <ReactECharts option={vizRadarOption} style={{ height: 300 }} notMerge />
+                ) : (
+                  <Empty description={vizLoading ? '加载中' : '暂无评测数据'} />
+                )}
+              </Card>
+            </Col>
+            <Col xs={24} lg={12}>
+              <Card title="分组表现" className="enterprise-card">
+                {vizData && vizData.groups.length > 0 ? (
+                  <ReactECharts option={vizGroupOption} style={{ height: 300 }} notMerge />
+                ) : (
+                  <Empty description="暂无分组数据" />
+                )}
+              </Card>
+            </Col>
+          </Row>
+
+          <Card title="最近 10 次评测趋势" className="enterprise-card" style={{ marginTop: 16 }}>
+            {vizData && vizData.trend.length > 0 ? (
+              <ReactECharts option={vizTrendOption} style={{ height: 280 }} notMerge />
+            ) : (
+              <Empty description="暂无趋势数据" />
+            )}
+          </Card>
+
+          <Card title="逐用例指标" className="enterprise-card" style={{ marginTop: 16 }}>
+            <Table<RunMetricsCase>
+              rowKey="id"
+              size="small"
+              loading={vizLoading}
+              columns={vizColumns}
+              dataSource={vizData?.cases || []}
+              scroll={{ x: 'max-content' }}
+              pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 条` }}
+              locale={{ emptyText: <Empty description="暂无用例数据" /> }}
+            />
+          </Card>
+        </>
       ),
     },
   ];

@@ -13,6 +13,7 @@ import {
   InteractionOutlined,
   LogoutOutlined,
   MonitorOutlined,
+  NodeIndexOutlined,
   ReadOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
@@ -71,6 +72,9 @@ export default function AppLayout() {
               label: '评测与质控',
               children: [
                 { key: '/eval-dashboard', icon: <DashboardOutlined />, label: '评测中心' },
+                { key: '/benchmark', icon: <ThunderboltOutlined />, label: '压测看板' },
+                { key: '/quality', icon: <SafetyCertificateOutlined />, label: '质量门禁' },
+                { key: '/trace', icon: <NodeIndexOutlined />, label: 'Agent 轨迹' },
               ],
             },
           ]

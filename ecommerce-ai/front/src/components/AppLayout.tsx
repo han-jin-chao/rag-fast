@@ -15,8 +15,10 @@ import {
   GoldOutlined,
   LogoutOutlined,
   MonitorOutlined,
+  NodeIndexOutlined,
   PictureOutlined,
   RobotOutlined,
+  SafetyCertificateOutlined,
   SearchOutlined,
   SettingOutlined,
   ShoppingOutlined,
@@ -85,6 +87,9 @@ export default function AppLayout() {
               label: '运营与质控',
               children: [
                 { key: '/eval-center', icon: <ExperimentOutlined />, label: '评测中心' },
+                { key: '/benchmark', icon: <ThunderboltOutlined />, label: '压测看板' },
+                { key: '/quality', icon: <SafetyCertificateOutlined />, label: '质量门禁' },
+                { key: '/trace', icon: <NodeIndexOutlined />, label: 'Agent 轨迹' },
               ],
             },
           ]

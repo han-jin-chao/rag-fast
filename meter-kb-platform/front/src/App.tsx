@@ -18,6 +18,9 @@ import ConfigCenterPage from './pages/ConfigCenter';
 import EvalCenterPage from './pages/EvalCenter';
 import AgentStudioPage from './pages/AgentStudio';
 import OpsMonitorPage from './pages/OpsMonitor';
+import BenchmarkPage from './pages/Benchmark';
+import QualityPage from './pages/Quality';
+import TracePage from './pages/Trace';
 import DeviceLinkPage from './pages/DeviceLinkPage';
 import IntegrationsPage from './pages/IntegrationsPage';
 
@@ -79,6 +82,30 @@ export default function App() {
                 }
               />
               <Route path="/agents" element={<AgentStudioPage />} />
+              <Route
+                path="/benchmark"
+                element={
+                  <RequireAdmin>
+                    <BenchmarkPage />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="/quality"
+                element={
+                  <RequireAdmin>
+                    <QualityPage />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="/trace"
+                element={
+                  <RequireAdmin>
+                    <TracePage />
+                  </RequireAdmin>
+                }
+              />
               <Route path="/device" element={<DeviceLinkPage />} />
               <Route path="/integrations" element={<IntegrationsPage />} />
               <Route path="/ops" element={<OpsMonitorPage />} />

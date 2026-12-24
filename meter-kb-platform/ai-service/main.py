@@ -27,6 +27,7 @@ from meter_kb.observability import PrometheusMiddleware  # noqa: E402
 from routers import (  # noqa: E402
     attachment,
     agents,
+    benchmark,
     bid_review,
     chat,
     config as config_router,
@@ -37,9 +38,11 @@ from routers import (  # noqa: E402
     mcp as mcp_router,
     metrics,
     ops,
+    quality,
     session,
     skills,
     token as token_router,
+    trace,
 )
 
 
@@ -69,6 +72,9 @@ app.include_router(agents.router)
 app.include_router(ops.router)
 app.include_router(device.router)
 app.include_router(metrics.router)
+app.include_router(benchmark.router)
+app.include_router(quality.router)
+app.include_router(trace.router)
 
 
 @app.get("/health")

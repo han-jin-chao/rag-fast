@@ -74,6 +74,8 @@ services:
       - ./data:/app/data
       # 唯一配置文件（模型 / 检索 / 记忆等全部配置）：改完执行 docker compose restart ai-service 即生效，无需重建镜像
       - ./meter_kb/config.py:/app/meter_kb/config.py:ro
+      # 压测结果目录：压测看板读取（只读）
+      - ./benchmark:/app/benchmark:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

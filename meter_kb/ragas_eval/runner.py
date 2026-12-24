@@ -34,6 +34,7 @@ from ..evaluation import (
     bleu_score,
     citation_metrics,
     generate_answer,
+    ndcg_at_k,
     rank_files,
     retrieval_metrics,
     rouge_l,
@@ -273,6 +274,7 @@ def _execute_case(retriever, case: dict, mode: str, k: int, llm) -> dict:
         "precisionAtK": None,
         "mrr": None,
         "hitAtK": None,
+        "ndcgAtK": None,
         "bleu": None,
         "rougeL": None,
         "citationAccuracy": None,
@@ -297,6 +299,7 @@ def _execute_case(retriever, case: dict, mode: str, k: int, llm) -> dict:
         ranked = rank_files(nodes)
         out["rankedDocs"] = [r["fileName"] for r in ranked]
         out.update(retrieval_metrics(ranked, expected_docs, k))
+        out["ndcgAtK"] = ndcg_at_k(ranked, expected_docs, k)
 
         out["answer"] = generate_answer(llm, question, ctx_nodes)
         out["contexts"] = [n.node.text for n in ctx_nodes]
@@ -313,6 +316,7 @@ def _execute_case(retriever, case: dict, mode: str, k: int, llm) -> dict:
             out["rankedDocs"] = [r["file_name"] for r in local]
             out["rawCount"] = len(local)
             out.update(retrieval_metrics(ranked, expected_docs, k))
+            out["ndcgAtK"] = ndcg_at_k(ranked, expected_docs, k)
             out["contexts"] = [r["text"] for r in local[:k]]
             out["answer"] = _extractive_answer(question, local)
             out.update(citation_metrics(out["answer"], out["contexts"]))
@@ -449,6 +453,7 @@ def _merge_scores(case_results: list[dict], ragas_scores: list[dict], ragas_name
             "recallAtK",
             "precisionAtK",
             "mrr",
+            "ndcgAtK",
         ):
             scores[name] = _num(case.get(name))
 
