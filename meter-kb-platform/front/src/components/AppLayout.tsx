@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Avatar, Button, Dropdown, Layout, Menu, Space, theme } from 'antd';
+import type { MenuProps } from 'antd';
 import {
   AppstoreOutlined,
   AuditOutlined,
@@ -45,7 +46,7 @@ export default function AppLayout() {
 
   // 企业级分组菜单：平台管理/评测管理仅管理员可见
   const menuItems = useMemo(() => {
-    const items: any[] = [
+    const items: MenuProps['items'] = [
       { key: '/dashboard', icon: <DashboardOutlined />, label: '仪表盘' },
       {
         key: 'app',

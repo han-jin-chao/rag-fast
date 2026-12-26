@@ -45,6 +45,8 @@ import type {
   ChatMode,
   EvalGroupPreset,
   EvalGroupStat,
+  EvalOptimizeChange,
+  EvalOptimizeSuggestion,
   EvalPlan,
   EvalRadarMetric,
   EvalResultItem,
@@ -96,7 +98,7 @@ export default function EvalCenter() {
   const [dashboard, setDashboard] = useState<Record<string, any> | null>(null);
   const [rulesData, setRulesData] = useState<Record<string, any> | null>(null);
   const [loading, setLoading] = useState(false);
-  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [suggestions, setSuggestions] = useState<EvalOptimizeSuggestion[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [applyLoading, setApplyLoading] = useState(false);
   const [selectedRules, setSelectedRules] = useState<string[]>([]);
@@ -130,7 +132,7 @@ export default function EvalCenter() {
   const [presets, setPresets] = useState<EvalGroupPreset[]>([]);
 
   // Bad Case 复盘
-  const [badCases, setBadCases] = useState<any[]>([]);
+  const [badCases, setBadCases] = useState<EvalResultItem[]>([]);
   const [badCaseOpen, setBadCaseOpen] = useState(false);
   const [badLoading, setBadLoading] = useState(false);
 
@@ -529,7 +531,7 @@ export default function EvalCenter() {
       title: metricLabel(k),
       key: `score_${k}`,
       width: 110,
-      render: (_: any, r: any) => {
+      render: (_: unknown, r: EvalResultItem) => {
         const v = r.scores?.[k];
         return v == null ? '-' : Number(v).toFixed(3);
       },
@@ -538,7 +540,7 @@ export default function EvalCenter() {
       title: '来源',
       key: 'source',
       width: 120,
-      render: (_: any, r: any) => r.source || r.dataset || r.group || '-',
+      render: (_: unknown, r: EvalResultItem) => r.source || r.dataset || r.group || '-',
     },
   ];
 
@@ -632,7 +634,7 @@ export default function EvalCenter() {
       message.warning('请先生成优化建议');
       return;
     }
-    const ruleIds = selectedRules.length > 0 ? selectedRules : suggestions.map((s) => s.ruleId);
+    const ruleIds = selectedRules.length > 0 ? selectedRules : suggestions.map((s) => s.ruleId).filter((x): x is string => Boolean(x));
     setApplyLoading(true);
     try {
       const res = await optimizeApi.apply(latest?.runId ? String(latest.runId) : undefined, ruleIds);
@@ -784,7 +786,7 @@ export default function EvalCenter() {
     setBadLoading(true);
     try {
       const d = await evalApi.runDetail(latest.runId);
-      const failed = (d.results || []).filter((r: any) => !r.passed);
+      const failed = (d.results || []).filter((r: EvalResultItem) => !r.passed);
       setBadCases(failed);
       setBadCaseOpen(true);
       if (failed.length === 0) {
@@ -1161,7 +1163,7 @@ export default function EvalCenter() {
 
                 <Card title="最新批次用例得分" className="enterprise-card">
                   <Table
-                    rowKey={(row: any, index?: number) => String(row?.caseId ?? row?.id ?? index ?? '')}
+                    rowKey={(row: EvalResultItem, index?: number) => String(row?.caseId ?? row?.id ?? index ?? '')}
                     size="small"
                     loading={loading}
                     columns={caseColumns}
@@ -1342,8 +1344,8 @@ export default function EvalCenter() {
                             title={
                               <Space>
                                 <span>{s.name}</span>
-                                <Tag color={LEVEL_COLOR[s.level] || 'default'}>{s.level}</Tag>
-                                <Tag>{metricLabel(s.metric)}</Tag>
+                                <Tag color={LEVEL_COLOR[s.level ?? ''] || 'default'}>{s.level}</Tag>
+                                <Tag>{metricLabel(s.metric ?? '')}</Tag>
                               </Space>
                             }
                             description={
@@ -1354,7 +1356,7 @@ export default function EvalCenter() {
                                 <List
                                   size="small"
                                   dataSource={s.changes || []}
-                                  renderItem={(c: any) => (
+                                  renderItem={(c: EvalOptimizeChange) => (
                                     <List.Item style={{ padding: '2px 0' }}>
                                       <Typography.Text style={{ fontSize: 12 }}>
                                         <Tag>{c.section}{c.mode ? ` · ${c.mode}` : ''}</Tag>
@@ -1520,7 +1522,7 @@ export default function EvalCenter() {
         onCancel={() => setBadCaseOpen(false)}
       >
         <Table
-          rowKey={(row: any, index?: number) => String(row?.id ?? row?.caseId ?? index ?? '')}
+          rowKey={(row: EvalResultItem, index?: number) => String(row?.id ?? row?.caseId ?? index ?? '')}
           size="small"
           loading={badLoading}
           dataSource={badCases}

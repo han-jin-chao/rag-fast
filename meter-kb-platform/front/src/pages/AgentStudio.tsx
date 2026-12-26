@@ -27,7 +27,29 @@ interface AgentEvent {
   text?: string;
   ts?: number | string;
   when?: string;
-  [key: string]: any;
+  [key: string]: unknown;
+}
+
+/** Agent 图节点 */
+interface AgentGraphNode {
+  id: string;
+  label?: string;
+  desc?: string;
+  [key: string]: unknown;
+}
+
+/** Agent 图边 */
+interface AgentGraphEdge {
+  from: string;
+  to: string;
+  when?: string;
+}
+
+/** Agent 运行记录 */
+interface AgentRun {
+  id?: string | number;
+  status?: string;
+  [key: string]: unknown;
 }
 
 /** 事件类型对应的 Timeline 颜色 */
@@ -113,7 +135,7 @@ const renderTimeline = (items: AgentEvent[]) => (
 /** 多 Agent 协作工作台：拓扑图 + 实时轨迹 + 历史记录 */
 export default function AgentStudio() {
   const [graph, setGraph] = useState<Record<string, any> | null>(null);
-  const [runs, setRuns] = useState<any[]>([]);
+  const [runs, setRuns] = useState<AgentRun[]>([]);
   const [task, setTask] = useState('');
   const [mode, setMode] = useState<'fast' | 'deep'>('deep');
   const [running, setRunning] = useState(false);
@@ -156,8 +178,8 @@ export default function AgentStudio() {
     const nodes = graph?.nodes || [];
     const edges = graph?.edges || [];
     // 边引用的 START / END 可能不在 nodes 中，补齐占位节点
-    const ids = new Set(nodes.map((n: any) => n.id));
-    const data = nodes.map((n: any) => ({ id: n.id, name: n.label, label: n.label, desc: n.desc }));
+    const ids = new Set(nodes.map((n: AgentGraphNode) => n.id));
+    const data = nodes.map((n: AgentGraphNode) => ({ id: n.id, name: n.label, label: n.label, desc: n.desc }));
     for (const e of edges) {
       for (const id of [e.from, e.to]) {
         if (!ids.has(id)) {
@@ -168,10 +190,15 @@ export default function AgentStudio() {
     }
     return {
       tooltip: {
-        formatter: (p: any) =>
+        formatter: (
+          p: {
+            dataType?: string;
+            data?: { label?: string; desc?: string; from?: string; to?: string; when?: string };
+          },
+        ) =>
           p.dataType === 'node'
-            ? `${p.data.label}<br/>${p.data.desc || ''}`
-            : `${p.data.from} → ${p.data.to}${p.data.when ? `（${p.data.when}）` : ''}`,
+            ? `${p.data?.label}<br/>${p.data?.desc || ''}`
+            : `${p.data?.from} → ${p.data?.to}${p.data?.when ? `（${p.data.when}）` : ''}`,
       },
       series: [
         {
@@ -186,7 +213,7 @@ export default function AgentStudio() {
           lineStyle: { color: '#8c8c8c', width: 1.5, curveness: 0.08 },
           emphasis: { focus: 'adjacency' },
           data,
-          links: edges.map((e: any) => ({
+          links: edges.map((e: AgentGraphEdge) => ({
             source: e.from,
             target: e.to,
             when: e.when,

@@ -86,7 +86,7 @@ export default function ConfigCenter() {
   }, [isAdmin, load]);
 
   /** 更新普通段的某个字段 */
-  const updateField = (section: string, key: string, value: any) => {
+  const updateField = (section: string, key: string, value: unknown) => {
     setValues((prev) => ({
       ...prev,
       [section]: { ...(prev[section] || {}), [key]: value },
@@ -94,7 +94,7 @@ export default function ConfigCenter() {
   };
 
   /** 更新 RAG 子段（fast / deep）的某个字段 */
-  const updateChildField = (mode: string, key: string, value: any) => {
+  const updateChildField = (mode: string, key: string, value: unknown) => {
     setValues((prev) => ({
       ...prev,
       rag: {
@@ -160,7 +160,7 @@ export default function ConfigCenter() {
   };
 
   /** 渲染单个字段控件 */
-  const renderField = (field: FieldMeta, value: any, onChange: (v: any) => void) => {
+  const renderField = (field: FieldMeta, value: unknown, onChange: (v: unknown) => void) => {
     switch (field.type) {
       case 'number':
         return (
@@ -169,7 +169,7 @@ export default function ConfigCenter() {
             min={field.min}
             max={field.max}
             step={field.step}
-            value={value ?? undefined}
+            value={(value as number | null | undefined) ?? undefined}
             onChange={onChange}
           />
         );
@@ -186,7 +186,7 @@ export default function ConfigCenter() {
         return (
           <Input.Password
             allowClear
-            value={value ?? ''}
+            value={(value as string | null | undefined) ?? ''}
             placeholder="请输入密钥"
             onChange={(e) => onChange(e.target.value)}
           />
@@ -195,7 +195,7 @@ export default function ConfigCenter() {
         return (
           <Input.TextArea
             rows={4}
-            value={value ?? ''}
+            value={(value as string | null | undefined) ?? ''}
             onChange={(e) => onChange(e.target.value)}
           />
         );
@@ -206,7 +206,7 @@ export default function ConfigCenter() {
         return (
           <Select
             style={{ width: '100%' }}
-            value={value ?? undefined}
+            value={(value as string | number | null | undefined) ?? undefined}
             options={options}
             onChange={onChange}
           />
@@ -216,7 +216,7 @@ export default function ConfigCenter() {
         return (
           <Input
             allowClear
-            value={value ?? ''}
+            value={(value as string | null | undefined) ?? ''}
             onChange={(e) => onChange(e.target.value)}
           />
         );

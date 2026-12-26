@@ -13,6 +13,7 @@ import {
   Tag,
   Typography,
 } from 'antd';
+import type { StepsProps } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import ReactECharts from 'echarts-for-react';
 import { opsApi } from '../api';
@@ -395,7 +396,7 @@ export default function OpsMonitor() {
       <Card title="入库进度" className="enterprise-card">
         <Steps
           current={stepCurrent}
-          status={stepStatus as any}
+          status={stepStatus as StepsProps['status']}
           items={[{ title: '解析文档' }, { title: '构建索引' }, { title: '完成' }]}
         />
         <div style={{ marginTop: 16 }}>
@@ -419,7 +420,7 @@ export default function OpsMonitor() {
           )}
           {progress?.files && progress.files.length > 0 && (
             <Space wrap style={{ marginTop: 12 }}>
-              {progress.files.map((f: any, i: number) => (
+              {progress.files.map((f: string | { fileName?: string; name?: string }, i: number) => (
                 <Tag key={i} color="blue">
                   {typeof f === 'string' ? f : f.fileName || f.name || JSON.stringify(f)}
                 </Tag>

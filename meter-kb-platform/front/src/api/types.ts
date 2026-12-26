@@ -46,7 +46,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   /** Agent 工具调用 / 分流 / 告警轨迹（JSON 反序列化后的数组） */
-  trace?: any[];
+  trace?: unknown[];
   createTime: string;
 }
 
@@ -322,6 +322,10 @@ export interface EvalResultItem {
   manualComment?: string | null;
   /** 用例各指标得分（key = 指标名） */
   scores?: Record<string, number | null>;
+  /** 来源标记（cases 表用） */
+  source?: string | null;
+  dataset?: string | null;
+  group?: string | null;
 }
 
 /** 评测批次（results 仅详情接口返回） */
@@ -379,6 +383,46 @@ export interface EvalDashboardData {
   } | null;
   groups: Record<string, EvalGroupStat>;
   runCount?: number;
+}
+
+/** 评测用例得分行（cases / badCases 表） */
+export interface EvalCaseScoreRow {
+  id?: number | string | null;
+  caseId?: number | string | null;
+  question?: string;
+  expectedAnswer?: string;
+  answer?: string;
+  passed?: boolean;
+  /** 各指标得分（key = 指标名） */
+  scores?: Record<string, number | null>;
+  source?: string | null;
+  dataset?: string | null;
+  group?: string | null;
+  [key: string]: unknown;
+}
+
+/** 配置优化建议的单条变更 */
+export interface EvalOptimizeChange {
+  section: string;
+  mode?: string;
+  key: string;
+  desc?: string;
+  old: unknown;
+  new: unknown;
+}
+
+/** 配置优化建议 */
+export interface EvalOptimizeSuggestion {
+  id?: string;
+  ruleId?: string;
+  name?: string;
+  level?: string;
+  metric?: string;
+  observed?: number | null;
+  threshold?: number | null;
+  title?: string;
+  reason?: string;
+  changes?: EvalOptimizeChange[];
 }
 
 // --------------------------- Token 计量与配额中台 --------------------------- //

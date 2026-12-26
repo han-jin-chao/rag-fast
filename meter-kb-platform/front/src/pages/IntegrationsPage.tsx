@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import {
   Alert,
   Badge,
+  type BadgeProps,
+  type FormInstance,
   Button,
   Card,
   Col,
@@ -221,7 +223,7 @@ export default function IntegrationsPage() {
         dataIndex: 'status',
         render: (v?: string) => {
           const meta = STATUS_META[v || 'UNVERIFIED'];
-          return <Badge status={meta.color as any} text={meta.text} />;
+          return <Badge status={meta.color as BadgeProps['status']} text={meta.text} />;
         },
       },
       {
@@ -523,7 +525,7 @@ function DynamicFields({
   form,
   providers,
 }: {
-  form: any;
+  form: FormInstance;
   providers: SaasProviderMeta[];
 }) {
   const provider = Form.useWatch('provider', form);

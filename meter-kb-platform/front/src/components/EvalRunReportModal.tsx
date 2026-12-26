@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Space, Spin, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { evalApi } from '../api';
-import type { EvalRun } from '../api/types';
+import type { EvalResultItem, EvalRun } from '../api/types';
 
 /** 大数字指标卡 */
 function MetricCard(props: { label: string; value: string; sub?: string; tone?: string }) {
@@ -108,7 +108,7 @@ export default function EvalRunReportModal({
   const pct = (v: number | null) => (v == null ? '-' : `${Math.round(v * 100)}%`);
   const num = (v: number | null) => (v == null ? '-' : Number(v).toFixed(3));
 
-  const failedColumns: ColumnsType<any> = [
+  const failedColumns: ColumnsType<EvalResultItem> = [
     { title: '问题', dataIndex: 'question', ellipsis: true },
     { title: '分组', dataIndex: 'groupName', width: 100 },
     {
