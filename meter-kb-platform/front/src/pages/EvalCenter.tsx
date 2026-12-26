@@ -41,7 +41,16 @@ import type { ColumnsType } from 'antd/es/table';
 import { evalApi, optimizeApi } from '../api';
 import { getRunMetrics, listRuns as listRagasRuns } from '../api/evalViz';
 import type { RunMetrics, RunMetricsCase } from '../api/evalViz';
-import type { ChatMode, EvalGroupPreset, EvalPlan, EvalRun } from '../api/types';
+import type {
+  ChatMode,
+  EvalGroupPreset,
+  EvalGroupStat,
+  EvalPlan,
+  EvalRadarMetric,
+  EvalResultItem,
+  EvalRun,
+  EvalTrendPoint,
+} from '../api/types';
 import EvalCasesPage from './EvalCases';
 import EvalRunReportModal from '../components/EvalRunReportModal';
 
@@ -221,11 +230,11 @@ export default function EvalCenter() {
     return () => clearInterval(timer);
   }, [hasRunning, runPage, runSize, loadRuns]);
 
-  const trend: any[] = dashboard?.trend || [];
-  const radar: any[] = dashboard?.radar || [];
+  const trend: EvalTrendPoint[] = dashboard?.trend || [];
+  const radar: EvalRadarMetric[] = dashboard?.radar || [];
   const latest = dashboard?.latest || null;
-  const cases: any[] = latest?.cases || [];
-  const groupsStat: Record<string, any> = dashboard?.groups || {};
+  const cases: EvalResultItem[] = latest?.cases || [];
+  const groupsStat: Record<string, EvalGroupStat> = dashboard?.groups || {};
   const runCount = dashboard?.runCount ?? 0;
   const caseTotal = presets.reduce((s, p) => s + p.caseCount, 0);
 

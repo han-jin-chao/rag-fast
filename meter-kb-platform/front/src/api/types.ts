@@ -320,6 +320,8 @@ export interface EvalResultItem {
   manualScore?: number | null;
   manualErrorType?: string | null;
   manualComment?: string | null;
+  /** 用例各指标得分（key = 指标名） */
+  scores?: Record<string, number | null>;
 }
 
 /** 评测批次（results 仅详情接口返回） */
@@ -343,6 +345,40 @@ export interface EvalRun {  id: number;
   planName?: string | null;
   createTime: string;
   results: EvalResultItem[] | null;
+}
+
+// --------------------------- 评测仪表盘 --------------------------- //
+
+/** 评测趋势点：固定字段 + 动态指标名（值为数值或 null） */
+export interface EvalTrendPoint {
+  runId?: number;
+  time?: string;
+  passRate?: number | null;
+  [metric: string]: string | number | null | undefined;
+}
+
+/** 评测雷达指标点 */
+export interface EvalRadarMetric {
+  /** 指标名（原始 key） */
+  metric: string;
+  /** 展示名 */
+  name: string;
+  avg: number | null;
+  min: number | null;
+  max: number | null;
+  target?: number | null;
+}
+
+/** 评测仪表盘数据（/eval/dashboard） */
+export interface EvalDashboardData {
+  trend: EvalTrendPoint[];
+  radar: EvalRadarMetric[];
+  latest: {
+    summary?: { passRate?: number | null } | null;
+    cases?: EvalResultItem[];
+  } | null;
+  groups: Record<string, EvalGroupStat>;
+  runCount?: number;
 }
 
 // --------------------------- Token 计量与配额中台 --------------------------- //
