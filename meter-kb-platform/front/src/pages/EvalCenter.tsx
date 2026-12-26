@@ -40,6 +40,7 @@ import ReactECharts from 'echarts-for-react';
 import type { ColumnsType } from 'antd/es/table';
 import { evalApi, optimizeApi } from '../api';
 import { getRunMetrics, listRuns as listRagasRuns } from '../api/evalViz';
+import { useAsync } from '../hooks/useAsync';
 import type { RunMetrics, RunMetricsCase } from '../api/evalViz';
 import type {
   ChatMode,
@@ -124,12 +125,14 @@ export default function EvalCenter() {
   const [quickLoading, setQuickLoading] = useState(false);
 
   // 评测方案库（参数可复用）
-  const [plans, setPlans] = useState<EvalPlan[]>([]);
+  const { data: plansData, reload: loadPlans } = useAsync(() => evalApi.plans());
+  const plans = plansData ?? [];
   const [selectedPlanId, setSelectedPlanId] = useState<number | undefined>();
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [planName, setPlanName] = useState('');
   const [planSaving, setPlanSaving] = useState(false);
-  const [presets, setPresets] = useState<EvalGroupPreset[]>([]);
+  const { data: presetData, reload: loadPresets } = useAsync(() => evalApi.groupPresets());
+  const presets = presetData ?? [];
 
   // Bad Case 复盘
   const [badCases, setBadCases] = useState<EvalResultItem[]>([]);
@@ -163,22 +166,6 @@ export default function EvalCenter() {
       setRunsTotal(data.total);
     } finally {
       setRunsLoading(false);
-    }
-  }, []);
-
-  const loadPlans = useCallback(async () => {
-    try {
-      setPlans(await evalApi.plans());
-    } catch {
-      setPlans([]);
-    }
-  }, []);
-
-  const loadPresets = useCallback(async () => {
-    try {
-      setPresets(await evalApi.groupPresets());
-    } catch {
-      setPresets([]);
     }
   }, []);
 
