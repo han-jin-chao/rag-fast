@@ -1152,7 +1152,7 @@ export default function EvalCenter() {
 
                 <Card title="最新批次用例得分" className="enterprise-card">
                   <Table
-                    rowKey={(r: any) => String(r.caseId ?? Math.random())}
+                    rowKey={(row: any, index?: number) => String(row?.caseId ?? row?.id ?? index ?? '')}
                     size="small"
                     loading={loading}
                     columns={caseColumns}
@@ -1511,7 +1511,7 @@ export default function EvalCenter() {
         onCancel={() => setBadCaseOpen(false)}
       >
         <Table
-          rowKey={(r: any) => String(r.id ?? Math.random())}
+          rowKey={(row: any, index?: number) => String(row?.id ?? row?.caseId ?? index ?? '')}
           size="small"
           loading={badLoading}
           dataSource={badCases}
