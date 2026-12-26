@@ -162,18 +162,49 @@ def run_with_guard(agent, messages, guard: LoopGuard | None = None, **kwargs) ->
     steps = 0
     signal: LoopSignal | None = None
     aborted = False
+    tool_seen: list[str] = []
+    errors_seen: list[str] = []
+    partial: dict | None = None
 
     def _ctx_chars() -> int:
         return sum(len(p) for p in answer_parts)
 
+    def _parse_args(raw: str) -> Any:
+        """把流式拼接出来的参数字符串还原成 dict，保证 sort_keys 去重生效。"""
+        text = (raw or "").strip()
+        if not text:
+            return {}
+        try:
+            parsed = json.loads(text)
+            return parsed if isinstance(parsed, (dict, list)) else {"value": parsed}
+        except Exception:  # noqa: BLE001 非法 JSON 时退化为原文
+            return {"raw": text}
+
     def _handle(sig: LoopSignal) -> None:
-        nonlocal signal, aborted
+        nonlocal signal, aborted, partial
         signal = sig
-        action = recover_strategy(sig)["action"]
+        decision = recover_strategy(sig)
+        action = decision["action"]
         alert(sig, ctx_info={"scene": "run_with_guard"})
         if guard.should_abort(sig):
             if action == "reset_context":
                 guard.reset()
+            else:
+                # 带部分结果定稿：不硬编答案，把已查到的东西交出去
+                try:
+                    pr = guard.build_partial(
+                        facts=answer_parts[-1:] if answer_parts else [],
+                        evidence=[
+                            {"type": "tool", "source": t, "content": t, "at": ""}
+                            for t in tool_seen[-5:]
+                        ],
+                        unconfirmed=[],
+                        missing_evidence=[f"因 {sig.kind} 中断，后续步骤未完成"],
+                        next_steps=[decision.get("message", "人工接手继续排查")],
+                    )
+                    partial = pr.to_dict()
+                except Exception:  # noqa: BLE001 部分结果失败不影响收尾
+                    partial = None
             aborted = True
 
     def _flush() -> None:
@@ -187,10 +218,15 @@ def run_with_guard(agent, messages, guard: LoopGuard | None = None, **kwargs) ->
                 continue
             steps += 1
             sig = guard.observe(
-                steps, tool=name, args="".join(item["parts"]), ctx_chars=_ctx_chars()
+                steps,
+                tool=name,
+                args=_parse_args("".join(item["parts"])),
+                ctx_chars=_ctx_chars(),
             )
             if sig is not None:
                 _handle(sig)
+            elif name:
+                tool_seen.append(name)
         pending.clear()
 
     try:
@@ -263,6 +299,7 @@ def run_with_guard(agent, messages, guard: LoopGuard | None = None, **kwargs) ->
         "aborted": aborted,
         "signal": signal.to_dict() if signal is not None else None,
         "steps": steps,
+        "partial_result": partial,
     }
 
 

@@ -24,9 +24,9 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
-from ..config import LOOP_GUARD, RETRIEVE_MODES
+from ..config import LOOP_GUARD, LOOP_GUARD_PROFILE, RETRIEVE_MODES
 from ..llm import make_chat_llm
-from ..loop_guard import LoopGuard, alert
+from ..loop_guard import LoopGuard, alert, recover_strategy
 from ..retriever import build_retriever, rerank_documents
 
 AGENT_NAMES = {
@@ -68,6 +68,9 @@ class AgentState(TypedDict):
     _index: Any  # 检索节点专用（Milvus 资源不进消息流）
     loop_guard: Any  # 死循环防护器（LoopGuard，按 run 创建）
     loop_signal: Any  # 触发的死循环信号（dict），非空时强制定稿
+    intent: str  # 任务意图（FAULT_DIAGNOSIS 等），用于选择防护档位
+    partial_result: Any  # 部分结果（dict，可序列化），触发 critical 时写入
+    partial_object: Any  # PartialResult 实例，供定稿节点渲染 finalize_message
 
 
 # 协作事件出口：路由层用 set_event_sink() 绑定到当次运行的队列，SSE 逐条消费；
@@ -228,7 +231,18 @@ async def supervisor_node(state: AgentState) -> dict:
         "- finalize：已有通过评审的答案，定稿结束。\n"
         f"任务：{state['task']}\n\n当前进展：\n{history or '（尚未开始）'}"
     )
-    decision: SupervisorDecision = await llm.ainvoke(prompt)
+    decision: SupervisorDecision
+    try:
+        decision = await llm.ainvoke(prompt)
+    except Exception as exc:  # 节点异常：仍记一次 observe（error=），再抛出保持原行为
+        _observe_guard(
+            state.get("loop_guard"),
+            int(state.get("iterations", 0)) + 1,
+            tool="supervisor",
+            ctx_chars=sum(len(_message_text(m)) for m in state.get("messages", [])[-8:]),
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        raise
     _emit(state, "dispatch", "supervisor", f"决策 → {decision.next}：{decision.reason}",
            next=decision.next)
 
@@ -237,7 +251,8 @@ async def supervisor_node(state: AgentState) -> dict:
     if guard is not None:
         step_no = int(state.get("iterations", 0)) + 1
         ctx_chars = sum(len(_message_text(m)) for m in state.get("messages", [])[-8:])
-        sig = guard.observe(
+        sig = _observe_guard(
+            guard,
             step_no,
             tool="supervisor",
             output_text=f"{decision.next}|{decision.reason}",
@@ -249,11 +264,23 @@ async def supervisor_node(state: AgentState) -> dict:
             if guard.should_abort(sig):
                 _emit(state, "warn", "supervisor",
                       f"死循环防护触发（{sig.kind}），强制定稿：{sig.detail}")
-                return {
+                patch: dict = {
                     "next": "finalize",
                     "iterations": int(state.get("iterations", 0)) + 1,
                     "loop_signal": sig.to_dict(),
                 }
+                # 触发 critical（且非「重置上下文后继续」的场景）时，同步生成「部分结果」
+                # （已收集事实 + 证据 + 缺口 + 下一步），不硬编答案；
+                # finalize 节点据此输出 finalize_message
+                strategy = recover_strategy(sig)
+                if strategy.get("action") != "reset_context" and LOOP_GUARD.get(
+                    "partial_result_enabled", True
+                ):
+                    partial = _build_partial(state, guard, sig)
+                    if partial is not None:
+                        patch["partial_result"] = partial.to_dict()
+                        patch["partial_object"] = partial
+                return patch
     return {"next": decision.next, "iterations": state.get("iterations", 0) + 1}
 
 
@@ -271,8 +298,18 @@ async def revise_node(state: AgentState) -> dict:
 
 
 async def finalize_node(state: AgentState) -> dict:
-    """定稿：把通过评审的草稿作为最终答案输出。"""
-    answer = state.get("draft") or state.get("answer") or ""
+    """定稿：把通过评审的草稿作为最终答案输出。
+
+    若本轮触发过死循环防护并生成了「部分结果」，则以 finalize_message(pr) 作为答案，
+    明确「不输出未经验证的结论」，只汇总已收集事实、证据缺口与下一步。
+    """
+    partial = state.get("partial_object")
+    if partial is None:
+        answer = state.get("draft") or state.get("answer") or ""
+    else:
+        answer = _finalize_text(partial)
+        _emit(state, "partial_result", "supervisor", answer,
+              partial=state.get("partial_result") or {})
     _emit(state, "agent_end", "supervisor", f"定稿完成（{len(answer)} 字）", answer=answer)
     return {"answer": answer, "messages": [{"role": "assistant", "content": answer}]}
 
@@ -344,22 +381,182 @@ GRAPH_SCHEMA = {
 }
 
 
-def _build_loop_guard() -> LoopGuard | None:
-    """按配置构建死循环防护器；关闭时返回 None（保持旧行为）。"""
+# 触发 strict 档的任务意图与关键词：排查 / 诊断 / 定位类任务用更严阈值
+STRICT_INTENTS = ("FAULT_DIAGNOSIS",)
+STRICT_KEYWORDS = ("排查", "诊断", "定位")
+
+
+def _normalize_profile(name: Any) -> str:
+    """档位名归一：只认 default / strict，其它一律回退 default。"""
+    return "strict" if str(name or "").strip().lower() == "strict" else "default"
+
+
+def _resolve_profile(task: str = "", intent: str = "") -> str:
+    """决定本轮使用的防护档位：strict 意图 / 关键词优先，否则用全局配置档位。"""
+    if str(intent or "").strip().upper() in STRICT_INTENTS:
+        return "strict"
+    text = task or ""
+    if any(k in text for k in STRICT_KEYWORDS):
+        return "strict"
+    return _normalize_profile(LOOP_GUARD_PROFILE)
+
+
+def _profile_kwargs(profile: str) -> dict:
+    """按档位取阈值：strict 读 LOOP_GUARD["strict"]，default 读 LOOP_GUARD 顶层键。"""
+    if profile == "strict":
+        strict = LOOP_GUARD.get("strict") or {}
+        return {
+            "max_steps": int(strict.get("max_steps", 8)),
+            "max_same_tool": int(strict.get("max_same_tool", 3)),
+            "max_same_args": int(strict.get("max_same_args", 2)),
+            "timeout_s": float(strict.get("timeout_s", 45.0)),
+            "max_output_chars": int(LOOP_GUARD.get("max_output_chars", 20000)),
+        }
+    return {
+        "max_steps": int(LOOP_GUARD.get("max_steps", 12)),
+        "max_same_tool": int(LOOP_GUARD.get("max_same_tool", 4)),
+        "max_same_args": int(LOOP_GUARD.get("max_same_args", 3)),
+        "timeout_s": float(LOOP_GUARD.get("timeout_s", 180.0)),
+        "max_output_chars": int(LOOP_GUARD.get("max_output_chars", 20000)),
+    }
+
+
+def _make_guard(profile: str) -> LoopGuard:
+    """按档位构造 LoopGuard；旧版（不识别 profile 参数）时退化为显式传阈值。"""
+    kwargs = _profile_kwargs(profile)
+    try:
+        return LoopGuard(profile=profile, **kwargs)
+    except TypeError:  # 兼容尚未支持 profile 的 LoopGuard
+        return LoopGuard(**kwargs)
+
+
+def _observe_guard(guard: Any, step: int, tool: str | None = None, args: Any = None,
+                   output_text: str = "", ctx_chars: int = 0, error: Any = None):
+    """统一 observe 入口：透传 error=（节点异常），旧版 observe 不识别时自动降级。"""
+    if guard is None:
+        return None
+    try:
+        return guard.observe(step, tool=tool, args=args, output_text=output_text,
+                             ctx_chars=ctx_chars, error=error)
+    except TypeError:
+        return guard.observe(step, tool=tool, args=args, output_text=output_text,
+                             ctx_chars=ctx_chars)
+
+
+def _collect_facts(state: AgentState) -> list[str]:
+    """已确认材料：优先取证据检索原文（evidence/research），不取未评审的草稿。"""
+    research = (state.get("research") or "").strip()
+    if research:
+        return [ln.strip() for ln in research.splitlines() if ln.strip()][:20]
+    return []
+
+
+def _collect_evidence(state: AgentState) -> list[dict]:
+    """证据：把检索证据包归一成 PartialResult 约定的 {type, source, content}。"""
+    out: list[dict] = []
+    for item in state.get("evidence") or []:
+        if not isinstance(item, dict):
+            continue
+        out.append({
+            "type": str(item.get("kind") or ""),
+            "source": str(item.get("source") or ""),
+            "content": str(item.get("text") or ""),
+        })
+    return out
+
+
+def _collect_timeline(state: AgentState, guard: Any) -> list[dict]:
+    """时间线：优先用本轮协作事件队列，退化为防护器信号历史。"""
+    rows = [
+        {"at": r.get("ts"),
+         "event": f"{r.get('agent') or ''} {r.get('type') or ''}：{str(r.get('text', ''))[:200]}"}
+        for r in (_EVENT_SINK.get() or [])
+    ]
+    if rows:
+        return rows
+    try:
+        snap = guard.snapshot()
+    except Exception:  # noqa: BLE001 快照失败不影响部分结果
+        return []
+    return [{"at": s.get("ts"), "event": f"{s.get('kind')}: {s.get('detail')}"}
+            for s in (snap.get("signals") or [])]
+
+
+def _collect_missing(state: AgentState) -> list[str]:
+    """证据缺口：按当前状态如实标注，不臆造结论。"""
+    missing: list[str] = []
+    if not (state.get("evidence") or []):
+        missing.append("未检索到可用证据（知识库与联网均无命中）")
+    draft = (state.get("draft") or "").strip()
+    if not draft:
+        missing.append("尚未形成可评审的草稿")
+    elif not (state.get("critique") or "").strip():
+        missing.append("草稿未通过评审核查")
+    if not missing:
+        missing.append("结论缺少可支撑的完整证据链")
+    return missing
+
+
+def _collect_next_steps(sig: Any) -> list[str]:
+    """下一步建议：防护策略提示 + 通用收敛指引。"""
+    steps: list[str] = []
+    try:
+        msg = recover_strategy(sig).get("message", "")
+        if msg:
+            steps.append(msg)
+    except Exception:  # noqa: BLE001
+        pass
+    steps.append("缩小问题范围或补充关键参数（型号 / 报文 / 误差数据）后重试")
+    steps.append("如需继续排查，请指明具体故障现象或标准号")
+    return steps
+
+
+def _build_partial(state: AgentState, guard: Any, sig: Any) -> Any:
+    """critical 触发时生成部分结果；防护器/模块不支持时返回 None（不硬编答案）。"""
+    builder = getattr(guard, "build_partial", None)
+    if builder is None:
+        return None
+    try:
+        return builder(
+            facts=_collect_facts(state),
+            evidence=_collect_evidence(state),
+            timeline=_collect_timeline(state, guard),
+            unconfirmed=[state["critique"]] if (state.get("critique") or "").strip() else [],
+            missing_evidence=_collect_missing(state),
+            next_steps=_collect_next_steps(sig),
+        )
+    except Exception:  # noqa: BLE001 部分结果生成失败不应影响定稿
+        return None
+
+
+def _finalize_text(partial: Any) -> str:
+    """用 finalize_message 渲染部分结果文本；函数缺失时退化为 to_markdown。"""
+    try:
+        from ..partial_result import finalize_message
+
+        return finalize_message(partial)
+    except Exception:  # noqa: BLE001
+        try:
+            return partial.to_markdown()
+        except Exception:  # noqa: BLE001
+            return "本轮未形成可验证的最终结论（已触发死循环防护），请补充关键信息后重试。"
+
+
+def _build_loop_guard(task: str = "", intent: str = "") -> LoopGuard | None:
+    """按配置构建死循环防护器；关闭时返回 None（保持旧行为）。
+
+    排查 / 诊断 / 定位类任务（intent=FAULT_DIAGNOSIS 或任务含关键词）走 strict 档，
+    其余走 LOOP_GUARD_PROFILE 指定的档位（默认 default，阈值与改造前一致）。
+    """
     if not LOOP_GUARD.get("enabled", True):
         return None
-    guard = LoopGuard(
-        max_steps=int(LOOP_GUARD.get("max_steps", 12)),
-        max_same_tool=int(LOOP_GUARD.get("max_same_tool", 4)),
-        max_same_args=int(LOOP_GUARD.get("max_same_args", 3)),
-        timeout_s=float(LOOP_GUARD.get("timeout_s", 180.0)),
-        max_output_chars=int(LOOP_GUARD.get("max_output_chars", 20000)),
-    )
+    guard = _make_guard(_resolve_profile(task, intent))
     guard.start()
     return guard
 
 
-def new_run_state(task: str, mode: str, thread_id: str, index) -> AgentState:
+def new_run_state(task: str, mode: str, thread_id: str, index,
+                  intent: str = "") -> AgentState:
     """构造初始状态：把 index 挂到 state 的临时字段供检索节点使用。"""
     return {
         "task": task,
@@ -374,6 +571,9 @@ def new_run_state(task: str, mode: str, thread_id: str, index) -> AgentState:
         "next": "",
         "iterations": 0,
         "_index": index,
-        "loop_guard": _build_loop_guard(),
+        "loop_guard": _build_loop_guard(task, intent),
         "loop_signal": None,
+        "intent": intent,
+        "partial_result": None,
+        "partial_object": None,
     }

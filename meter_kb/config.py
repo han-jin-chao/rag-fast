@@ -357,6 +357,18 @@ LOOP_GUARD = {
     "reset_on_timeout": _env("LOOP_GUARD_RESET_ON_TIMEOUT", "true").strip().lower()
     in ("1", "true", "yes", "on"),
 }
+# strict 档：排查 / 诊断 / 定位类任务用更严的阈值（步数 / 同工具 / 同参数 / 超时），
+# 常规问答仍走 default 档，阈值不变。
+LOOP_GUARD["strict"] = {
+    "max_steps": 8,
+    "max_same_tool": 3,
+    "max_same_args": 2,
+    "timeout_s": 45.0,
+}
+# 触发 critical 时是否生成「部分结果」（已收集事实 + 缺口 + 下一步），供前端展示
+LOOP_GUARD["partial_result_enabled"] = True
+# 当前生效档位：default（常规问答）/ strict（排查、诊断、定位类任务）
+LOOP_GUARD_PROFILE = _env("LOOP_GUARD_PROFILE", "default")
 
 # ============================ 13.6 查询改写（Query Rewriting） ============================
 # 检索前的「查询理解层」：把口语化 / 多实体 / 信息不足的问题改写成多路 query 变体，
@@ -477,6 +489,22 @@ CONFIG_SCHEMA: dict[str, dict] = {
             {"key": "searxng_base_url", "label": "SearXNG 地址", "type": "string"},
             {"key": "out_of_domain_min_score", "label": "域外命中阈值", "type": "number",
              "min": 0, "max": 1, "step": 0.05},
+        ],
+    },
+    "loop_guard": {
+        "label": "死循环防护",
+        "fields": [
+            {"key": "enabled", "label": "启用防护", "type": "boolean"},
+            {"key": "max_steps", "label": "默认档步数上限", "type": "number", "min": 1, "max": 100},
+            {"key": "max_same_tool", "label": "默认档同工具上限", "type": "number", "min": 1, "max": 50},
+            {"key": "max_same_args", "label": "默认档同参数上限", "type": "number", "min": 1, "max": 50},
+            {"key": "timeout_s", "label": "默认档超时(秒)", "type": "number", "min": 5, "max": 1800},
+            {"key": "partial_result_enabled", "label": "触发时生成部分结果", "type": "boolean"},
+            {"key": "profile", "label": "生效档位", "type": "select",
+             "options": [
+                 {"label": "default（常规问答）", "value": "default"},
+                 {"label": "strict（排查/诊断/定位）", "value": "strict"},
+             ]},
         ],
     },
 }
