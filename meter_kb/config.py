@@ -416,6 +416,25 @@ AGENT_CONCURRENCY = {
 }
 
 
+# ============================ 13.10 限流与配额（RPM / TPM / 周期配额） ============================
+# 限流控「瞬时速率」，保护系统不被打挂；配额控「周期总量」，保护预算。两者维度不同、分开判定。
+# 实现：meter_kb/quotas/（滑动窗口 / Redis+Lua / 预扣账本 / 策略），ai-service 在路由层统一调用。
+QUOTA = {
+    "enabled": _env("QUOTA_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"),
+    "rpm_per_user": int(_env("QUOTA_RPM_PER_USER", "60")),          # 每用户每分钟请求数
+    "tpm_per_user": int(_env("QUOTA_TPM_PER_USER", "60000")),       # 每用户每分钟 token 数
+    "concurrency_per_user": int(_env("QUOTA_CONCURRENCY_PER_USER", "2")),  # 每用户在飞请求数
+    "alert_ratio": float(_env("QUOTA_ALERT_RATIO", "0.8")),         # 用量达 80% 触发告警
+    "over_quota_action": _env("QUOTA_OVER_ACTION", "reject").strip().lower(),  # reject | degrade
+    "degrade_model": _env("QUOTA_DEGRADE_MODEL", ""),               # 超额降级模型；留空则拒绝
+    "reserve_output_tokens": int(_env("QUOTA_RESERVE_OUTPUT_TOKENS", "2000")),  # 预扣时预留输出 token
+    "reserve_ttl_s": float(_env("QUOTA_RESERVE_TTL_S", "600")),     # 预扣超时未结算自动释放
+    "window_s": float(_env("QUOTA_WINDOW_S", "60")),                # 滑动窗口长度
+    "backend": _env("QUOTA_BACKEND", "memory").strip().lower(),     # memory | redis
+    "redis_url": _env("QUOTA_REDIS_URL", "redis://redis:6379/0"),   # 多副本时用 Redis 共享计数
+}
+
+
 # ============================ 14. 运行时配置中心 ============================
 # 让管理员在页面上调整所有参数（模型 / Token / RAG / Agent），无需改代码或重启容器。
 # 覆盖文件 data/runtime_config.json（./data 已挂载进容器，可写），启动时与修改后即时生效；
@@ -569,12 +588,28 @@ CONFIG_SCHEMA: dict[str, dict] = {
             {"key": "global_rate", "label": "全局速率(req/s,0=不限)", "type": "number", "min": 0, "max": 5000, "step": 10},
         ],
     },
+    "quota": {
+        "label": "配额与限流",
+        "fields": [
+            {"key": "enabled", "label": "启用配额", "type": "boolean"},
+            {"key": "rpm_per_user", "label": "单用户 RPM", "type": "number", "min": 0, "max": 6000},
+            {"key": "tpm_per_user", "label": "单用户 TPM", "type": "number", "min": 0, "max": 10000000},
+            {"key": "concurrency_per_user", "label": "单用户在飞并发", "type": "number", "min": 0, "max": 20},
+            {"key": "alert_ratio", "label": "告警阈值(0~1)", "type": "number", "min": 0, "max": 1, "step": 0.05},
+            {"key": "over_quota_action", "label": "超额动作(reject/degrade)", "type": "string"},
+            {"key": "degrade_model", "label": "降级模型(留空=拒绝)", "type": "string"},
+            {"key": "reserve_output_tokens", "label": "预扣输出 token", "type": "number", "min": 0, "max": 32000},
+            {"key": "reserve_ttl_s", "label": "预扣超时(秒)", "type": "number", "min": 10, "max": 3600},
+            {"key": "window_s", "label": "滑动窗口(秒)", "type": "number", "min": 1, "max": 600},
+            {"key": "backend", "label": "计数后端(memory/redis)", "type": "string"},
+        ],
+    },
 }
 
 # 允许通过页面修改的顶层段（白名单，防止越权改写无关常量）
 _RUNTIME_SECTIONS = (
     "chat", "embedding", "rerank", "rag", "parent_child", "token", "ragas",
-    "agent", "agent_failure", "agent_tiering", "agent_concurrency", "web",
+    "agent", "agent_failure", "agent_tiering", "agent_concurrency", "quota", "web",
 )
 
 
@@ -615,6 +650,10 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
 
     首次导入本模块时自动调用一次；之后由配置中心 API 在保存后再次调用实现热更新。
     """
+    global MODEL, BASE_URL, API_KEY
+    global EMBEDDING_MODEL, EMBEDDING_BASE_URL, EMBEDDING_DIM
+    global RERANK_MODEL, RERANK_BASE_URL, RERANK_TIMEOUT
+
     patch = patch if patch is not None else load_runtime_config()
     changed: list[str] = []
     if not patch:
@@ -633,6 +672,18 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
         if isinstance(patch.get(name), dict):
             _deep_merge(target, patch[name])
             changed.extend([f"{name}.{k}" for k in patch[name]])
+
+    # 同步模块级别名：MODEL/BASE_URL/API_KEY 等在 import 时已固化，
+    # 运行时会话只合并字典不会自动更新这些别名，必须显式回写。
+    MODEL = CHAT["model"]
+    BASE_URL = CHAT["base_url"]
+    API_KEY = CHAT["api_key"]
+    EMBEDDING_MODEL = EMBEDDING["model"]
+    EMBEDDING_BASE_URL = EMBEDDING["base_url"]
+    EMBEDDING_DIM = EMBEDDING["dim"]
+    RERANK_MODEL = RERANK["model"]
+    RERANK_BASE_URL = RERANK["base_url"]
+    RERANK_TIMEOUT = RERANK["timeout"]
 
     # RAG 检索：两种模式重建为 RetrieveConfig（保持类型安全）
     rag_patch = patch.get("rag")

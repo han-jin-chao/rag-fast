@@ -10,14 +10,16 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from identity import current_principal
 from meter_kb.multiagent import build_graph, new_run_state, set_event_sink
+from meter_kb.quotas.state import reset_degraded, set_degraded
 from meter_kb.token_meter import call_context, count_tokens, drain, get_store, precheck, consume
 
 from app_state import state
+from services.quota_gate import get_gate
 
 router = APIRouter(prefix="/agents", tags=["多Agent协作"])
 
@@ -96,23 +98,50 @@ def _now_iso() -> str:
 
 @router.post("/run")
 def run(req: AgentRunIn, p=Depends(current_principal)):
+    """配额闸门 + SSE 多 Agent 任务：拒绝返回 429 + Retry-After，超额可降级。"""
+    user_id = p.user_id or "anonymous"
+    decision, reservation_id = get_gate().admit(
+        user_id=user_id, question=req.task or ""
+    )
+    if decision.action == "reject":
+        retry_after = max(1, round((decision.retry_after_ms or 60000) / 1000))
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": decision.reason,
+                "retryAfter": retry_after,
+                "dimensions": decision.dimensions,
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
     return StreamingResponse(
-        _stream_async(req, p.user_id or "anonymous", p.username or ""),
+        _stream_async(req, user_id, p.username or "", reservation_id,
+                      decision.action == "degrade"),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Quota-Action": decision.action,
+        },
     )
 
 
-async def _stream_async(req: AgentRunIn, user_id: str, username: str):
+async def _stream_async(req: AgentRunIn, user_id: str, username: str,
+                        reservation_id: str | None = None, degraded: bool = False):
     """异步流式实现：边跑图边把事件队列推给前端。"""
     thread_id = req.thread_id or f"ma-{uuid.uuid4().hex[:12]}"
     run_id = uuid.uuid4().hex
     store = get_store()
+    gate = get_gate()
+    degrade_token = set_degraded(True) if degraded else None
     if store is not None:
         check = precheck(store, user_id, username, count_tokens(req.task) + 6000)
         if not check["allowed"]:
             yield _sse({"type": "error", "message": "Token 配额不足，无法发起多 Agent 任务",
                         "quota": check})
+            gate.finish(reservation_id, user_id, 0, failed=True)
+            if degrade_token is not None:
+                reset_degraded(degrade_token)
             return
 
     events: list[dict] = []
@@ -158,12 +187,19 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str):
             drain()
             usage = store.summary_by_run(run_id)
             quota = consume(store, user_id, usage["totalTokens"], username)
+        # 预扣结算：按本轮真实 token 退还差额
+        try:
+            gate.finish(reservation_id, user_id, usage["totalTokens"],
+                        failed=(status == "error"))
+        except Exception:  # noqa: BLE001 结算失败不影响结果
+            pass
         # 成本：优先用 token 中台按真实 usage 累计的金额，其次用图内账本
         cost = float(usage.get("cost") or final_state.get("total_cost") or 0.0)
         cost_calls = int(final_state.get("cost_calls") or usage.get("calls") or 0)
         yield _sse({"type": "done", "runId": run_id, "answer": answer,
                     "tokens": usage, "quota": quota, "durationMs": duration,
                     "cost": round(cost, 6), "costCalls": cost_calls,
+                    "degraded": bool(degraded),
                     "costBreakdown": final_state.get("cost_breakdown") or []})
         _save_run({
             "runId": run_id, "task": req.task, "mode": req.mode, "thread_id": thread_id,
@@ -175,3 +211,5 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str):
         })
     finally:
         set_event_sink(None)
+        if degrade_token is not None:
+            reset_degraded(degrade_token)

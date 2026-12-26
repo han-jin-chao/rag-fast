@@ -115,6 +115,27 @@ def concurrency_status() -> dict:
     return snap
 
 
+@router.get("/quota")
+def quota_status(user_id: str = "") -> dict:
+    """配额闸门运行态：RPM/TPM 窗口计数、预扣账本、在飞并发与当前策略。
+
+    传 `user_id` 时额外返回该用户的 rpm/tpm 窗口快照（排查"为什么没被限"）。
+    """
+    from services.quota_gate import get_gate
+
+    snap = get_gate().snapshot()
+    if user_id:
+        counter = get_gate().counter
+        window = float(snap["policy"]["windowS"])
+        snap["user"] = {
+            "userId": user_id,
+            "rpm": counter.snapshot(f"rpm:{user_id}", window),
+            "tpm": counter.snapshot(f"tpm:{user_id}", window),
+            "rpmUsed": counter.used(f"rpm:{user_id}", window),
+        }
+    return snap
+
+
 @router.get("/overview")
 def overview() -> dict:
     """平台总览：文档/向量规模、Token 消耗、MCP 状态、评测与中间件健康。"""

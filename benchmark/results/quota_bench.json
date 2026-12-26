@@ -1,0 +1,60 @@
+{
+  "burst": {
+    "requests": 20,
+    "tokenBucketAllowed": 20,
+    "slidingWindowAllowed": 10,
+    "bucketBurstRatio": 2.0,
+    "note": "桶在 1 秒边界把 2 个窗口的额度都用掉了（20/20），窗口严格只放 10 个"
+  },
+  "concurrency": {
+    "threads": 16,
+    "perThread": 10,
+    "requests": 160,
+    "limit": 100,
+    "allowed": 100,
+    "exact": true,
+    "elapsedMs": 3.0
+  },
+  "tpm": {
+    "requests": 100,
+    "weightPerRequest": 1000,
+    "tpmLimit": 50000,
+    "allowed": 50,
+    "expected": 50,
+    "exact": true
+  },
+  "settle": {
+    "normal": {
+      "reserved": 10000,
+      "actual": 6000,
+      "refund": 4000
+    },
+    "overrun": {
+      "reserved": 10000,
+      "actual": 12000,
+      "overrun": 2000,
+      "refund": 0
+    },
+    "idempotent": true,
+    "released": {
+      "refund": 5000
+    },
+    "stats": {
+      "held": 0,
+      "heldTokens": 0,
+      "settled": 2,
+      "released": 1,
+      "expired": 0,
+      "refundedTokens": 9000,
+      "overrunTokens": 2000
+    }
+  },
+  "isolation": {
+    "firstAction": "reject",
+    "firstReason": "TPM 超限：本窗口预计 0 / 上限 1000",
+    "rpmUsedAfterReject": 0,
+    "rpmLimit": 10,
+    "allowedAfter": 10,
+    "isolated": true
+  }
+}

@@ -177,3 +177,6 @@ diskcache==5.6.4
 prometheus-client>=0.20.0
 opentelemetry-api>=1.20.0
 opentelemetry-sdk>=1.20.0
+
+# 分布式滑动窗口限流（Redis + Lua 原子计数）；缺失时自动降级为进程内滑动窗口
+redis>=5.2.0,<7

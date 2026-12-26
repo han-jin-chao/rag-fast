@@ -190,7 +190,16 @@ def test_collect_all_dedup_keeps_golden(tmp_path: Path):
         + "\n",
         encoding="utf-8",
     )
-    samples, stats_result = collect_all(audit_path=audit)
+    # 用空的 trace 库隔离环境（data/trace.db 可能被冒烟测试写入，不能作为断言前提）
+    empty_trace = tmp_path / "trace.db"
+    conn = sqlite3.connect(empty_trace)
+    conn.execute(
+        "CREATE TABLE traces (id INTEGER PRIMARY KEY, run_id TEXT, question TEXT,"
+        " started_at REAL, duration_ms INTEGER, spans_json TEXT, created_at REAL)"
+    )
+    conn.commit()
+    conn.close()
+    samples, stats_result = collect_all(audit_path=audit, trace_db=empty_trace)
     assert len(samples) == 16
     assert stats_result["dropped"] == 1
     assert stats_result["golden"] == 16

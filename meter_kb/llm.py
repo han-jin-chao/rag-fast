@@ -192,7 +192,17 @@ def make_chat_llm(temperature: float = 0.1, streaming: bool = True) -> ChatOpenA
     agent 编排、记忆摘要压缩等所有需要调 LLM 的地方都走这个工厂，
     避免配置散落在多处、改一处忘一处。
     token 计量：注入 UsageCallback，流式自动打开 stream_usage 以采集末帧用量。
+
+    配额降级：当本轮处于「配额超额降级」状态（`quotas.state.is_degraded()`）且配了
+    `TOKEN_METER.lite_model` 时，自动改用轻量模型——超额的代价是质量降级，而不是直接失败。
     """
+    try:
+        from .quotas.state import is_degraded
+
+        if is_degraded() and (TOKEN_METER.get("lite_model") or "").strip():
+            return make_lite_llm(temperature=temperature, streaming=streaming)
+    except Exception:  # noqa: BLE001 降级判断失败不影响正常调用
+        pass
     return _build_chat_llm(MODEL, BASE_URL, API_KEY, temperature, streaming)
 
 

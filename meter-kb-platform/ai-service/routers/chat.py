@@ -15,10 +15,11 @@ import json
 import uuid
 
 from fastapi import APIRouter
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from app_state import state
 from meter_kb.config import MAX_TOOL_CALLS
+from meter_kb.quotas.state import reset_degraded, set_degraded
 from meter_kb.token_meter import (
     call_context,
     consume,
@@ -28,6 +29,7 @@ from meter_kb.token_meter import (
     precheck,
 )
 from schemas import ChatRequest
+from services.quota_gate import get_gate
 from services.routing import answer_events
 
 router = APIRouter()
@@ -37,12 +39,17 @@ def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _stream_answer(req: ChatRequest):
+def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
+                   degraded: bool = False):
     """同步生成器：FastAPI 自动放线程池执行，不阻塞事件循环。"""
     lock = state.thread_lock(req.thread_id)
     if not lock.acquire(blocking=False):
         yield _sse({"type": "error", "message": "当前会话正在回答中，请稍候"})
         return
+
+    # 配额超额降级：本轮所有 LLM 调用切到轻量模型（contextvar，随线程池传递）
+    degrade_token = set_degraded(True) if degraded else None
+    gate = get_gate()
 
     # 上一轮的后台摘要压缩可能还在跑，先等它结束再读对话状态
     state.wait_compaction(req.thread_id)
@@ -125,12 +132,18 @@ def _stream_answer(req: ChatRequest):
             drain()
             usage = store.summary_by_run(run_id)
             quota = consume(store, user_id, usage["totalTokens"], req.username)
+        # 预扣结算：按本轮真实 token 退还差额（预扣时按「问题 + 预留输出」占住）
+        try:
+            gate.finish(reservation_id, user_id, usage["totalTokens"])
+        except Exception:  # noqa: BLE001 结算失败不影响回答
+            pass
         yield _sse(
             {
                 "type": "done",
                 "toolCalls": tool_calls,
                 "tokens": usage,
                 "quota": quota,
+                "degraded": bool(degraded),
                 "actionStats": {
                     "total": tool_calls,
                     "legal": legal_calls,
@@ -142,15 +155,43 @@ def _stream_answer(req: ChatRequest):
             }
         )
     except Exception as exc:
+        try:
+            gate.finish(reservation_id, req.user_id or "anonymous", 0, failed=True)
+        except Exception:  # noqa: BLE001
+            pass
         yield _sse({"type": "error", "message": str(exc)})
     finally:
+        if degrade_token is not None:
+            reset_degraded(degrade_token)
         lock.release()
 
 
 @router.post("/chat")
 def chat(req: ChatRequest):
+    """配额闸门 + SSE 流式回答：拒绝时返回 429 + Retry-After，超额可降级到轻量模型。"""
+    user_id = req.user_id or "anonymous"
+    decision, reservation_id = get_gate().admit(
+        user_id=user_id, question=req.question or ""
+    )
+    if decision.action == "reject":
+        retry_after = max(1, round((decision.retry_after_ms or 60000) / 1000))
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": decision.reason,
+                "retryAfter": retry_after,
+                "dimensions": decision.dimensions,
+            },
+            # 只放 ASCII 头：HTTP 头必须是 latin-1，中文 reason 放 body 里
+            headers={"Retry-After": str(retry_after)},
+        )
     return StreamingResponse(
-        _stream_answer(req),
+        _stream_answer(req, reservation_id, decision.action == "degrade"),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Quota-Action": decision.action,
+            "X-Quota-Alerts": ",".join(decision.alerts),
+        },
     )
