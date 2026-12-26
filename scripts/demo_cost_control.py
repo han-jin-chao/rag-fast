@@ -213,7 +213,8 @@ def main() -> None:
     print("\n" + "=" * 78)
     print(f"账本快照：{ledger.to_dict()['totalCost']} 元 / {ledger.calls} 次调用")
     print("=" * 78)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

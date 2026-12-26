@@ -458,3 +458,42 @@ def test_evaluate_regression_violations():
     assert ("max_drop", "recallAtK") in violated
     assert ("max_drop", "mrr") in violated
     assert all(v["message"] for v in outcome["violations"])
+
+
+# --------------------------------------------------------------------------- #
+# 数据集 expectedDocs 与语料漂移审计
+# --------------------------------------------------------------------------- #
+def _sample(sid: str, docs: list[str]):
+    from meter_kb.harness.types import HarnessSample
+
+    return HarnessSample(id=sid, question="q", expected_docs=list(docs))
+
+
+def test_audit_expected_docs_detects_missing(tmp_path):
+    from meter_kb.harness.datasets import audit_expected_docs
+
+    docs = tmp_path / "docs"
+    (docs / "sub").mkdir(parents=True)
+    (docs / "存在.md").write_text("正文", encoding="utf-8")
+    (docs / "sub" / "子目录.md").write_text("正文", encoding="utf-8")
+
+    audit = audit_expected_docs(
+        [
+            _sample("c1", ["存在.md"]),
+            _sample("c2", ["不存在.pdf"]),
+            _sample("c3", []),
+            _sample("c4", ["sub/子目录.md"]),
+        ],
+        docs_dir=docs,
+    )
+    assert audit["checked"] == 4
+    assert audit["missing"] == {"c2": ["不存在.pdf"]}
+    assert audit["docs_dir"] == str(docs)
+
+
+def test_audit_expected_docs_missing_dir_is_not_error(tmp_path):
+    """语料目录不存在属于环境问题，不该被当成数据缺失上报。"""
+    from meter_kb.harness.datasets import audit_expected_docs
+
+    audit = audit_expected_docs([_sample("c1", ["x.md"])], docs_dir=tmp_path / "nope")
+    assert audit == {"checked": 0, "missing": {}, "docs_dir": None}

@@ -7,7 +7,8 @@
 - 指标定义与埋点：`meter_kb/observability.py`
 - 暴露端点：`meter-kb-platform/ai-service/routers/metrics.py`
 - 埋点位置：`meter_kb/retriever.py`（检索）、`meter_kb/tools.py`（工具）、
-  `meter_kb/token_meter/record.py`（LLM 调用）
+  `meter_kb/token_meter/record.py`（LLM 调用）、`meter_kb/loop_guard.py`（死循环告警）、
+  `meter-kb-platform/ai-service/services/rag_direct.py`（首 token 延迟 TTFT）
 
 ## 1. 指标清单
 
@@ -17,6 +18,7 @@
 | `kb_retrieval_chunks` | Histogram | - | 单次检索返回的块数 |
 | `kb_llm_calls_total` | Counter | `model` | LLM 调用次数（按模型分） |
 | `kb_llm_latency_ms` | Histogram | `model` | LLM 调用耗时（毫秒，按模型分） |
+| `kb_ttft_ms` | Histogram | `model` | 首 token 延迟（毫秒），定位「模型慢」还是「检索慢」 |
 | `kb_tool_calls_total` | Counter | `tool` | 工具调用次数（按工具名分） |
 | `kb_tool_failures_total` | Counter | `tool`,`reason` | 工具调用失败次数 |
 | `kb_tokens_total` | Counter | `model`,`kind` | token 消耗量（kind=total/prompt/completion） |

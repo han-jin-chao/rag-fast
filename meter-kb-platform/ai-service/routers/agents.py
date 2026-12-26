@@ -210,6 +210,21 @@ async def _resume_async(thread_id: str, req: ResumeIn, user_id: str, username: s
         values = getattr(snap, "values", None) or {}
     except Exception:  # noqa: BLE001 状态不可回放时按空值处理，资源仍会重新注入
         values = {}
+    # 边界：thread_id 不存在 / 任务已完成 / 没有待确认闸门时不能直接 resume，
+    # 否则 LangGraph 会在无 checkpoint 的状态上抛 KeyError('task')。
+    # 这里显式返回可读错误 + done 事件，保证前端能正常收尾。
+    if await _pending_interrupt(graph, config) is None:
+        yield _sse({
+            "type": "error",
+            "agent": "system",
+            "text": "当前任务没有待确认的人工闸门（可能已完成或 thread_id 无效），无法续跑",
+        })
+        yield _sse({
+            "type": "done", "runId": run_id, "answer": "",
+            "tokens": {"calls": 0, "promptTokens": 0, "completionTokens": 0, "totalTokens": 0},
+            "durationMs": 0, "cost": 0.0, "costCalls": 0,
+        })
+        return
     runtime = build_runtime_resources(
         values.get("task", ""), values.get("intent", ""), state.index,
         getattr(state, "research_worker", None),

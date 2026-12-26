@@ -1,0 +1,108 @@
+/* 用例集区块样式（仅引用设计令牌变量） */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.statGrid {
+  display: grid;
+  gap: var(--space-xs);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.alertGap {
+  margin: var(--space-md) 0;
+}
+
+.metaText {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+}
+
+.groupChip {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--brand-primary);
+  cursor: pointer;
+  background: var(--brand-primary-soft);
+  border: 1px solid var(--brand-primary-border);
+  border-radius: var(--radius-pill, 999px);
+}
+
+.groupChip:hover {
+  color: var(--brand-primary-hover);
+  background: var(--brand-primary-soft);
+}
+
+.filterRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  align-items: center;
+  margin-bottom: var(--space-sm);
+}
+
+.filterSelect {
+  width: 150px;
+}
+
+.filterSearch {
+  width: 220px;
+}
+
+/* ---------------- 移动端用例卡片 ---------------- */
+
+.cardHead {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--neutral-text);
+}
+
+.cardMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.cardField {
+  margin-top: 10px;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldValue {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text);
+  word-break: break-word;
+}
+
+@media (max-width: 767px) {
+  .statGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .filterSelect,
+  .filterSearch {
+    width: 100%;
+  }
+}

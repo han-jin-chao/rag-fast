@@ -262,13 +262,38 @@ export interface MyQuota {
   enabled: boolean;
 }
 
-/** 用量汇总 */
+/**
+ * 用量汇总。
+ *
+ * 后端存在两套同义字段：老实现返回 calls / promptTokens / completionTokens / cacheHits，
+ * 现在运行的封装层返回 recordCount / inputTokens / outputTokens / cacheHitCount。
+ * 两套都声明为可选，页面取值时兼容回退，避免字段改名后整排指标显示「-」。
+ */
 export interface TokenSummary {
-  calls: number;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  cacheHits: number;
+  calls?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  cacheHits?: number;
+  recordCount?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheHitCount?: number;
+}
+
+/** 汇总取值兼容：优先新字段，回退老字段 */
+export function pickSummary(
+  summary: TokenSummary | undefined | null,
+  field: 'calls' | 'promptTokens' | 'completionTokens' | 'cacheHits',
+): number | undefined {
+  if (!summary) return undefined;
+  const alias = {
+    calls: summary.calls ?? summary.recordCount,
+    promptTokens: summary.promptTokens ?? summary.inputTokens,
+    completionTokens: summary.completionTokens ?? summary.outputTokens,
+    cacheHits: summary.cacheHits ?? summary.cacheHitCount,
+  };
+  return alias[field];
 }
 
 /** 调用明细流水 */
@@ -287,9 +312,11 @@ export interface TokenUsageRecord {
 
 /** 按天用量 */
 export interface TokenDailyPoint {
-  day: string;
-  tokens: number;
-  calls: number;
+  /** 日期 yyyy-MM-dd */
+  date: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
 }
 
 // --------------------------- 运维监控 --------------------------- //

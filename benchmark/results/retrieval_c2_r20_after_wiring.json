@@ -1,0 +1,26 @@
+{
+  "url": "http://localhost:8001/search",
+  "method": "POST",
+  "payload": {
+    "query": "DL/T 645 通信规约的帧格式与控制码",
+    "mode": "fast"
+  },
+  "concurrency": 2,
+  "requests": 20,
+  "success": 20,
+  "failed": 0,
+  "total_time_s": 0.425,
+  "rps": 47.06,
+  "latency_ms": {
+    "mean": 41.08,
+    "p50": 37.95,
+    "p95": 61.58,
+    "p99": 71.86,
+    "min": 32.5,
+    "max": 74.43
+  },
+  "status_counts": {
+    "200": 20
+  },
+  "errors": []
+}

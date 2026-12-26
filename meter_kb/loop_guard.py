@@ -31,15 +31,19 @@ ALERTS_PATH = os.environ.get(
 # ---------------- 档位 ----------------
 DEFAULT_PROFILE: dict[str, Any] = {
     "max_steps": 12,
-    "max_same_tool": 4,
-    "max_same_args": 3,
+    # 与 routers/chat.py 的工具预算（fast 4 / auto 8 / deep 12）对齐：
+    # 单工具上限高于预算才会真正由预算收口，避免「还能调但已被防护打断」。
+    "max_same_tool": 8,
+    # 同一入参的累计次数上限：RAG 场景下「换个问法反复检索同一主题」是正常行为
+    # （多 Agent 对比两个规约时会多次检索同一关键词），3 次就判死循环会误杀正常任务。
+    "max_same_args": 6,
     "timeout_s": 180.0,
     "max_output_chars": 20000,
 }
 STRICT_PROFILE: dict[str, Any] = {
     "max_steps": 8,
-    "max_same_tool": 3,
-    "max_same_args": 2,
+    "max_same_tool": 6,
+    "max_same_args": 4,
     "timeout_s": 45.0,
     "max_output_chars": 20000,
 }
@@ -51,7 +55,10 @@ PROFILES: dict[str, dict[str, Any]] = {
 # 各检测项的默认严重级别（warn 仅记录，critical 直接中断）
 _SEVERITY = {
     "repeat_tool": "critical",
-    "repeated_args": "critical",
+    # 「累计同参次数」降为 warn：检索类任务反复用同一 query 是常态，真正的死循环
+    # 信号是 repeated_call（连续两次完全相同的调用）与 repeat_tool（同工具超限）。
+    # 保持 critical 会把正常的对比/排查任务在 4 步处打断，只产出「部分结果」元叙述。
+    "repeated_args": "warn",
     "repeated_call": "warn",  # 连续两次完全相同调用：软提示「换个方向」
     "same_error": "critical",  # 连续两次相同错误
     "no_progress": "warn",

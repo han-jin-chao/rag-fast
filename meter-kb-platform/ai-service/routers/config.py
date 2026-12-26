@@ -32,6 +32,14 @@ class ConfigUpdateIn(BaseModel):
     agent_concurrency: dict | None = None
     quota: dict | None = None
     web: dict | None = None
+    terminology: dict | None = None
+    layout_summary: dict | None = None
+    ingest_review: dict | None = None
+    memory_enhance: dict | None = None
+    intent: dict | None = None
+    answer_guard: dict | None = None
+    context_compress: dict | None = None
+    memory_compact: dict | None = None
 
 
 @router.get("")

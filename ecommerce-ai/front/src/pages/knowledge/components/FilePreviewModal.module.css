@@ -1,0 +1,21 @@
+/* 文件内容预览 */
+
+.content {
+  max-height: 60vh;
+  margin: 0;
+  padding: var(--space-sm);
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--neutral-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 767px) {
+  .content {
+    max-height: none;
+  }
+}

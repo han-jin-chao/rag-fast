@@ -1,0 +1,80 @@
+/* 知识库弹窗公共样式（CSS Modules，仅引用设计令牌变量） */
+
+/* 等宽文本块：文件预览 / 母块全文 */
+.codeBlock {
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--space-md);
+  margin: 0;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-md);
+}
+
+/* 母块全文（更小的内联块） */
+.chunkText {
+  max-height: 220px;
+  overflow: auto;
+  padding: var(--space-sm);
+  margin: 0;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-sm);
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.loadingHint {
+  padding: var(--space-lg) 0;
+  text-align: center;
+  color: var(--neutral-text-tertiary);
+}
+
+.chunkList {
+  max-height: 56vh;
+  overflow: auto;
+}
+
+.chunkCard {
+  margin-bottom: var(--space-sm);
+}
+
+.chunkCardTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.hintText {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldLabel {
+  font-size: 13px;
+  color: var(--neutral-text);
+}
+
+.fieldControl {
+  margin-top: 4px;
+}
+
+.presetRow {
+  margin-top: 6px;
+}
+
+.clickableTag {
+  cursor: pointer;
+}

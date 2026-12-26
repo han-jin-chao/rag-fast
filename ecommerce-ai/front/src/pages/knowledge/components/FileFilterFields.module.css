@@ -1,0 +1,16 @@
+/* 文件筛选字段：桌面固定宽度，移动端撑满抽屉宽度 */
+
+.statusSelect {
+  width: 140px;
+}
+
+.keywordInput {
+  width: 240px;
+}
+
+@media (max-width: 767px) {
+  .statusSelect,
+  .keywordInput {
+    width: 100%;
+  }
+}

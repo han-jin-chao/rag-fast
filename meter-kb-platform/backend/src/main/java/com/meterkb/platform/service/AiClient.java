@@ -663,6 +663,20 @@ public class AiClient {
             .mapNotNull(event -> event.data());
     }
 
+    /** 人工确认后从断点续跑多 Agent 任务（SSE），事件与 agentRunStream 相同 */
+    public Flux<String> agentResumeStream(String threadId, String action, String note) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("action", action == null ? "proceed" : action);
+        body.put("note", note == null ? "" : note);
+        return withIdentity(webClient.post()
+            .uri("/agents/runs/{threadId}/resume", threadId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(body))
+            .retrieve()
+            .bodyToFlux(new ParameterizedTypeReference<org.springframework.http.codec.ServerSentEvent<String>>() {})
+            .mapNotNull(event -> event.data());
+    }
+
     // ==================== 运维监控 ====================
 
     /** 全链路健康检查 */

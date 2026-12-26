@@ -10,6 +10,7 @@ compact_if_needed / finalize 直接继承自 MemoryStore——它们只操作 ag
 import threading
 from contextlib import contextmanager
 
+from .redact import redact_enabled, redact_text
 from .store import MemoryStore
 
 
@@ -70,6 +71,8 @@ class SqlServerMemoryStore(MemoryStore):
 
     # ---- ① 归档：每轮原文 append，永不删（除非删会话）----
     def archive_append(self, thread_id: str, role: str, content: str) -> None:
+        if redact_enabled():  # 落库前脱敏：手机号 / 身份证 / 密钥掩码，防 PII 长期留档
+            content = redact_text(content)
         with self._cursor() as cur:
             cur.execute(
                 "INSERT INTO [chat_archive] (thread_id, role, content) VALUES (?, ?, ?)",
@@ -91,6 +94,10 @@ class SqlServerMemoryStore(MemoryStore):
                 "WHERE thread_id = ? ORDER BY id ASC",
                 (str(thread_id),),
             )
-            return [
+            rows = [
                 {"role": role, "content": content} for role, content in cur.fetchall()
             ]
+        if redact_enabled():  # 读取兜底：历史存量数据可能仍有明文，返回前再脱敏一次
+            for row in rows:
+                row["content"] = redact_text(row["content"])
+        return rows

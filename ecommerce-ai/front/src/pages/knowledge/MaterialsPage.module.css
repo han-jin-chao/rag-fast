@@ -1,0 +1,30 @@
+/* 素材库（桌面端） */
+
+.toolbar {
+  padding: var(--space-md) 20px;
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.filterSelect {
+  min-width: 160px;
+}
+
+.filterInput {
+  min-width: 240px;
+}
+
+.muted {
+  color: var(--neutral-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .toolbar {
+    padding: 12px;
+  }
+
+  .filterSelect,
+  .filterInput {
+    width: 100%;
+    min-width: 0;
+  }
+}

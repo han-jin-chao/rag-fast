@@ -24,7 +24,20 @@ from .protocol import build_frame, check_frame, parse_frame
 from .retriever import format_retrieved_nodes, rerank_documents
 
 # ---- 动作校验：白名单 + 参数规则（工具内拦截与流式层统计共用，改规则只动这里）----
+# AGENT_BACKEND=deep 时，LangChain Deep Agents 会自动注入文件检索 / 待办类内置工具
+# （grep / glob / ls / read_file / write_todos）。这些是只读的规划与检索能力，放行后
+# 前端轨迹不再把它们统计成「非法工具」；写入类（write_file / edit_file / shell）仍然
+# 不放行，保持运行时对业务白名单的隔离。
+READONLY_META_TOOLS = {
+    "grep",
+    "glob",
+    "ls",
+    "read_file",
+    "todo_write",
+    "write_todos",
+}
 TOOL_WHITELIST = {
+    *READONLY_META_TOOLS,
     "search_meter_kb",
     "list_related_files",
     "search_fault_cases",
@@ -152,11 +165,47 @@ def validate_action(name: str, args: dict) -> tuple[bool, str]:
 
 
 # ---- 工具执行埋点：包在 @tool 之内，保持函数名 / docstring / 参数签名不变 ----
+def _compress_tool_result(name: str, result):
+    """把过长的工具输出按 L0→L1→L2→L3→L4 压缩；失败或不需要时原样返回。
+
+    这是「上下文分级压缩」接入 Agent 主链路的唯一入口：
+    单 Agent / 多 Agent / MCP 降级实现都复用同一组工具函数，改这里即可全链路生效。
+    开关与阈值见 config.CONTEXT_COMPRESS。
+    """
+    if not isinstance(result, str) or not result:
+        return result
+    try:
+        from .config import CONTEXT_COMPRESS
+
+        if not CONTEXT_COMPRESS.get("enabled"):
+            return result
+        if len(result) <= int(CONTEXT_COMPRESS.get("tool_soft_limit") or 0):
+            return result
+
+        from .context_compressor import compress_tool_output
+
+        budget = int(CONTEXT_COMPRESS.get("tool_budget") or 6000)
+        compressed = compress_tool_output(result, tool=name, budget=budget)
+        text = compressed.text or ""
+        if not text:
+            return result
+        note = (
+            f"\n[上下文压缩] {compressed.level.value}："
+            f"{compressed.original_chars} → {compressed.compressed_chars} 字符"
+        )
+        cache_id = getattr(compressed, "cache_id", None)
+        if cache_id:
+            note += f"，原文已缓存（cache_id={cache_id}，可分页回取）"
+        return text + note
+    except Exception:  # noqa: BLE001 压缩失败绝不影响工具返回
+        return result
+
+
 def _observed_tool(name: str):
     """工具执行埋点装饰器：记录调用次数与失败次数（按工具名）。
 
     用 functools.wraps 保留原函数元信息，因此工具说明书与参数 Schema 不受影响；
-    埋点异常被吞掉，绝不影响工具执行。
+    埋点异常被吞掉，绝不影响工具执行。返回值同时过一遍上下文压缩。
     """
 
     def deco(fn):
@@ -177,7 +226,7 @@ def _observed_tool(name: str):
                 observe_tool(name, True, (time.perf_counter() - started) * 1000)
             except Exception:  # noqa: BLE001
                 pass
-            return result
+            return _compress_tool_result(name, result)
 
         return wrapper
 

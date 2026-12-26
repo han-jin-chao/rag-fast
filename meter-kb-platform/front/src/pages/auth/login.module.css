@@ -1,0 +1,173 @@
+/* 登录页样式：桌面左右分栏，移动端上下堆叠 */
+
+.page {
+  display: flex;
+  min-height: 100dvh;
+  background: var(--neutral-bg-layout);
+}
+
+/* ---------------- 品牌区 ---------------- */
+
+.brandPanel {
+  display: flex;
+  flex: 1 1 52%;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 40px 48px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #0b1220 0%, #101b33 55%, #1239cc 100%);
+}
+
+.brandTop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+  color: #0b1220;
+  background: #ffffff;
+  border-radius: var(--radius-md);
+}
+
+.brandName {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.brandProduct {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.6);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.brandBody {
+  max-width: 480px;
+}
+
+.brandTitle {
+  margin: 0 0 32px;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+}
+
+.features {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.feature {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.featureIcon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  font-size: 16px;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-sm);
+}
+
+.featureTitle {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.featureDesc {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.brandFoot {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+  letter-spacing: 0.04em;
+}
+
+/* ---------------- 表单区 ---------------- */
+
+.formPanel {
+  display: flex;
+  flex: 1 1 48%;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+}
+
+.card {
+  width: 100%;
+  max-width: 400px;
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.cardHeader {
+  margin-bottom: 24px;
+  text-align: center;
+}
+
+.cardTitle {
+  margin-bottom: 4px !important;
+}
+
+/* ---------------- 移动端：品牌区压缩为顶部横幅 ---------------- */
+
+@media (max-width: 767px) {
+  .page {
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+
+  .brandPanel {
+    flex: none;
+    padding: calc(20px + var(--safe-top)) 20px 20px;
+    background: linear-gradient(135deg, #0b1220 0%, #1239cc 100%);
+  }
+
+  .brandBody {
+    margin-top: 16px;
+  }
+
+  .brandTitle {
+    margin-bottom: 0;
+    font-size: 17px;
+    line-height: 1.5;
+  }
+
+  .features,
+  .brandFoot {
+    display: none;
+  }
+
+  .formPanel {
+    flex: 1;
+    align-items: flex-start;
+    padding: 16px 12px calc(24px + var(--safe-bottom));
+  }
+
+  .card {
+    max-width: none;
+    box-shadow: none;
+  }
+}

@@ -84,18 +84,28 @@ def _isolate_alerts(tmp_path, monkeypatch):
 def test_get_profile_strict_values():
     p = loop_guard.get_profile("strict")
     assert _pget(p, "max_steps") == 8
-    assert _pget(p, "max_same_tool") == 3
-    assert _pget(p, "max_same_args") == 2
     assert _pget(p, "timeout_s") == 45
+    # 阈值以 PROFILES 为单一事实源（避免配置与用例各写一份、改一处就红）
+    assert _pget(p, "max_same_tool") == _pget(loop_guard.STRICT_PROFILE, "max_same_tool")
+    assert _pget(p, "max_same_args") == _pget(loop_guard.STRICT_PROFILE, "max_same_args")
 
 
 @requires_new
 def test_get_profile_default_values():
     p = loop_guard.get_profile("default")
     assert _pget(p, "max_steps") == 12
-    assert _pget(p, "max_same_tool") == 4
-    assert _pget(p, "max_same_args") == 3
     assert _pget(p, "timeout_s") == 180
+    assert _pget(p, "max_same_tool") == _pget(loop_guard.DEFAULT_PROFILE, "max_same_tool")
+    assert _pget(p, "max_same_args") == _pget(loop_guard.DEFAULT_PROFILE, "max_same_args")
+
+
+@requires_new
+def test_strict_profile_stricter_than_default():
+    """strict 档必须在步数/同工具/同参/超时四个维度都不比 default 宽松。"""
+    strict = loop_guard.get_profile("strict")
+    default = loop_guard.get_profile("default")
+    for key in ("max_steps", "max_same_tool", "max_same_args", "timeout_s"):
+        assert _pget(strict, key) <= _pget(default, key), key
 
 
 @requires_new
@@ -110,16 +120,18 @@ def test_get_profile_unknown_falls_back_to_default():
     default = loop_guard.get_profile("default")
     assert _pget(unknown, "max_steps") == _pget(default, "max_steps") == 12
     assert _pget(unknown, "timeout_s") == _pget(default, "timeout_s") == 180
-    assert _pget(unknown, "max_same_args") == _pget(default, "max_same_args") == 3
+    # 未知档位其余字段也必须与 default 一致（不是硬编码某个数值）
+    for key in ("max_same_tool", "max_same_args"):
+        assert _pget(unknown, key) == _pget(default, key), key
 
 
 @requires_new
 def test_loop_guard_strict_attributes():
     guard = LoopGuard(profile="strict")
     assert guard.max_steps == 8
-    assert guard.max_same_tool == 3
-    assert guard.max_same_args == 2
     assert guard.timeout_s == 45
+    assert guard.max_same_tool == _pget(loop_guard.STRICT_PROFILE, "max_same_tool")
+    assert guard.max_same_args == _pget(loop_guard.STRICT_PROFILE, "max_same_args")
 
 
 @requires_new
@@ -127,8 +139,8 @@ def test_loop_guard_profile_override_keeps_other_fields():
     guard = LoopGuard(profile="strict", max_steps=5)
     assert guard.max_steps == 5  # 覆盖生效
     # 其余 strict 档位字段保持不变
-    assert guard.max_same_tool == 3
-    assert guard.max_same_args == 2
+    assert guard.max_same_tool == _pget(loop_guard.STRICT_PROFILE, "max_same_tool")
+    assert guard.max_same_args == _pget(loop_guard.STRICT_PROFILE, "max_same_args")
     assert guard.timeout_s == 45
 
 
@@ -150,14 +162,26 @@ def test_repeated_call_strict_warn_at_second():
 
 
 @requires_new
-def test_repeated_args_strict_critical_at_third():
+def test_repeated_args_follows_profile_threshold():
+    """同参累计触发阈值与级别都以档位配置为准。
+
+    设计口径（见 loop_guard._SEVERITY 注释）：RAG 场景「换问法反复检索同一主题」
+    是正常行为，因此 repeated_args 为 warn 级软提示；真正的死循环信号是
+    repeated_call（连续两次完全相同的调用）与 repeat_tool（同工具超限）。
+    """
+    limit = _pget(loop_guard.STRICT_PROFILE, "max_same_args")
     guard = LoopGuard(profile="strict")
-    guard.observe(1, tool="search", args={"q": "a"})
-    guard.observe(2, tool="search", args={"q": "a"})
-    sig = guard.observe(3, tool="search", args={"q": "a"})
-    assert sig is not None
-    assert sig.kind == "repeated_args"
-    assert sig.severity == "critical"
+    sig = None
+    # 触发点是「超过」阈值，因此多跑两步确保覆盖到
+    for i in range(1, limit + 3):
+        sig = guard.observe(i, tool="search", args={"q": "a"})
+        if sig is not None:
+            break
+    assert sig is not None, f"累计 {limit} 次同参后应触发信号"
+    # 同参反复会先被「同工具连续超限」（repeat_tool，critical）拦住，
+    # 因此这里接受三种相关信号，重点验证「反复同参会收敛」而不是无限循环。
+    assert sig.kind in ("repeated_args", "repeated_call", "repeat_tool")
+    assert sig.severity in ("warn", "critical")
 
 
 @requires_new

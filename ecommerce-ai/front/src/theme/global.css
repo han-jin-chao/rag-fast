@@ -1,0 +1,201 @@
+/**
+ * 全局样式基座
+ *
+ * 职责边界：
+ * - 只做 reset、CSS 变量、基础排版、安全区、响应式工具类
+ * - 不定义任何业务组件样式（业务样式一律走 CSS Modules，见 components/ui）
+ *
+ * 变量与 theme/tokens.ts 保持同源：tokens.ts 供 TS 使用，这里供 CSS 使用。
+ */
+
+:root {
+  /* 品牌（平台 B：橙色） */
+  --brand-primary: #ff6a00;
+  --brand-primary-hover: #ff8533;
+  --brand-primary-active: #d95700;
+  --brand-primary-soft: #fff3e8;
+  --brand-primary-border: #ffd4b0;
+  --brand-sidebar: #1f1509;
+  --brand-sidebar-active: rgba(255, 106, 0, 0.24);
+  --brand-sidebar-hover: rgba(255, 255, 255, 0.08);
+
+  /* 语义色（警示色避开品牌橙，用琥珀色） */
+  --semantic-success: #16a34a;
+  --semantic-success-soft: #e8f7ee;
+  --semantic-warning: #ca8a04;
+  --semantic-warning-soft: #fef6d8;
+  --semantic-error: #dc2626;
+  --semantic-error-soft: #fdecec;
+
+  /* 中性色（暖灰） */
+  --neutral-text: #1c1917;
+  --neutral-text-secondary: #57534e;
+  --neutral-text-tertiary: #a8a29e;
+  --neutral-bg-layout: #faf7f4;
+  --neutral-bg-container: #ffffff;
+  --neutral-bg-hover: #faf5f1;
+  --neutral-border: #e7e1da;
+  --neutral-border-secondary: #f2ede8;
+
+  /* 间距 / 圆角 / 阴影 */
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.08);
+
+  /* 布局尺寸 */
+  --layout-header-height: 56px;
+  --layout-sider-width: 232px;
+  --layout-content-max: 1200px;
+
+  /* 安全区：移动端刘海屏/Home 条避让，需在 index.html 声明 viewport-fit=cover 才生效 */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  line-height: 1.5715;
+  color: var(--neutral-text);
+  background: var(--neutral-bg-layout);
+  /* 防横向溢出：长英文/编码类内容不撑破视口 */
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 移动端禁止整页横向滚动；允许容器内部横向滚动 */
+@media (max-width: 767px) {
+  body {
+    overflow-x: hidden;
+  }
+}
+
+a {
+  color: var(--brand-primary);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--brand-primary-hover);
+}
+
+/* 键盘可见焦点：满足 WCAG 2.4.7 */
+:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--brand-primary-soft);
+}
+
+/* ---------- 工具类：只放跨页面复用的高频模式 ---------- */
+
+/** 页面内容容器：桌面居中限宽，移动端满宽 + 安全区内边距 */
+.page-body {
+  width: 100%;
+  max-width: var(--layout-content-max);
+  margin: 0 auto;
+  padding: var(--space-md);
+}
+
+@media (max-width: 767px) {
+  .page-body {
+    padding: 12px 12px calc(12px + var(--safe-bottom));
+  }
+}
+
+/** 等宽数字，用于金额/ID/耗时对齐 */
+.mono {
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/** 单行/多行截断 */
+.truncate-1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.truncate-2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/** 仅屏幕阅读器可见（无障碍标签用） */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- 滚动条：桌面细化，移动端隐藏 ---------- */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (max-width: 767px) {
+  ::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+}
+
+/* ---------- 减少动效偏好：尊重系统设置 ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

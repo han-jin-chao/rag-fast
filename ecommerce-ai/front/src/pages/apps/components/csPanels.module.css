@@ -1,0 +1,108 @@
+/* AI 客服子区块（面板）样式：桌面 / 移动共用 */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.inlineForm {
+  row-gap: var(--space-xs);
+}
+
+.formAction {
+  margin-bottom: 0;
+}
+
+.fieldSm {
+  width: 160px;
+}
+
+.fieldMd {
+  width: 240px;
+}
+
+.full {
+  width: 100%;
+}
+
+.queryRow {
+  margin-bottom: var(--space-sm);
+}
+
+.resultBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--space-md);
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-md);
+}
+
+.resultRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.resultLabel {
+  min-width: 64px;
+  font-size: 13px;
+  color: var(--neutral-text-tertiary);
+}
+
+.resultValue {
+  font-size: 13px;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.mCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.mCardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.mCardMeta {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--neutral-text-tertiary);
+}
+
+/* 移动端：字段撑满一行，触控目标 ≥44px */
+@media (max-width: 767px) {
+  .fieldSm,
+  .fieldMd {
+    width: 100%;
+  }
+
+  .inlineForm > * {
+    width: 100%;
+  }
+
+  .touchBtn {
+    min-height: 44px;
+  }
+
+  .formAction {
+    margin-bottom: var(--space-xs);
+  }
+}

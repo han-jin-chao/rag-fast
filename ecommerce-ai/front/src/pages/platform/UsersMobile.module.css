@@ -1,0 +1,132 @@
+/* 用户管理（移动端）：卡片列表，单列布局，操作收进卡片底部 */
+
+.filterWrap {
+  margin-bottom: 12px;
+}
+
+.filterInput {
+  width: 100%;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  font-weight: 600;
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+  border-radius: 50%;
+}
+
+.cardTitleWrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.cardTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.cardSub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.rows {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rowLabel {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+}
+
+.rowValue {
+  font-size: 13px;
+  text-align: right;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--neutral-text-tertiary);
+}
+
+.statusWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.roleSelect {
+  min-width: 130px;
+}
+
+/* 操作收进卡片底部；触控目标 ≥44px */
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.actions > * {
+  flex: 1;
+}
+
+.actions button {
+  min-height: 44px;
+}
+
+.pager {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.hint {
+  padding: var(--space-lg) 0;
+  text-align: center;
+  color: var(--neutral-text-tertiary);
+}

@@ -1,0 +1,76 @@
+/* 测试方案与执行 Tab 样式（CSS Modules）——只用设计令牌变量，禁止硬编码色值 */
+
+.fullWidth {
+  width: 100%;
+}
+
+.control {
+  width: 100%;
+}
+
+.flexItem {
+  flex: 1;
+  min-width: 0;
+}
+
+.hintText {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.inlineLink {
+  height: auto;
+  padding: 0;
+}
+
+.fieldLabel {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.runActionCol {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.progressCell {
+  flex-wrap: nowrap;
+}
+
+.progressBar {
+  width: 120px;
+  margin: 0;
+}
+
+/* ---------------- 弹窗 ---------------- */
+
+.modalBody {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.stepsInput {
+  font-size: 12px;
+}
+
+@media (max-width: 767px) {
+  .fieldLabel {
+    font-size: 13px;
+  }
+
+  .runActionCol {
+    justify-content: stretch;
+  }
+
+  .runActionCol > * {
+    width: 100%;
+  }
+
+  /* 移动端触控目标 ≥44px */
+  .control,
+  .modalBody input,
+  .modalBody textarea {
+    min-height: 44px;
+  }
+}

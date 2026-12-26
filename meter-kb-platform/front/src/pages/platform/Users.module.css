@@ -1,0 +1,119 @@
+/* 用户管理样式：桌面页与移动页共用（CSS Modules，按页面作用域生效） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.searchInput {
+  width: 260px;
+}
+
+/* 角色下拉：撑满单元格，选项文案用 StatusTag 统一配色 */
+.roleSelect {
+  width: 100%;
+  min-width: 110px;
+}
+
+.linkBtn {
+  height: auto;
+  padding: 0;
+}
+
+/* ---------------- 移动端卡片 ---------------- */
+
+.cardList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.card {
+  padding: var(--space-md);
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.userName {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.cardFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px var(--space-md);
+  margin-top: var(--space-sm);
+}
+
+.fieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldValue {
+  font-size: 13px;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.cardActions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.actionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.actionLabel {
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+}
+
+/* 控件靠右，触控高度 ≥44px */
+.actionControl {
+  flex: 1;
+  max-width: 200px;
+  min-height: 44px;
+}
+
+.searchWrap {
+  margin-bottom: var(--space-sm);
+}
+
+/* 触控目标 ≥44px（WCAG 2.5.5） */
+.touchBtn {
+  min-height: 44px;
+}
+
+.loadingWrap {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-xxl) 0;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-md);
+}

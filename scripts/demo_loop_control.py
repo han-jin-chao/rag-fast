@@ -490,7 +490,8 @@ def main() -> None:
     _print_partial_for_scenario2()
     _print_summary_table(results)
     print("全部场景完成")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

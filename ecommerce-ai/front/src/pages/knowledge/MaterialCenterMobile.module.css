@@ -1,0 +1,120 @@
+/* AI 素材管理（移动端）：表单纵向堆叠 + 卡片列表 + 触控友好操作 */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.block {
+  width: 100%;
+}
+
+.addBtn {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 12px;
+}
+
+.sectionLabel {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral-text-secondary);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  padding: 12px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cardTitle {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.tagType {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+
+.kvLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.kvValue {
+  font-size: 13px;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.actions > * {
+  flex: 1;
+}
+
+/* 触控目标 ≥44px */
+.actions button,
+.formActions button {
+  min-height: 44px;
+}
+
+.formActions {
+  margin-top: 4px;
+}
+
+.resultBox {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--neutral-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  padding: var(--space-lg) 0;
+  text-align: center;
+  color: var(--neutral-text-tertiary);
+}
+
+.pager {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}

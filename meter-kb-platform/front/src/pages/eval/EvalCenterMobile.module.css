@@ -1,0 +1,70 @@
+/* 评测中心移动页样式（仅引用设计令牌变量） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---------------- 横向滚动分段控件 ---------------- */
+
+.segmented {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  overflow-x: auto;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+  scrollbar-width: none;
+}
+
+.segmented::-webkit-scrollbar {
+  display: none;
+}
+
+.segment {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+}
+
+.segmentActive {
+  font-weight: 600;
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  background: var(--brand-primary);
+  border-radius: 50%;
+}
+
+.tabBody {
+  min-width: 0;
+}
+
+/* 移动端触控目标 ≥44px（WCAG 2.5.5 AAA）：分区内所有按钮统一抬高 */
+.tabBody :global(.ant-btn) {
+  min-height: 44px;
+}
+
+.tabStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}

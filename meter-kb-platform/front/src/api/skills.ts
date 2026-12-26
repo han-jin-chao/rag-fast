@@ -1,4 +1,4 @@
-import { http, clearAuthAndRedirect } from './request';
+import { http, clearAuthAndRedirect } from '../lib/http';
 import { readStream, type ChatStreamEvent } from './chat';
 
 export interface SkillInputSpec {

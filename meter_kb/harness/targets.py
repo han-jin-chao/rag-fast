@@ -243,7 +243,8 @@ class RetrievalTarget:
         use_rerank = bool(getattr(cfg, "use_rerank", False))
         if use_rerank and nodes:
             nodes = rerank_documents(question, nodes, getattr(cfg, "rerank_top_k", self.k))
-        keep = getattr(cfg, "rerank_top_k", self.k) if use_rerank else getattr(cfg, "retrieve_top_k", self.k)
+        # 候选池与上下文块数解耦：池子决定召回质量，context_k 决定 token 成本
+        keep = getattr(cfg, "context_k", 0) or getattr(cfg, "retrieve_top_k", self.k)
         ctx_nodes = nodes[:keep] if keep else nodes
         ranked = _ev.rank_files(nodes)
         contexts = [_node_text(n) for n in ctx_nodes]

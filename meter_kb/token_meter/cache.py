@@ -49,13 +49,27 @@ class AnswerCache:
         nb = math.sqrt(sum(y * y for y in b))
         return dot / (na * nb) if na and nb else 0.0
 
+    def _ttl(self) -> float:
+        """缓存有效期（秒）；<=0 表示永不过期，保留旧行为。"""
+        try:
+            return float(TOKEN_METER.get("cache_ttl") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _cutoff(self) -> float:
+        ttl = self._ttl()
+        return (time.time() - ttl) if ttl > 0 else 0.0
+
     def get(self, question: str) -> tuple[str, float] | None:
         if not self.embed_fn or not TOKEN_METER.get("cache_enabled"):
             return None
         norm = normalize_question(question)
+        cutoff = self._cutoff()
         with self._lock:
             row = self.conn.execute(
-                "SELECT answer FROM answer_cache WHERE q_norm=? ORDER BY id DESC LIMIT 1", (norm,)
+                "SELECT answer FROM answer_cache "
+                "WHERE q_norm=? AND created_at>=? ORDER BY id DESC LIMIT 1",
+                (norm, cutoff),
             ).fetchone()
             if row:
                 self.conn.execute(
@@ -64,8 +78,9 @@ class AnswerCache:
                 self.conn.commit()
                 return row[0], 1.0
             rows = self.conn.execute(
-                "SELECT answer, vec FROM answer_cache ORDER BY id DESC LIMIT ?",
-                (self.max_candidates,),
+                "SELECT answer, vec FROM answer_cache WHERE created_at>=? "
+                "ORDER BY id DESC LIMIT ?",
+                (cutoff, self.max_candidates),
             ).fetchall()
         threshold = float(TOKEN_METER.get("cache_similarity"))
         try:

@@ -1,0 +1,247 @@
+/* 智能问答组件样式：消息气泡 / 输入区 / 会话列表 */
+
+/* ---------------- 消息气泡 ---------------- */
+
+.msgRow {
+  display: flex;
+  gap: 8px;
+  margin-bottom: var(--space-md);
+}
+
+.msgRowUser {
+  justify-content: flex-end;
+}
+
+.msgRowAssistant {
+  justify-content: flex-start;
+}
+
+.msgAvatar {
+  flex: none;
+  background: var(--brand-primary);
+}
+
+.bubble {
+  max-width: 78%;
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.bubbleUser {
+  color: #ffffff;
+  background: var(--brand-primary);
+}
+
+.bubbleAssistant {
+  color: var(--neutral-text);
+  background: var(--neutral-bg-container);
+}
+
+.bubbleText {
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Markdown 渲染内容 */
+.markdown {
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.markdown > *:first-child {
+  margin-top: 0;
+}
+
+.markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.markdown p {
+  margin: 0 0 8px;
+}
+
+.markdown ul,
+.markdown ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.markdown code {
+  padding: 1px 5px;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-sm);
+}
+
+.markdown pre {
+  padding: 10px 12px;
+  margin: 0 0 8px;
+  overflow: auto;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-sm);
+}
+
+.markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.markdown table {
+  display: block;
+  margin: 0 0 8px;
+  overflow: auto;
+  border-collapse: collapse;
+}
+
+.markdown th,
+.markdown td {
+  padding: 4px 10px;
+  border: 1px solid var(--neutral-border);
+}
+
+.markdown a {
+  color: var(--brand-primary);
+}
+
+/* ---------------- 引用来源 / 轨迹 ---------------- */
+
+.traceCollapse {
+  margin-top: 8px;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-sm);
+}
+
+.traceList {
+  max-height: 220px;
+  overflow: auto;
+}
+
+.traceItem {
+  margin-bottom: 6px;
+}
+
+.tracePre {
+  margin: 4px 0 0;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------- 输入区 ---------------- */
+
+.composer {
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.composerDocked {
+  padding: var(--space-sm) 12px calc(var(--space-sm) + var(--safe-bottom));
+  background: var(--neutral-bg-container);
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.composerActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+/* 移动端：输入框 + 单个圆形主操作同一行（调研结论：手机输入区只留一个主操作） */
+.composerRowDocked {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.composerRowDocked :global(.ant-input) {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border-radius: 20px;
+  font-size: 16px; /* ≥16px 避免 iOS 聚焦时自动放大页面 */
+}
+
+.composerSendIcon {
+  flex-shrink: 0;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 22px;
+}
+
+/* ---------------- 会话列表 ---------------- */
+
+.sessionList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  height: 100%;
+  min-height: 0;
+}
+
+.newSession {
+  flex: none;
+}
+
+.sessionItems {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.sessionItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  transition: background 0.2s ease;
+}
+
+.sessionItem:hover {
+  background: var(--neutral-bg-hover);
+}
+
+.sessionItemActive {
+  background: var(--brand-primary-soft);
+}
+
+.sessionMain {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sessionTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  color: var(--neutral-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessionDelete {
+  flex: none;
+  color: var(--neutral-text-tertiary);
+}
+
+.sessionDelete:hover {
+  color: var(--semantic-error);
+}

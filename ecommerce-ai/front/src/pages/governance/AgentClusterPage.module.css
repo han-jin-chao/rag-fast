@@ -1,0 +1,6 @@
+/* Agent 集群（桌面）布局 */
+
+/* 「派发与统计」页内两个区块的垂直间距 */
+.sectionGap {
+  margin-top: var(--space-md);
+}

@@ -67,7 +67,7 @@ def test_apply_runtime_config_rag_rebuilds_retrieve_config():
     assert deep.use_rerank is False
     assert deep.rerank_top_k == 10
     # 未提及的模式保持不变
-    assert config.RETRIEVE_MODES["fast"].retrieve_top_k == 5
+    assert config.RETRIEVE_MODES["fast"].retrieve_top_k == 15
 
 
 def test_apply_runtime_config_agent_and_web(monkeypatch):

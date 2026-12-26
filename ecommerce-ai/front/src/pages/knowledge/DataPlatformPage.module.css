@@ -1,0 +1,16 @@
+/* 数据中台桌面页样式（仅引用 global.css 暴露的设计令牌变量） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.tabs {
+  min-width: 0;
+}
+
+/* Tabs 内容区默认无内边距，这里补出标签栏与首个区块之间的节奏 */
+.tabs :global(.ant-tabs-tabpane) {
+  padding-top: var(--space-md);
+}

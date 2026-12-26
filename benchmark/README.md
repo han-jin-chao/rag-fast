@@ -21,7 +21,8 @@ benchmark/
 
 - Python 3.10+（实测 3.11.9）
 - `bench_retrieval.py`：**零依赖**，只用标准库 `urllib` + `concurrent.futures`，无需 pip 安装。
-- `locustfile.py`：需要 `pip install locust`。
+- `locustfile.py`：需要 `pip install -r benchmark/requirements.txt`（仅含 `locust`）。
+  > 说明：Locust 属可选依赖，本机未安装，因此 `results/` 下暂无 Locust 产物；检索 / 并发 / 配额三类结果均由零依赖脚本产出。
 
 > 接口路径说明：FastAPI ai-service 的检索路由实际是 `POST /search`，请求体字段为 `query`（`POST /knowledge/search` 是 Spring Boot 网关的路径，直连 8001 会 404）。脚本默认打 `/search`，可用 `--path` / `--field` 适配其他网关。
 
@@ -89,7 +90,18 @@ locust -f benchmark/locustfile.py --headless -u 20 -r 5 --run-time 30s
 | 10 | 100 | 100 | 0 | 1.6297 | 61.36 | 156.57 | 142.39 | 263.08 | 277.40 |
 | 20 | 200 | 200 | 0 | 1.7846 | 112.07 | 163.61 | 154.18 | 246.27 | 299.76 |
 
-> 冷启动对照：服务空闲后首次跑 `--concurrency 5 --requests 50` 时 RPS 20.05、P95 375.02ms、P99 437.21ms；热态重跑后 RPS 29.24、P95 308.55ms、P99 334.45ms。差异来自 Milvus 连接与嵌入模型的首次加载。
+**带鉴权重跑（2026-12-26，服务开启 `X-Internal-Token`）**：
+
+```bash
+python benchmark/bench_retrieval.py --concurrency 2 --requests 20 \
+  --token "$INTERNAL_TOKEN" --json-out benchmark/results/retrieval_c2_r20_after_wiring.json
+```
+
+| 并发 | 请求数 | 成功 | 失败 | RPS | 平均(ms) | P50(ms) | P95(ms) | P99(ms) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | 20 | 20 | 0 | 47.06 | 41.08 | 37.95 | 61.58 | 71.86 |
+
+> 该轮使用缓存命中后的检索路径，延迟显著低于首次冷启动表，用于验证「鉴权 + 限流 + 语义缓存」链路下接口仍然健康。
 
 原始数据见 `results/*.json`。
 

@@ -1,0 +1,21 @@
+/* 移动端分页器 */
+
+.pager {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-sm) 0 0;
+}
+
+.pager :global(.ant-pagination) {
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 8px;
+}
+
+.pager :global(.ant-pagination-item),
+.pager :global(.ant-pagination-prev),
+.pager :global(.ant-pagination-next) {
+  min-width: 44px;
+  height: 44px;
+  line-height: 44px;
+}

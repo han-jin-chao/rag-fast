@@ -186,8 +186,13 @@ def _build_chat_llm(model: str, base_url: str, api_key: str, temperature: float,
     return _ResilientChatOpenAI(**kwargs)
 
 
-def make_chat_llm(temperature: float = 0.1, streaming: bool = True) -> ChatOpenAI:
+def make_chat_llm(
+    temperature: float = 0.1, streaming: bool = True, timeout: float | None = None
+) -> ChatOpenAI:
     """构建对话用 ChatOpenAI（统一收口 MODEL/KEY/URL/超时/thinking 配置）。
+
+    timeout 用于「图片识别」这类后台批处理：主链路沿用 CHAT["timeout"]，
+    批处理需要更短的单次超时（避免一张图卡住整次入库）。
 
     agent 编排、记忆摘要压缩等所有需要调 LLM 的地方都走这个工厂，
     避免配置散落在多处、改一处忘一处。
@@ -203,7 +208,7 @@ def make_chat_llm(temperature: float = 0.1, streaming: bool = True) -> ChatOpenA
             return make_lite_llm(temperature=temperature, streaming=streaming)
     except Exception:  # noqa: BLE001 降级判断失败不影响正常调用
         pass
-    return _build_chat_llm(MODEL, BASE_URL, API_KEY, temperature, streaming)
+    return _build_chat_llm(MODEL, BASE_URL, API_KEY, temperature, streaming, timeout)
 
 
 def make_lite_llm(temperature: float = 0.0, streaming: bool = False) -> ChatOpenAI:

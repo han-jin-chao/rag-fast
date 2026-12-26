@@ -1,0 +1,154 @@
+/**
+ * 销售考核各子区块共用样式（桌面 + 移动）。
+ * 只引用 global.css 暴露的 CSS 变量，禁止硬编码色值。
+ */
+
+/* ---------------- 工具条 ---------------- */
+
+.toolbar {
+  flex-wrap: wrap;
+  row-gap: var(--space-xs);
+}
+
+/* 弹窗内数字输入撑满整行 */
+.fullWidth {
+  width: 100%;
+}
+
+.toolbar :global(.ant-btn) {
+  min-height: 32px;
+}
+
+/* 区块标题栏的主操作按钮：桌面 32px，移动端 ≥44px */
+.actionBtn {
+  min-height: 32px;
+}
+
+/* 移动端卡片底部操作：触控 ≥44px */
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.cardActions :global(.ant-btn) {
+  min-height: 44px;
+}
+
+/* 周期选择下拉：桌面固定宽度，移动端撑满 */
+.periodSelect {
+  min-width: 180px;
+}
+
+/* 数字输入：桌面固定宽度，移动端撑满 */
+.numberInput {
+  width: 140px;
+}
+
+/* ---------------- 提成核算行内表单 ---------------- */
+
+.formRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  align-items: center;
+}
+
+.formRow :global(.ant-btn) {
+  min-height: 32px;
+}
+
+/* ---------------- 评分汇总 ---------------- */
+
+.summaryGrid {
+  display: grid;
+  gap: var(--space-xs);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* ---------------- 表格行内操作 ---------------- */
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* ---------------- 移动端卡片 ---------------- */
+
+.cardHead {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.cardMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.cardText {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.cardFields {
+  display: grid;
+  gap: 6px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 10px;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldValue {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+/* ---------------- 移动端：单列、无横向滚动、触控 ≥44px ---------------- */
+
+@media (max-width: 767px) {
+  .toolbar :global(.ant-btn),
+  .formRow :global(.ant-btn),
+  .actionBtn {
+    min-height: 44px;
+  }
+
+  .periodSelect {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .numberInput {
+    width: 100%;
+  }
+
+  .formRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .formRow > * {
+    width: 100%;
+  }
+}

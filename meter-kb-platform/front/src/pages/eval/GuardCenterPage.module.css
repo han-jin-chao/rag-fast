@@ -1,0 +1,143 @@
+/* 越权防护中心（桌面端）样式：仅引用 global.css 暴露的设计令牌变量 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* 指标卡：桌面 3 列（6 项两行） */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+
+.titleWithIcon {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ---------------- 表单 ---------------- */
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-sm);
+  align-items: end;
+}
+
+.formGridWide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1.6fr);
+  gap: var(--space-sm);
+  align-items: start;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.control {
+  width: 100%;
+}
+
+.actionBtn {
+  min-height: 32px;
+}
+
+.textAreaBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: var(--space-sm);
+}
+
+.formActions {
+  margin-top: var(--space-sm);
+}
+
+.sectionDivider {
+  height: 1px;
+  margin: var(--space-md) 0;
+  background: var(--neutral-border-secondary);
+}
+
+/* ---------------- 校验结果 ---------------- */
+
+.decisionPanel {
+  padding: var(--space-sm);
+  margin-top: var(--space-md);
+  background: var(--neutral-bg-hover);
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--radius-md);
+}
+
+.decisionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-xs);
+}
+
+.decisionLabel {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.decisionGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-xs) var(--space-sm);
+  margin: 0;
+}
+
+.decisionField dt,
+.decisionFull dt {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.decisionField dd,
+.decisionFull dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.decisionFull {
+  grid-column: 1 / -1;
+}
+
+.codeBlock {
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  white-space: pre-wrap;
+}
+
+.hint {
+  margin: var(--space-sm) 0 0;
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+@media (max-width: 991px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .formGrid,
+  .formGridWide {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+}

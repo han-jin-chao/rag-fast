@@ -1,0 +1,119 @@
+/* Token 中台（移动端）布局：指标卡纵向堆叠 + 图表单列 + 表格改卡片 */
+
+/* 移动端触控目标 ≥44px（WCAG 2.5.5 AAA） */
+.page :global(.ant-btn),
+.page :global(.ant-segmented-item),
+.page :global(.ant-pagination-item),
+.page :global(.ant-pagination-prev),
+.page :global(.ant-pagination-next),
+.page :global(.ant-pagination-options) {
+  min-height: 44px;
+}
+
+/* 弹窗渲染在 portal 中，单独放开触控高度 */
+:global(.ant-modal .ant-btn) {
+  min-height: 44px;
+}
+
+.segmented {
+  margin-bottom: var(--space-md);
+}
+
+/* 指标卡纵向堆叠：一卡一行，避免竖屏挤压 */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
+}
+
+.section {
+  margin-top: var(--space-md);
+}
+
+.chartEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+}
+
+/* 我的配额卡：已用 / 配额为主视觉，进度条与周期次之 */
+.quotaValue {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--neutral-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.quotaTotal {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--neutral-text-tertiary);
+}
+
+.quotaMeta {
+  margin-top: var(--space-xs);
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.quotaAction {
+  width: 100%;
+  margin-top: var(--space-md);
+}
+
+/* 卡片列表内的行内容：标题 / 辅助信息 / Token 明细 */
+.rowTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.rowSub {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--neutral-text-tertiary);
+}
+
+.rowMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.tokenRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--neutral-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tokenTotal {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--brand-primary);
+}
+
+.adminMeta {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+}
+
+/* 卡片列表下方的分页器 */
+.pager {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  border-top: 1px solid var(--neutral-border-secondary);
+}

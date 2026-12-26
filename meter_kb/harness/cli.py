@@ -28,6 +28,7 @@ from . import runner as _runner
 from . import targets as _targets  # noqa: F401 触发内置目标注册
 from .gate import evaluate_regression
 from .registry import registry
+from . import attribution as _attribution
 
 # 未显式指定 --rules 时的默认门禁：召回下限 0.5，且相对基线下降不超过 0.05
 DEFAULT_GATE_RULES: dict[str, Any] = {
@@ -329,6 +330,18 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     return 0 if outcome.get("passed") else 1
 
 
+def _cmd_attribution(args: argparse.Namespace) -> int:
+    """失败归因：复用 attribution 模块的 CLI 参数解析。"""
+    argv = ["--run", args.run] if args.run else ["--all"]
+    if args.dir:
+        argv += ["--dir", args.dir]
+    if args.out:
+        argv += ["--out", args.out]
+    if args.json_out:
+        argv += ["--json-out", args.json_out]
+    return _attribution.main(argv)
+
+
 # --------------------------------------------------------------------------- #
 # 解析与入口
 # --------------------------------------------------------------------------- #
@@ -380,6 +393,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_gate.add_argument("--dir", default=None, help="结果目录")
     p_gate.set_defaults(func=_cmd_gate)
+
+    p_attr = sub.add_parser("attribution", help="失败归因：定位不达标样本的链路阶段")
+    attr_group = p_attr.add_mutually_exclusive_group(required=True)
+    attr_group.add_argument("--run", help="单个实验 ID")
+    attr_group.add_argument("--all", action="store_true", help="目录下全部实验")
+    p_attr.add_argument("--dir", default=None, help="结果目录（默认 data/harness/runs）")
+    p_attr.add_argument("--out", default=None, help="Markdown 报告输出路径")
+    p_attr.add_argument("--json-out", default=None, help="JSON 汇总输出路径")
+    p_attr.set_defaults(func=_cmd_attribution)
 
     return parser
 

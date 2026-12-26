@@ -8,15 +8,17 @@ from meter_kb.bid_review import build_kb_context, is_bid_review_request, review_
 from meter_kb.clock import answer_time_question, now_context
 from meter_kb.config import (
     BID_REVIEW_DOC_CHARS,
+    HITL,
     MAX_ATTACHMENT_CHARS,
     OUT_OF_DOMAIN_MIN_SCORE,
     QUERY_REWRITE,
+    TERMINOLOGY,
 )
 from meter_kb.domain import is_meter_domain
 from meter_kb.retriever import build_retriever, rerank_relevance
 from meter_kb.skills import Principal, needs_human_confirmation
 from meter_kb.skills import registry as skill_registry
-from meter_kb.triage import should_escalate
+from meter_kb.triage import plan_route
 from schemas import ChatRequest
 from services.agent_stream import agent_events
 from services.rag_direct import rag_events
@@ -82,13 +84,53 @@ def _maybe_rewrite(question: str) -> list[str]:
 
 
 # Triage 的判定逻辑在 meter_kb/triage.py（纯规则、可单测），本文件只负责按结论接线。
+def _exact_terms(question: str) -> list[str]:
+    """抽取领域术语（型号/规约号/故障码）用于检索精确增强；异常降级为空。
+
+    规则词典在 meter_kb/rag_guard/terminology.py，开关 TERMINOLOGY["retrieve_boost"]。
+    """
+    if not TERMINOLOGY.get("retrieve_boost", True):
+        return []
+    try:
+        from meter_kb.rag_guard.terminology import extract_terms
+
+        terms: list[str] = []
+        for t in extract_terms(question) or []:
+            term = t.get("term") if isinstance(t, dict) else str(t or "")
+            if term and term not in terms:
+                terms.append(term)
+        return terms[:5]
+    except Exception:  # noqa: BLE001 术语识别失败不影响检索
+        return []
+
+
+def _intent_mismatch(question: str, nodes) -> str:
+    """意图-召回错配检测：问题属于具体意图但召回无对应内容时返回提示，否则空串。"""
+    try:
+        from meter_kb.rag_guard.intent import classify_intent, detect_intent_mismatch
+
+        intent = classify_intent(question)
+        result = detect_intent_mismatch(question, intent, nodes)
+        if isinstance(result, dict) and result.get("mismatch"):
+            return str(result.get("reason") or "召回内容与问题意图不一致")
+    except Exception:  # noqa: BLE001 意图检测失败不影响主流程
+        pass
+    return ""
+
+
 def _retrieve_nodes(question: str):
     """检索候选 query（受 _maybe_rewrite 控制）。
 
     默认关闭时等价于改造前的 build_retriever(state.index, "fast").retrieve(question)；
     开启时对多路候选 query 逐一检索，并按节点去重后合并（保留先命中顺序），扩大召回。
+    另外把规则识别到的领域术语拼进检索词，做精确增强（TERMINOLOGY.retrieve_boost）。
     """
     queries = _maybe_rewrite(question)
+    terms = _exact_terms(question)
+    if terms:
+        boosted = question + " " + " ".join(terms)
+        if boosted not in queries:
+            queries = [boosted] + queries
     retriever = build_retriever(state.index, "fast")
     if len(queries) <= 1:
         return retriever.retrieve(queries[0] if queries else question)
@@ -139,9 +181,10 @@ def _multiagent_events(req: ChatRequest, answer_parts: list[str]):
             try:
                 graph = build_graph(state.index)
                 initial = new_run_state(req.question, req.mode, thread_id, state.index)
-                # 对话页暂未接人工确认 UI：关闭 HITL，避免图在 interrupt 处挂起后无法续跑。
+                # 对话页暂未接人工确认 UI：默认关闭 HITL，避免图在 interrupt 处挂起后无法续跑。
+                # 是否开启由 HITL["chat_enabled"] 显式控制（默认 false），不再硬编码魔法值。
                 # 需要演示人在回路请走「多 Agent 协作工作台」（/agents/run 支持挂起-恢复）。
-                initial["hitl_enabled"] = False
+                initial["hitl_enabled"] = bool(HITL.get("chat_enabled", False))
                 async for _ in graph.astream(
                     initial,
                     config={"configurable": {"thread_id": thread_id}},
@@ -170,7 +213,7 @@ def _multiagent_events(req: ChatRequest, answer_parts: list[str]):
         if ev is sentinel:
             break
         kind = ev.get("type")
-        if kind == "agent_end" and isinstance(ev.get("answer"), str) and ev["answer"]:
+        if kind == "agent_end" and isinstance(ev.get("answer"), str) and ev["answer"].strip():
             # 定稿事件：答案只发一次，作为普通 delta 渲染
             answer = ev["answer"]
             answer_parts.append(answer)
@@ -189,15 +232,123 @@ def _multiagent_events(req: ChatRequest, answer_parts: list[str]):
         }
 
     if not answer:
-        msg = "多 Agent 工作流未产出答案，请重试或改用普通模式。"
+        # 不在这里写占位文案：交给 _multiagent_with_fallback 回退到单 Agent / 知识库直答，
+        # 否则用户只会看到一句「未产出答案」而拿不到任何可用内容。
+        return
+
+
+# 域外问题走知识库直答的最低 rerank 分：比域内阈值（0.3）严得多。
+# 实测：问「2026 充电桩补贴政策」时命中了「充电桩计量方案」文档（rerank 0.61），
+# 模型只能回答「知识库暂无相关依据」，既浪费一轮调用又耽误联网。
+# 0.65 的取值与业界置信度分档一致（0.65–0.80 才允许"带保留作答"，<0.45 直接走兜底）。
+DOMAIN_OUT_RAG_MIN_SCORE = 0.65
+
+# 「知识库无依据」的判定短语：命中即认为本轮 RAG 不可用，应转联网
+NO_BASIS_MARKERS = (
+    "暂无相关依据",
+    "没有相关依据",
+    "未找到相关",
+    "知识库中未",
+    "知识库暂无",
+    "未包含相关",
+    "未收录",
+)
+
+
+def _looks_like_no_basis(text: str) -> bool:
+    """判断回答是否为「知识库无依据」的兜底话术。"""
+    return any(marker in (text or "") for marker in NO_BASIS_MARKERS)
+
+
+def _has_visible_text(parts: list[str], mark: int) -> bool:
+    """从 mark 起是否有「可见文本」（空白 / 换行 / 空串都不算输出）。
+
+    实测（deep 模式问「DTZ1352 的额定电压」）：模型打满工具预算后只吐出空白分片，
+    ``answer_parts`` 长度增加但拼接结果 strip 后为空。旧判据用
+    ``len(answer_parts) > mark``，把空白当成了有效输出，于是跳过兜底，
+    前端气泡最终显示「（无回答内容）」。
+    """
+    return bool("".join(str(p or "") for p in parts[mark:]).strip())
+
+
+def _agent_with_fallback(
+    req: ChatRequest,
+    mode: str,
+    answer_parts: list[str],
+    domain_out: bool,
+    skill=None,
+):
+    """Agent 执行 + 空回答兜底。
+
+    实测中 Agent 可能因防护中止或空回复导致本轮 0 字输出（用户看到空白、
+    且已消耗 token）。这里在 Agent 未产出任何文本时回退到知识库直答，
+    保证「至少给出一个可用答案」。
+    """
+    mark = len(answer_parts)
+    yield from agent_events(req, mode, answer_parts, domain_out, skill)
+    if _has_visible_text(answer_parts, mark):
+        return
+
+    # 域外问题没有知识库可回退：给一句明确的可执行提示，而不是让用户看到空白。
+    if domain_out:
+        msg = (
+            "联网检索没有返回可用结果（可能是搜索服务超时，或触发了单轮工具调用上限）。"
+            "建议换个问法重试，或稍后重试。"
+        )
         answer_parts.append(msg)
         yield {"type": "delta", "content": msg}
+        return
+
+    nodes = _retrieve_nodes(req.question)
+    if not nodes:
+        msg = "本轮未能生成有效回答，请换个问法或补充关键参数后重试。"
+        answer_parts.append(msg)
+        yield {"type": "delta", "content": msg}
+        return
+    yield {
+        "type": "route",
+        "mode": "rag",
+        "reason": "Agent 未产出文本（可能被防护中止或空回复），已回退知识库直答",
+    }
+    yield from rag_events(req.question, nodes, answer_parts)
+
+
+def _compare_prompt(question: str) -> str:
+    """对比类问题追加取证指令：先取两组原文，再逐项归纳差异。
+
+    不追加指令时模型容易直接凭参数记忆作答，绕过知识库，答案不可溯源。
+    """
+    return (
+        f"{question}\n\n"
+        "【取证要求】先用 compare_documents 工具分别检索两个对比对象的原文条款，"
+        "再基于检索结果逐项归纳差异（数据模型 / 通信帧格式 / 应用场景 / 兼容性）；"
+        "若知识库只覆盖其中一方，明确说明缺口，不要凭外部资料臆测。"
+    )
+
+
+def _multiagent_with_fallback(req: ChatRequest, answer_parts: list[str]):
+    """多 Agent 工作流 + 空结果兜底。
+
+    多 Agent 是多轮编排（实测 27s 起步），一旦中途异常或定稿为空，用户会白等。
+    这里在没有任何文本产出时回退到单 Agent，仍无输出再交给 _agent_with_fallback 的
+    知识库直答兜底。
+    """
+    mark = len(answer_parts)
+    yield from _multiagent_events(req, answer_parts)
+    if _has_visible_text(answer_parts, mark):
+        return
+    yield {
+        "type": "route",
+        "mode": "agent",
+        "path": "single",
+        "reason": "多 Agent 工作流未产出答案，已回退单 Agent 执行",
+    }
+    yield from _agent_with_fallback(req, "fast", answer_parts, domain_out=False)
 
 
 def answer_events(req: ChatRequest, answer_parts: list[str]):
     """完整分流优先级：本地时间直答 → 投标文件审核 → 域外（先知识库后联网）→ 域内 RAG/Agent。"""
     original = (req.question or "").strip()
-
     # 1) 日期/时间类问题本地直答：毫秒级返回，不走 Agent 和联网
     time_answer = answer_time_question(original)
     if time_answer:
@@ -259,7 +410,10 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
     req = req.model_copy(update={"question": full_question})
     domain_out = not is_meter_domain(original)
 
-    # 2.5) 企业技能前置确定性路由：命中触发词后强制加载技能，并隔离可用工具白名单
+    # 2.5) 企业技能前置确定性路由：命中触发词后强制加载技能，并隔离可用工具白名单。
+    # 只匹配「可直接执行」的技能（for_route=True 会跳过需人工确认的技能）：
+    # 实测「电能表误差超差的原因有哪些」这类知识咨询曾被需人工确认的技能拦下，
+    # 直接回复「请前往技能中心」，把普通问答变成死路。
     if not domain_out:
         principal = Principal(
             user_id=req.user_id,
@@ -269,27 +423,13 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
         )
         matched = [
             (skill, score)
-            for skill, score in skill_registry.match(original, principal=principal)
+            for skill, score in skill_registry.match(
+                original, principal=principal, for_route=True
+            )
             if skill.id != "bid_review"
         ]
         if matched:
             skill = matched[0][0]
-            if needs_human_confirmation(skill):
-                msg = (
-                    f"「{skill.name}」属于需人工确认的流程，已阻止在普通对话中自动执行。"
-                    f"请前往左侧「技能中心」打开该技能，核对输入后由有权限的人员确认运行。"
-                )
-                yield {
-                    "type": "route",
-                    "mode": "agent",
-                    "reason": f"命中企业技能：{skill.name}（需人工确认，转技能中心）",
-                    "skillId": skill.id,
-                    "skillName": skill.name,
-                    "skillVersion": skill.version,
-                }
-                answer_parts.append(msg)
-                yield {"type": "delta", "content": msg}
-                return
             skill_mode = "deep" if req.mode == "deep" else "fast"
             yield {
                 "type": "route",
@@ -300,22 +440,38 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
                 "skillVersion": skill.version,
                 "allowedTools": list(skill.allowed_tools),
             }
-            yield from agent_events(
+            yield from _agent_with_fallback(
                 req, skill_mode, answer_parts, domain_out=False, skill=skill
             )
             return
 
-    # 2.6) Triage：强多跳信号升级到多 Agent 工作流（仅域内；域外仍走联网 Agent）
+    # 2.6) Triage 三档路由：multi（多 Agent 编排）/ compare（单 Agent 对比）/ single。
+    # 模式优先：fast 不升级，deep 无条件升级（见 triage.plan_route）。
+    # 对比类不再进多 Agent：实测多 Agent 要 131 秒，单 Agent + compare_documents 约 20 秒。
     if not domain_out:
-        escalate, reason = should_escalate(original)
-        if escalate:
+        tier, reason = plan_route(original, req.mode)
+        if tier == "multi":
             yield {
                 "type": "route",
                 "mode": "agent",
                 "path": "multi",
                 "reason": f"升级到多 Agent 工作流（{reason}）",
             }
-            yield from _multiagent_events(req, answer_parts)
+            yield from _multiagent_with_fallback(req, answer_parts)
+            return
+        if tier == "compare":
+            yield {
+                "type": "route",
+                "mode": "agent",
+                "path": "compare",
+                "reason": f"对比类问题，走单 Agent + 对比取证（{reason}）",
+            }
+            yield from _agent_with_fallback(
+                req.model_copy(update={"question": _compare_prompt(original)}),
+                "deep",
+                answer_parts,
+                domain_out=False,
+            )
             return
 
     if domain_out:
@@ -323,7 +479,7 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
         # 注意：混合检索对任何问题都会返回 top_k 个块，只判断"有没有节点"会被无关内容劫持。
         nodes = _retrieve_nodes(full_question)
         best = rerank_relevance(full_question, nodes)
-        if best is not None and best >= OUT_OF_DOMAIN_MIN_SCORE:
+        if best is not None and best >= max(OUT_OF_DOMAIN_MIN_SCORE, DOMAIN_OUT_RAG_MIN_SCORE):
             files = []
             for n in nodes:
                 fn = n.node.metadata.get("file_name", "")
@@ -335,18 +491,44 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
                 "files": files[:5],
                 "reason": f"域外问题，但知识库内容相关（rerank {best:.2f}），优先用知识库回答",
             }
-            yield from rag_events(full_question, nodes, answer_parts)
-            return
-        yield {
-            "type": "route",
-            "mode": "agent",
-            "reason": "域外问题，知识库无相关内容，转 Agent 联网检索（SearXNG）",
-        }
-        # 域外问题用 fast 模式（不精排），并把当前系统时间注入上下文
+            # 意图-召回错配提示（不阻断回答，仅提示检索结果可能偏题）
+            mismatch = _intent_mismatch(original, nodes)
+            if mismatch:
+                yield {"type": "guard", "blocked": False, "reason": mismatch}
+            # 二次校验：相关分达标但模型仍可能答「知识库暂无相关依据」（实测 0.61 分命中
+            # 「充电桩计量方案」，对「补贴政策」毫无帮助）。这里先缓冲再判定：
+            # 命中无依据话术就丢弃本轮 RAG 文本，转联网，避免把废话当答案推给用户。
+            mark = len(answer_parts)
+            buffered = list(rag_events(full_question, nodes, answer_parts))
+            rag_text = "".join(
+                str(p.get("content") or "")
+                for p in buffered
+                if p.get("type") == "delta"
+            )
+            if not _looks_like_no_basis(rag_text):
+                yield from buffered
+                return
+            # 回滚：清掉「无依据」的中间回答，改走联网
+            del answer_parts[mark:]
+            yield {
+                "type": "route",
+                "mode": "agent",
+                "reason": "知识库仅弱相关且无可用依据，转 Agent 联网检索（SearXNG）",
+            }
+        else:
+            yield {
+                "type": "route",
+                "mode": "agent",
+                "reason": "域外问题，知识库无相关内容，转 Agent 联网检索（SearXNG）",
+            }
+        # 域外问题用 fast 模式（不精排），并把当前系统时间注入上下文。
+        # 走 _agent_with_fallback：联网失败/打满工具预算时也要给用户一句明确提示。
         agent_req = req.model_copy(
             update={"question": f"[{now_context()}]\n{full_question}"}
         )
-        yield from agent_events(agent_req, "fast", answer_parts, domain_out=True)
+        yield from _agent_with_fallback(
+            agent_req, "fast", answer_parts, domain_out=True
+        )
         return
     if req.mode == "auto":
         nodes = _retrieve_nodes(req.question)
@@ -357,13 +539,30 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
                 if fn and fn not in files:
                     files.append(fn)
             yield {"type": "route", "mode": "rag", "files": files[:5]}
-            yield from rag_events(req.question, nodes, answer_parts)
+            # 域内 RAG 无依据时同样兜底：转 Agent 多步排查，而不是让用户拿到一句「没找到」
+            mark = len(answer_parts)
+            buffered = list(rag_events(req.question, nodes, answer_parts))
+            rag_text = "".join(
+                str(p.get("content") or "")
+                for p in buffered
+                if p.get("type") == "delta"
+            )
+            if not _looks_like_no_basis(rag_text):
+                yield from buffered
+                return
+            del answer_parts[mark:]
+            yield {
+                "type": "route",
+                "mode": "agent",
+                "reason": "知识库命中但无可用依据，转 Agent 多步排查",
+            }
+            yield from _agent_with_fallback(req, "deep", answer_parts, domain_out=False)
         else:
             yield {
                 "type": "route",
                 "mode": "agent",
                 "reason": "知识库无直接命中，转 Agent 多步排查",
             }
-            yield from agent_events(req, "deep", answer_parts, domain_out=False)
+            yield from _agent_with_fallback(req, "deep", answer_parts, domain_out=False)
     else:
-        yield from agent_events(req, req.mode, answer_parts, domain_out=False)
+        yield from _agent_with_fallback(req, req.mode, answer_parts, domain_out=False)

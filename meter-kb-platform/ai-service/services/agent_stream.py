@@ -257,8 +257,22 @@ def agent_events(
         pending.clear()
 
     try:
+        # 跨会话画像 / 长期事实注入：按 user_id 读长期记忆，拼在本轮问题之前。
+        # 读取失败一律退回原始问题，绝不影响本轮回答。
+        question = req.question
+        try:
+            from meter_kb.config import MEMORY_ENHANCE
+
+            profile_store = getattr(state, "profile_store", None)
+            if MEMORY_ENHANCE.get("profile_enabled", False) and profile_store is not None:
+                profile_text = profile_store.render(req.user_id or "")
+                if profile_text:
+                    question = f"{profile_text}\n\n【本轮问题】\n{req.question}"
+        except Exception:
+            question = req.question
+
         for chunk in agent.stream(
-            {"messages": [("user", req.question)]},
+            {"messages": [("user", question)]},
             config=config,
             stream_mode="messages",
         ):

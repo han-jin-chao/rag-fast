@@ -1,0 +1,260 @@
+/* 多 Agent 协作样式（桌面 + 移动共用，CSS Modules）——只用设计令牌变量，禁止硬编码色值 */
+
+/* ================= 通用：子区块 / 轨迹 / 答案 ================= */
+
+.subBlock {
+  padding: var(--space-sm);
+  background: var(--neutral-bg-hover);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+}
+
+.subTitle {
+  margin-bottom: var(--space-xs);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral-text-secondary);
+}
+
+.timelineScroll {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.timelineItem {
+  width: 100%;
+}
+
+.timelineTs {
+  font-size: 12px;
+}
+
+.timelineText {
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.answer {
+  max-height: 300px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.metaText {
+  font-size: 12px;
+}
+
+.linkBtn {
+  height: auto;
+  padding: 0;
+}
+
+.drawerBody {
+  width: 100%;
+}
+
+.drawerTask {
+  margin-bottom: var(--space-xs);
+  word-break: break-word;
+}
+
+/* ================= 桌面：使用指南 ================= */
+
+.guideGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+}
+
+@media (min-width: 992px) {
+  .guideGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.guideBlock {
+  min-width: 0;
+}
+
+.guideList {
+  width: 100%;
+  margin-top: var(--space-xs);
+}
+
+.guideRow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+
+.guideDesc {
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+}
+
+.guideModes {
+  margin-top: var(--space-xs);
+}
+
+.guideExamples {
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.guideExamples > * + * {
+  margin-top: var(--space-xs);
+}
+
+/* ================= 桌面：拓扑 + 发起协作 ================= */
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  align-items: start;
+}
+
+@media (min-width: 1200px) {
+  .workspace {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+}
+
+.chartCard {
+  min-width: 0;
+}
+
+.graph {
+  height: 420px;
+}
+
+.chartEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 420px;
+}
+
+.runCard {
+  min-width: 0;
+}
+
+.runBody {
+  width: 100%;
+}
+
+.modeSelect {
+  width: 140px;
+}
+
+.hitlBody {
+  width: 100%;
+}
+
+.usageRow {
+  flex-wrap: wrap;
+}
+
+/* ================= 通用：页面纵向节奏 ================= */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* ================= 移动：单列卡片 ================= */
+
+.mobilePage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+/* 移动端所有按钮触控目标 ≥44px（WCAG 2.5.5） */
+.mobilePage :global(.ant-btn) {
+  min-height: 44px;
+}
+
+.mobileActions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  width: 100%;
+}
+
+.touchBtn {
+  min-height: 44px;
+}
+
+.mobileMode {
+  width: 100%;
+}
+
+.mobileMode :global(.ant-select-selector) {
+  min-height: 44px;
+}
+
+.mobileGraph {
+  height: 300px;
+}
+
+.runList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.runItem {
+  padding: var(--space-sm);
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+}
+
+.runItemHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.runId {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+}
+
+.runTask {
+  margin-top: var(--space-xs);
+  font-size: 13px;
+  color: var(--neutral-text);
+  word-break: break-word;
+}
+
+.runMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  align-items: center;
+  margin: var(--space-xs) 0 var(--space-sm);
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.mobilePager {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-md);
+}
+
+.guideCollapse {
+  background: transparent;
+  border: none;
+}

@@ -117,7 +117,8 @@ def main() -> None:
     print("types", dict(summary["types"]))
     print("difficulty", dict(summary["difficulty"]))
     print("missing_docs", summary["missing_docs"])
+    return 0 if merged else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

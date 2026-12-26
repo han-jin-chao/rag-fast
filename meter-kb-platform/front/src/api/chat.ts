@@ -1,6 +1,6 @@
 // SSE 流式聊天：因为需要 POST + 自定义 Authorization 头，不能用 EventSource，
 // 使用 fetch + ReadableStream 手动解析 text/event-stream
-import { clearAuthAndRedirect } from './request';
+import { clearAuthAndRedirect } from '../lib/http';
 import type { ChatMode } from './types';
 
 /** SSE 事件类型（与后端契约一致） */

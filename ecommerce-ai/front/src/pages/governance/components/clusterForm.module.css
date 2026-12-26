@@ -1,0 +1,41 @@
+/* Agent 集群：表单 / 派发 / 统计等子区块共用样式 */
+
+/* 控件占满整行（替代原页面的内联 style） */
+.fullWidth {
+  width: 100%;
+}
+
+/* 派发按钮与左侧输入框基线对齐（label 高度 30px） */
+.dispatchAction {
+  padding-top: 30px;
+  text-align: right;
+}
+
+/* 集群统计：6 项指标一行 */
+.statsGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+@media (max-width: 1199px) {
+  .statsGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .dispatchAction {
+    padding-top: 0;
+    text-align: left;
+  }
+
+  .dispatchAction > button {
+    width: 100%;
+  }
+
+  .statsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-sm);
+  }
+}

@@ -1,0 +1,61 @@
+/* 设备通讯工作台页面样式（桌面 + 移动共用，CSS Modules）——只用设计令牌变量，禁止硬编码色值 */
+
+.fullWidth {
+  width: 100%;
+}
+
+.sectionGap {
+  margin-bottom: var(--space-md);
+}
+
+.overviewToolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-sm);
+}
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.metricDanger {
+  color: var(--semantic-error);
+}
+
+.stepHint {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+@media (max-width: 1199px) {
+  .statGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .statGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-sm);
+  }
+
+  .sectionGap {
+    margin-bottom: var(--space-sm);
+  }
+
+  .overviewToolbar {
+    justify-content: stretch;
+  }
+
+  .overviewToolbar > * {
+    width: 100%;
+  }
+
+  .overviewToolbar button {
+    flex: 1;
+    min-height: 44px;
+  }
+}

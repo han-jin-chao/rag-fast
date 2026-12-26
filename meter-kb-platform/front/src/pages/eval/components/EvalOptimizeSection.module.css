@@ -1,0 +1,84 @@
+/* 优化中心区块样式（仅引用设计令牌变量） */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.autoBar {
+  margin-bottom: var(--space-sm);
+}
+
+.modeSelect {
+  width: 120px;
+}
+
+.metaText {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+}
+
+/* ---------------- 优化建议列表 ---------------- */
+
+.suggestionList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.suggestionItem {
+  padding: var(--space-sm);
+  background: var(--neutral-bg-hover);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+}
+
+.suggestionHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.suggestionName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.changeList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: var(--space-xs);
+}
+
+.changeItem {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--neutral-text-secondary);
+}
+
+.changeKey {
+  padding: 1px 4px;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  color: var(--neutral-text);
+  background: var(--neutral-bg-container);
+  border-radius: var(--radius-sm);
+}
+
+.oldValue {
+  color: var(--semantic-error);
+}
+
+.newValue {
+  color: var(--semantic-success);
+}
+
+@media (max-width: 767px) {
+  .modeSelect {
+    width: 100%;
+  }
+}

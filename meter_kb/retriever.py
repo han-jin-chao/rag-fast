@@ -344,11 +344,17 @@ def rerank_documents(
         return nodes[:top_n]
 
     # results 已按 relevance_score 降序，每项的 index 指向原 nodes 下标
+    # 精排分写回 node.score：下游 rank_files / structured_sources 都按 score 排序，
+    # 不写回的话重排结果会被粗排分数（RRF 1/61≈0.016）重新打乱，精排等于白做。
     reranked = []
     for r in results:
         idx = r.get("index")
         if idx is not None and 0 <= idx < len(nodes):
-            reranked.append(nodes[idx])
+            node = nodes[idx]
+            score = r.get("relevance_score")
+            if isinstance(score, (int, float)):
+                node.score = float(score)
+            reranked.append(node)
     return _ensure_file_coverage(reranked, top_n)
 
 

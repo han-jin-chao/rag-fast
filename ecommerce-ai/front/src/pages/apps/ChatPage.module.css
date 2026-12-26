@@ -1,0 +1,74 @@
+/* 智能问答（桌面）布局：左会话栏 + 右消息区 */
+
+.layout {
+  display: flex;
+  gap: var(--space-md);
+  height: calc(100vh - 180px);
+  min-height: 480px;
+}
+
+.sessionPane {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 280px;
+  padding: var(--space-sm);
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.chatPane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.chatHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.headerLeft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.headerLabel {
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+}
+
+.messageList {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-md) var(--space-sm);
+  overflow: auto;
+}
+
+.emptyWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 240px;
+}
+
+.composerWrap {
+  flex: none;
+  padding: 0 var(--space-md) var(--space-md);
+}

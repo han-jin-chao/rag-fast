@@ -1,0 +1,162 @@
+/* 平台总览 · 桌面版（DashboardPage） */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.span7 {
+  grid-column: span 7;
+  min-width: 0;
+}
+
+.span5 {
+  grid-column: span 5;
+  min-width: 0;
+}
+
+.span6 {
+  grid-column: span 6;
+  min-width: 0;
+}
+
+.span12 {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* ---------------- KPI 指标区 ---------------- */
+
+.kpiGrid {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+/* 图标色调：只用设计令牌里的语义色，禁止硬编码 */
+.kpiBrand {
+  color: var(--brand-primary);
+}
+
+.kpiSuccess {
+  color: var(--semantic-success);
+}
+
+.kpiWarning {
+  color: var(--semantic-warning);
+}
+
+/* ---------------- 卡片标题 ---------------- */
+
+.titleWithIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+/* ---------------- 状态行 ---------------- */
+
+.healthRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.healthTime {
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+}
+
+.alertGap {
+  margin-top: var(--space-sm);
+}
+
+/* ---------------- 指标网格 ---------------- */
+
+.metricGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.metricGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.progressBlock {
+  margin-top: var(--space-sm);
+}
+
+.progressLabel {
+  margin-bottom: var(--space-xs);
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+/* ---------------- MCP 工具标签 ---------------- */
+
+.toolList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+
+.toolTag {
+  margin-inline-end: 0;
+}
+
+/* ---------------- 评测 ---------------- */
+
+.evalGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.centerText {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  text-align: center;
+}
+
+/* ---------------- 待入库数值 ---------------- */
+
+.pendingValue :global(.ant-statistic-content) {
+  color: var(--semantic-warning);
+}
+
+/* ---------------- 响应式：平板降为两列 ---------------- */
+
+@media (max-width: 1199px) {
+  .span7,
+  .span5,
+  .span6 {
+    grid-column: 1 / -1;
+  }
+
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-xs);
+  }
+
+  .metricGrid3,
+  .metricGrid2,
+  .evalGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -10,11 +10,17 @@ ENV DEBIAN_FRONTEND=noninteractive \
 #   unixodbc        —— pyodbc 运行时动态链接 libodbc
 #   msodbcsql18     —— 微软 ODBC Driver 18 for SQL Server（连接 SQL Server 必需）
 #   curl/gnupg      —— 加微软 apt 源
+#   libgl1/libglib2.0-0/libsm6/libxext6/libxrender1/libxcb1
+#                   —— opencv-python 动态链接的 GUI/图形运行库；缺 libGL.so.1 /
+#                      libxcb.so.1 时 `import cv2` 直接失败，连带 RapidOCR 与
+#                      pymupdf4llm（其导入链会拉 cv2）一起不可用，
+#                      表现为「扫描页 OCR 为空、PDF 表格解析降级成纯文本」
 # 切 Debian apt 源到阿里云，避免 deb.debian.org 在国内太慢/超时
 RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g; s|security.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list 2>/dev/null || true; \
     sed -i 's|deb.debian.org|mirrors.aliyun.com|g; s|security.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; \
     apt-get update && apt-get install -y --no-install-recommends \
         curl gnupg unixodbc \
+        libgl1 libglib2.0-0 libsm6 libxext6 libxrender1 libxcb1 \
     && curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
         | gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg \
     && echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/debian/12/prod bookworm main" \

@@ -179,19 +179,25 @@ docker compose -f ecommerce-ai/docker-compose.yml up -d   # 平台 B
 5. 镜像拉取加 `docker.m.daocloud.io/` 前缀后 retag。
 6. Milvus 启动顺序：etcd → minio → standalone；等 `9091/healthz` 返 200。
 7. 可选服务：`meter-local-embedding`(8099)、`meter-webhook-echo`(8899)。
-8. 改 `meter_kb/` 下非 config 的 .py 必须 `docker compose build ai-service mcp-server` 再 `up -d`。
+8. 改 `meter_kb/` 下非 config 的 .py 必须 `docker compose build ai-service mcp-server` 再 `up -d`；只 `up -d` 不会因源码变化重建，要加 `--force-recreate`。
 9. `docker compose exec` 进 `ai-service` 后先 `sys.path.insert(0, "/app")`。
+10. `data/` 在 `.gitignore` 内（第 13 行）：评测集修正产物（`meter_golden_v2_clean`）、`data/harness/runs/*`、门禁 JSON 都不入库；换机器先跑 `python scripts/fix_eval_labels.py` 重建数据集，评测结果需重跑。
+11. 容器内批量跑检索：单进程建多个 `as_retriever` 或一次循环 200+ 条会被 OOM kill（exec 退出码 137，容器状态仍 `Up`、`OOMKilled=false`）；每批 ≤100 条、单进程单 retriever，样本 id 先落盘再分批。
+12. Git Bash 下 `docker exec <c> ls /app` 会被 MSYS 改写成 `C:/Program Files/Git/app`；用 `docker exec <c> sh -c 'ls /app'`。
+13. **PDF 版面解析依赖系统图形库**：`opencv-python`（RapidOCR / pymupdf4llm 的导入链都要 `cv2`）需要 `libgl1 libglib2.0-0 libsm6 libxext6 libxrender1 libxcb1`，已在 `ai-service/Dockerfile` 装好。缺 `libxcb.so.1` 时 `import cv2` 抛 ImportError，表现为「扫描页 OCR 为空、PDF 表格降级成纯文本」，**且不报错**。自检：`docker exec meter-ai-service python -c "import cv2"`。
+14. 容器内跑 pytest 全量会被 OOM kill（宿主内存紧张时 exec 退出码 137，`OOMKilled=false`）；单测在宿主机跑，容器内只做定向端到端验证。
+15. `pymupdf4llm` 在 RapidOCR 可用时**会自己 OCR** 无文字层的页（日志 `Using RapidOCR for OCR processing`），扫描页文字因此已进正文；自有 OCR 附录靠二元组覆盖率去重，避免同一段文字进两次索引。
 
 ---
 
 ## 五、当前已知问题
 
 - 工作区长期有其他会话的未提交改动；提交时只 `git add` 自己的文件，禁止 `git add -A`。
-- 单测基线：`python -m pytest tests/ -q` → **589 passed, 3 skipped**（2026-12-26）。
+- 单测基线：`python -m pytest tests/ -q` → **888 passed, 3 skipped**（2026-12-27，宿主机；容器内跑全量会被 OOM kill，见四.11）。
 - MCP 鉴权默认值仅供开发；生产必须用环境变量覆盖。
 - QUOTA 是死配置：`CONFIG_SCHEMA` 漏 `redis_url`，PUT 白名单只收 7 段。
 - 文档数字漂移：硬编码 `文件:行号` 需按实测校验（`meter_kb/memory.py`、`meter_kb/constants.py` 已不存在）。
-- `meter_kb/agent.py:172` 有 `F821 Undefined name Any`。
+- ~~`meter_kb/agent.py:172` 有 `F821 Undefined name Any`。~~ 已不复现（2026-12-27 `ruff --select F821 meter_kb/agent.py` 通过）。
 - 明文密钥 10 处；`effective_config()` 会把 `api_key` 回传管理员。
 
 ---

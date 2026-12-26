@@ -17,6 +17,8 @@ public class DeviceTestRun extends BaseEntity {
 
     private Long planId;
     private String planName;
+    /** 执行通道；断点续跑时必须复用原通道，避免跑错设备 */
+    private Long channelId;
     /** RUNNING / DONE / FAILED / STOPPED */
     private String status;
     private Integer total;

@@ -1,0 +1,161 @@
+/* Agent 协作（移动端）布局：卡片化纵向堆叠 */
+
+/* 移动端触控目标 ≥44px（WCAG 2.5.5 AAA） */
+.page :global(.ant-btn),
+.page :global(.ant-segmented-item) {
+  min-height: 44px;
+}
+
+.section {
+  margin-top: var(--space-md);
+}
+
+.chartEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+}
+
+.modeRow {
+  margin-bottom: var(--space-xs);
+}
+
+.actions {
+  margin-top: var(--space-sm);
+}
+
+.result {
+  padding: var(--space-sm);
+  margin-top: var(--space-md);
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-md);
+}
+
+.resultTitle {
+  margin-bottom: var(--space-xs);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.traceCollapse {
+  margin-top: var(--space-sm);
+  background: var(--neutral-bg-container);
+  border-radius: var(--radius-sm);
+}
+
+.runTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.runMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.runMode {
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.runId {
+  margin-top: 6px;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.drawerBody {
+  width: 100%;
+}
+
+.drawerHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drawerAnswer {
+  padding: var(--space-sm);
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-md);
+}
+
+.timelineTitle {
+  margin-bottom: var(--space-xs);
+  font-weight: 600;
+}
+
+.timelinePre {
+  margin: 4px 0 0;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Markdown 渲染内容 */
+.markdown {
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.markdown > *:first-child {
+  margin-top: 0;
+}
+
+.markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.markdown p {
+  margin: 0 0 8px;
+}
+
+.markdown ul,
+.markdown ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.markdown code {
+  padding: 1px 5px;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  background: var(--neutral-bg-container);
+  border-radius: var(--radius-sm);
+}
+
+.markdown pre {
+  padding: 10px 12px;
+  margin: 0 0 8px;
+  overflow: auto;
+  background: var(--neutral-bg-container);
+  border-radius: var(--radius-sm);
+}
+
+.markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.markdown table {
+  display: block;
+  margin: 0 0 8px;
+  overflow: auto;
+  border-collapse: collapse;
+}
+
+.markdown th,
+.markdown td {
+  padding: 4px 10px;
+  border: 1px solid var(--neutral-border);
+}

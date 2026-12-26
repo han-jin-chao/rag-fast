@@ -10,7 +10,9 @@
     L2_STRUCTURED 结构化：标题 + 小节 + 表格预览 + 按相关性排序的前 N 段
     L3_SUMMARY    抽取式摘要：位置权重 + 词频(TF-IDF) + 标题命中，取 Top-K 句
     L4_CACHED     压缩比 < 0.5 时落盘缓存，正文只留 cache_id + 读取提示
-    L5_SUBAGENT   原始长度 > SUBAGENT_THRESHOLD 时建议子 Agent 隔离读取（标记，不改层级）
+    L5_SUBAGENT   原始长度 > SUBAGENT_THRESHOLD 时隔离早期内容：
+                  消息组结构 → 折叠为「结果摘要 + cache_id 指针」（真隔离，不改写原文）；
+                  非消息组结构 → 仅标记 suggest_subagent（建议子 Agent 隔离读取）
 
 所有阈值均为具体数字常量，见文件下方常量区；压缩比保留 4 位小数。
 
@@ -44,6 +46,8 @@ __all__ = [
     "SUMMARY_TARGET",
     "SUBAGENT_THRESHOLD",
     "SUBAGENT_RETURN_LIMIT",
+    "ISOLATION_DIGEST_RATIO",
+    "ISOLATION_MIN_DIGEST_ROOM",
     "CACHE_DIR",
     "CompressionLevel",
     "CompressionResult",
@@ -52,6 +56,7 @@ __all__ = [
     "allocate_budget",
     "compress_tool_output",
     "compress_context",
+    "compress_history",
     "write_cache",
     "read_cache",
     "second_pass_compress",
@@ -69,6 +74,8 @@ SINGLE_TOOL_BUDGET = 6000  # 字符；单工具可用上限 = min(6000, 剩余 t
 SUMMARY_TARGET = 1200  # 字符；抽取式摘要目标长度
 SUBAGENT_THRESHOLD = 40000  # 字符；超过则建议子 Agent 隔离读取
 SUBAGENT_RETURN_LIMIT = 800  # 字符；子 Agent 返回体上限
+ISOLATION_DIGEST_RATIO = 0.25  # L5 隔离：早期结果摘要最多占预算的 1/4
+ISOLATION_MIN_DIGEST_ROOM = 120  # 字符；剩余空间小于该值就不塞摘要（塞了也读不了）
 CACHE_DIR = "data/tool_cache"  # 工具原文缓存目录（相对仓库根）
 
 
@@ -668,28 +675,270 @@ def _compress_retrieval(text: str, budget: int) -> CompressionResult:
     )
 
 
-def _compress_history(text: str, budget: int) -> CompressionResult:
-    """压缩历史对话：优先走抽取式摘要。"""
-    text = "" if text is None else str(text)
-    if len(text) <= budget:
-        return CompressionResult(
-            level=CompressionLevel.L0_RAW,
-            text=text,
-            budget=budget,
-            original_chars=len(text),
-            compressed_chars=len(text),
-            ratio=(len(text) / len(text)) if text else 0.0,
+# 对话消息的角色前缀（human:/ai:/user:...），用于判断文本是否为消息组结构
+_ROLE_PREFIX_RE = re.compile(r"^\s*(?:human|ai|user|assistant|system|tool)\s*[:：]", re.I)
+
+# L5 隔离时早期结果摘要的前缀（计入预算）
+_DIGEST_PREFIX = "早期结果摘要："
+
+
+def _history_groups(text: str) -> list[str]:
+    """把对话历史切成「消息组」：一行一条消息，空行不算组。
+
+    规范依据（Microsoft Agent Framework compaction）：压缩时必须**按完整消息组选择**，
+    不能为了塞进预算把一条消息切成两半；若没有任何完整组能放下，则跳过压缩、保留原历史。
+    """
+    return [line for line in (text or "").split("\n") if line.strip()]
+
+
+def _keep_recent_groups(groups: list[str], budget: int) -> tuple[str, int]:
+    """从最近往前累加完整消息组，直到预算用尽。
+
+    :return: (拼接后的文本, 保留的组数)；放不下任何一组时返回 ("", 0)
+    """
+    kept: list[str] = []
+    total = 0
+    for line in reversed(groups):
+        cost = len(line) + 1  # +1 为换行
+        if total + cost > budget:
+            break
+        kept.append(line)
+        total += cost
+    if not kept:
+        return "", 0
+    return "\n".join(reversed(kept)), len(kept)
+
+
+def _isolate_early_groups(
+    text: str, cleaned: str, budget: int, *, allow_cache: bool = True
+) -> CompressionResult | None:
+    """L5 真隔离：把早期消息组折叠成「结果摘要 + 确定性指针」，只保留最近轮次原文。
+
+    规范依据：
+      · Spine（arxiv 2610.37224）：已完成子任务的**细节用其提交结果替换**——
+        保留结果、丢弃过程细节，而不是整段丢弃。
+      · Context Bookmarking（arxiv 2612.12493）：渐进级联压缩 + **确定性指针**，
+        单次 load 即可恢复，指针必须写在正文里且不被截断。
+
+    与 L2 的区别：L2 只丢早期轮次并留 cache_id；L5 额外把早期轮次**归纳成一段
+    结果摘要**留在正文，使模型即使不回取也有"结果"可用。
+
+    :return: 命中时返回 CompressionResult；非消息组结构或连一条都放不下时返回 None
+             （交给 L2 / L3 处理，避免把长散文误当消息组）。
+    """
+    groups = _history_groups(cleaned)
+    if not groups or not any(_ROLE_PREFIX_RE.match(g) for g in groups):
+        return None
+
+    header = "[已隔离早期消息：细节折叠为结果摘要，原文可回取]"
+    pointer = "原文已归档，可调用 read_cache 分页回取。"
+    cache_id: str | None = None
+    if allow_cache:
+        try:
+            cache = write_cache(text, tool="history")
+            cache_id = cache.get("cache_id")
+        except Exception:  # noqa: BLE001 缓存失败退化为「归档层可回取」
+            cache_id = None
+    if cache_id:
+        pointer = f"原文已缓存 cache_id={cache_id}，可调用 read_cache 分页回取。"
+
+    fixed = len(header) + len(pointer) + 3  # 3 = 三处换行
+    # 为「早期结果摘要」预留固定空间（占可用预算的 1/4，上限 SUBAGENT_RETURN_LIMIT）。
+    # 若预留后连一条最近消息都放不下，则退回 target=0（只保留最近轮次，退化为 L2 语义）。
+    avail = max(0, budget - fixed)
+    digest_target = min(int(avail * ISOLATION_DIGEST_RATIO), SUBAGENT_RETURN_LIMIT)
+    if digest_target < ISOLATION_MIN_DIGEST_ROOM:  # 空间太小，摘要没有信息量，不如不塞
+        digest_target = 0
+    recent_text, kept = "", 0
+    for target in (digest_target, 0):
+        recent_text, kept = _keep_recent_groups(
+            groups, max(0, avail - target - (len(_DIGEST_PREFIX) if target else 0))
         )
-    struct = structure_text(strip_noise(text, kind="text"))
-    summary = _extractive_summary(struct, budget)
+        if kept:
+            break
+    if not kept:
+        return None
+    early = groups[: len(groups) - kept]
+
+    digest = ""
+    if target and early:
+        digest = _extractive_summary(structure_text("\n".join(early)), target)
+
+    parts = [header]
+    if digest:
+        parts.append(_DIGEST_PREFIX + " ".join(digest.split("\n")))
+    parts.append(pointer)
+    parts.append(recent_text)
+    body = "\n".join(parts)
+    notes = ["suggest_subagent", f"isolated_early_groups={len(early)}/{len(groups)}"]
+    if cache_id:
+        notes.append("archived_pointer")
+
     return CompressionResult(
-        level=CompressionLevel.L3_SUMMARY,
-        text=summary,
+        level=CompressionLevel.L5_SUBAGENT,
+        text=body,
         budget=budget,
         original_chars=len(text),
-        compressed_chars=len(summary),
-        ratio=round(len(summary) / len(text), 4) if text else 0.0,
+        compressed_chars=len(body),
+        ratio=(len(body) / len(text)) if text else 0.0,
+        cache_id=cache_id,
+        notes=notes,
     )
+
+
+def _compress_history(text: str, budget: int, *, allow_cache: bool = True) -> CompressionResult:
+    """压缩历史对话：走完整的 L0→L1→L2→L3→L4→L5 决策链。
+
+    与 `compress_tool_output` 同一套顺序，但 L2 的语义换成「按完整消息组保留最近轮次」
+    ——对话历史没有 Markdown 标题结构，按段落渲染会丢掉轮次边界，必须按行分组。
+
+    决策顺序：
+      1. 原文 ≤ budget → L0_RAW（不动）
+      2. L1 清洗（去空行/分隔线/控制字符）后 ≤ budget → L1_CLEAN
+      3. L2 结构化：按完整消息组保留最近轮次，≤ budget → L2_STRUCTURED
+         · 若一组都放不下 → 跳过（返回 L0，保持原文），符合「放不下就不压」的规范
+      4. L3 抽取式摘要（目标 ≤ min(budget, SUMMARY_TARGET)）→ L3_SUMMARY
+      5. L3 后压缩比 < 0.5 且 allow_cache → 原文落盘，正文附 cache_id 提示 → L4_CACHED
+      6. 原文 > SUBAGENT_THRESHOLD 且是消息组结构 → L5 真隔离：早期消息折叠成
+         「结果摘要 + cache_id 指针」（Spine + Context Bookmarking），层级升 L5_SUBAGENT；
+         非消息组结构（纯散文）则只追加 suggest_subagent 建议
+      7. 最终仍 > budget → 硬截断并记 hard_truncated（L5 截断）
+    """
+    text = "" if text is None else str(text)
+    original = len(text)
+    budget = max(0, int(budget))
+
+    def _make(level: CompressionLevel, body: str, **kw) -> CompressionResult:
+        return CompressionResult(
+            level=level,
+            text=body,
+            budget=budget,
+            original_chars=original,
+            compressed_chars=len(body),
+            ratio=(len(body) / original) if original else 0.0,
+            **kw,
+        )
+
+    # L0 原样
+    if original <= budget:
+        return _make(CompressionLevel.L0_RAW, text)
+
+    # L1 清洗
+    cleaned = strip_noise(text, kind="text")
+    if len(cleaned) <= budget:
+        return _make(CompressionLevel.L1_CLEAN, cleaned)
+
+    # L5 真隔离：超长历史（> SUBAGENT_THRESHOLD）且是消息组结构时，
+    # 早期消息折叠成「结果摘要 + 指针」，不再只是打一个 suggest_subagent 标记。
+    if original > SUBAGENT_THRESHOLD:
+        isolated = _isolate_early_groups(text, cleaned, budget, allow_cache=allow_cache)
+        if isolated is not None:
+            return isolated
+
+    # L2 按完整消息组保留最近轮次
+    groups = _history_groups(cleaned)
+    kept_text, kept_groups = _keep_recent_groups(groups, budget)
+    if kept_text:
+        dropped = len(groups) - kept_groups
+        notes = [f"kept_recent_groups={kept_groups}/{len(groups)}"]
+        result = _make(CompressionLevel.L2_STRUCTURED, kept_text, notes=notes)
+        # restorable offloading：被裁掉的早期轮次必须落盘可回取，
+        # 否则"裁剪"就等价于"永久丢失"，与 IRS 的保真要求直接冲突。
+        if dropped > 0 and allow_cache:
+            try:
+                cache = write_cache(text, tool="history")
+                cache_id = cache.get("cache_id")
+                if cache_id:
+                    body = (
+                        f"{kept_text}\n\n[早期 {dropped} 条消息已归档] "
+                        f"cache_id={cache_id}，可调用 read_cache 回取。"
+                    )
+                    result = _make(
+                        CompressionLevel.L2_STRUCTURED,
+                        body,
+                        cache_id=cache_id,
+                        notes=notes + ["archived_dropped"],
+                    )
+            except Exception:  # noqa: BLE001 缓存失败不影响压缩
+                pass
+        return result
+    # 只有「确实是对话消息结构」且一组都放不下时，才按规范跳过（保留原文）。
+    # 纯散文 / 单行长文本没有 role 前缀，不属于消息组，应继续走 L3 摘要，
+    # 否则超长散文会被误判为「放不下」而永远压缩不动。
+    if groups and all(_ROLE_PREFIX_RE.match(g) for g in groups):
+        return _make(
+            CompressionLevel.L0_RAW,
+            text,
+            notes=["skipped_no_group_fits"],
+        )
+
+    # L3 抽取式摘要
+    struct = structure_text(cleaned)
+    target = min(budget, SUMMARY_TARGET) if budget > 0 else SUMMARY_TARGET
+    summary = _extractive_summary(struct, target)
+    result = _make(CompressionLevel.L3_SUMMARY, summary)
+
+    # L4 落盘缓存：压缩比 < 0.5 才值得缓存（否则缓存开销不划算）
+    if allow_cache and result.ratio < 0.5 and original > 0:
+        try:
+            cache = write_cache(text, tool="history")
+            cache_id = cache.get("cache_id")
+            if cache_id:
+                body = (
+                    f"{summary}\n\n[原文已缓存] cache_id={cache_id}，"
+                    f"可调用 read_cache 分页回取完整历史。"
+                )
+                result = _make(
+                    CompressionLevel.L4_CACHED, body, cache_id=cache_id, notes=["cached"]
+                )
+        except Exception:  # noqa: BLE001 缓存失败不影响压缩
+            pass
+
+    # L5 子 Agent 建议 + 硬截断
+    notes = list(result.notes)
+    if original > SUBAGENT_THRESHOLD:
+        notes.append("suggest_subagent")
+    body = result.text
+    if len(body) > budget:
+        # 截断时必须保住「原文可回取」的提示：它是 restorable offloading 的入口，
+        # 被切掉模型就不知道还能 read_cache，等于把可恢复变成了真丢失。
+        tail = ""
+        if result.cache_id:
+            tail = (
+                f"\n\n[原文已缓存] cache_id={result.cache_id}，"
+                f"可调用 read_cache 分页回取完整历史。"
+            )
+        room = max(0, budget - len(tail))
+        body = body[:room] + tail
+        notes.append("hard_truncated")
+    if notes != result.notes:
+        result = _make(result.level, body, cache_id=result.cache_id, notes=notes)
+    return result
+
+
+def compress_history(text: str, budget: int | None = None, *, allow_cache: bool = True) -> dict:
+    """对外暴露的「历史对话分级压缩」入口（走 L0~L5 完整链路）。
+
+    供记忆整理层（MemoryStore._do_compact）在调用 LLM 摘要之前做预压缩：
+    先用确定性规则把历史压到预算内（L0~L2），再把压缩结果交给 LLM 做语义摘要（L3 语义层）。
+
+    :return: {"level": str, "text": str, "ratio": float, "original_chars": int,
+              "compressed_chars": int, "notes": [...], "cache_id": str|None}
+    """
+    text = "" if text is None else str(text)
+    if budget is None:
+        # 规范：摘要预算 = 原文 20%，下限 2000 字符（Hermes Agent _SUMMARY_RATIO）
+        budget = max(2000, int(len(text) * 0.20))
+    result = _compress_history(text, budget, allow_cache=allow_cache)
+    return {
+        "level": result.level.value,
+        "text": result.text,
+        "ratio": result.ratio,
+        "original_chars": result.original_chars,
+        "compressed_chars": result.compressed_chars,
+        "notes": list(result.notes),
+        "cache_id": result.cache_id,
+    }
 
 
 def compress_context(parts: dict[str, str], total_budget: int | None = None) -> dict:

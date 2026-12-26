@@ -79,6 +79,10 @@ def _case_to_sample(case: dict, index: int, default_k: int | None = None) -> Har
     extra_meta = _first(case, "metadata", default=None)
     if isinstance(extra_meta, dict):
         metadata.update(extra_meta)
+    audit = case.get("labelAudit")
+    if isinstance(audit, dict):
+        # 标注审计结果（scripts/fix_eval_labels.py 写入）：指标层据此剔除不可判定样本
+        metadata["labelAudit"] = audit
     if default_k is not None:
         metadata.setdefault("k", int(default_k))
     return HarnessSample(
@@ -95,6 +99,54 @@ def _case_to_sample(case: dict, index: int, default_k: int | None = None) -> Har
         difficulty=str(_first(case, "difficulty", default="") or ""),
         metadata=metadata,
     )
+
+
+def audit_expected_docs(samples, docs_dir=None) -> dict:
+    """校验样本的 ``expected_docs`` 是否真实存在于语料目录。
+
+    数据集与语料会漂移（改文件名 / 删文档 / 换机器重建 ``data/docs``）。漂移之后
+    Recall / nDCG 会永远算不满，但报告里看不出来——只剩一个偏低的数字。
+
+    返回 ``{"checked": 样本数, "missing": {样本 id: [缺失文件名]}, "docs_dir": 路径}``。
+    语料目录解析不到时 ``checked=0`` / ``missing={}``：环境缺失不该被当成数据问题。
+    """
+    if docs_dir is None:
+        try:
+            from .. import config as _config
+
+            docs_dir = getattr(_config, "DOCS_DIR", None) or "data/docs"
+        except Exception:  # noqa: BLE001 config 不可用时按默认目录
+            docs_dir = "data/docs"
+
+    root = Path(str(docs_dir))
+    if not root.is_absolute():
+        for candidate in (root, Path("/app") / root):
+            try:
+                if candidate.is_dir():
+                    root = candidate
+                    break
+            except OSError:
+                continue
+    try:
+        if not root.is_dir():
+            return {"checked": 0, "missing": {}, "docs_dir": None}
+        available = {p.name.lower() for p in root.rglob("*") if p.is_file()}
+    except OSError:
+        return {"checked": 0, "missing": {}, "docs_dir": None}
+
+    missing: dict[str, list[str]] = {}
+    for sample in samples or []:
+        names = [
+            str(n).strip()
+            for n in (getattr(sample, "expected_docs", None) or [])
+            if n and str(n).strip()
+        ]
+        if not names:
+            continue
+        lost = [n for n in names if Path(n).name.lower() not in available]
+        if lost:
+            missing[str(getattr(sample, "id", "") or "?")] = lost
+    return {"checked": len(samples or []), "missing": missing, "docs_dir": str(root)}
 
 
 def _load_json_dataset(path: Path, k: int | None = None) -> list[HarnessSample]:

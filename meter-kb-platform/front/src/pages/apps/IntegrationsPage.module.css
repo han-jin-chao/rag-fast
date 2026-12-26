@@ -1,0 +1,170 @@
+/* SaaS 集成中心（桌面）样式 —— 只引用 global.css 暴露的 CSS 变量，禁止硬编码色值 */
+
+/* ---------------- 页面骨架 ---------------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* ---------------- 指标卡栅格：自适应列数 ---------------- */
+
+.statGrid {
+  display: grid;
+  gap: var(--space-xs);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+/* ---------------- 可选渠道卡片栅格 ---------------- */
+
+.providerGrid {
+  display: grid;
+  gap: var(--space-md);
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.providerCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  height: 100%;
+  padding: var(--space-md);
+  background: var(--neutral-bg-hover);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+}
+
+.providerHead {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.providerName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.providerDesc {
+  flex: 1;
+  min-height: 40px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+}
+
+/* 渠道图标配色：复用令牌变量，避免硬编码品牌色 */
+.providerFeishu {
+  color: var(--brand-primary);
+}
+
+.providerWechat {
+  color: var(--semantic-success);
+}
+
+.providerDingtalk {
+  color: var(--brand-primary-active);
+}
+
+.providerGeneric {
+  color: var(--neutral-text-tertiary);
+}
+
+/* ---------------- 表格操作列 ---------------- */
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* ---------------- 移动端卡片（窗口收窄时 DataTable 降级使用） ---------------- */
+
+.cardHead {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.cardMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+}
+
+/* ---------------- 底部两栏：推送记录 + 典型场景 ---------------- */
+
+.bottomGrid {
+  display: grid;
+  gap: var(--space-md);
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+}
+
+/* ---------------- 典型场景 ---------------- */
+
+.scenarioList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.scenarioItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scenarioDesc {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+}
+
+/* ---------------- 动态配置区 ---------------- */
+
+.formSection {
+  margin-bottom: var(--space-md);
+}
+
+.formSectionTitle {
+  margin-bottom: var(--space-xs);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+/* ---------------- 响应式 ---------------- */
+
+@media (max-width: 1199px) {
+  .bottomGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .page {
+    gap: 12px;
+  }
+
+  .statGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .providerGrid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -7,6 +7,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -56,8 +57,25 @@ public class AgentStudioController {
     public SseEmitter run(@RequestParam String task,
                           @RequestParam(defaultValue = "deep") String mode,
                           @RequestParam(required = false) String threadId) {
+        return stream(aiClient.agentRunStream(task, mode, threadId));
+    }
+
+    /**
+     * 人工确认后从断点续跑多 Agent 任务（SSE）。
+     * 与 /run 使用同一套事件类型；threadId 对应挂起时的会话线程。
+     */
+    @PostMapping(value = "/runs/{threadId}/resume", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter resume(@PathVariable String threadId,
+                             @RequestBody(required = false) Map<String, Object> body) {
+        Map<String, Object> safeBody = body == null ? Map.of() : body;
+        String action = String.valueOf(safeBody.getOrDefault("action", "proceed"));
+        String note = String.valueOf(safeBody.getOrDefault("note", ""));
+        return stream(aiClient.agentResumeStream(threadId, action, note));
+    }
+
+    /** 把 AI 服务的 SSE Flux 逐事件转发到 SseEmitter。 */
+    private SseEmitter stream(Flux<String> stream) {
         SseEmitter emitter = new SseEmitter(0L); // 不超时：多 Agent 任务耗时较长
-        Flux<String> stream = aiClient.agentRunStream(task, mode, threadId);
         var executor = Executors.newSingleThreadExecutor();
         executor.submit(() -> {
             CountDownLatch latch = new CountDownLatch(1);

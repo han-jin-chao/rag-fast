@@ -1,0 +1,143 @@
+/* Agent 调用轨迹（移动端）样式：指标卡堆叠、轨迹改卡片、调用树改时间线、触控 ≥44px、无横向滚动 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 刷新按钮：触控高度 ≥44px（WCAG 2.5.5） */
+.refreshBtn {
+  min-height: 44px;
+}
+
+/* 指标卡纵向堆叠 */
+.kpiStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+/* ---------------- 轨迹列表（卡片流） ---------------- */
+
+.traceList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.traceCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+}
+
+.traceCardActive {
+  background: var(--brand-primary-soft);
+  border-color: var(--brand-primary-border);
+}
+
+.traceMeta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand-primary);
+}
+
+.traceQuestion {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--neutral-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------- 分步时间线 ---------------- */
+
+.timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding-left: 20px;
+}
+
+.timelineItem {
+  position: relative;
+  min-width: 0;
+}
+
+.timelineDot {
+  position: absolute;
+  top: 5px;
+  left: -20px;
+  width: 10px;
+  height: 10px;
+  background: var(--brand-primary);
+  border-radius: 50%;
+}
+
+/* 连接线：从圆点向下延伸至下一个节点 */
+.timelineItem:not(:last-child)::after {
+  position: absolute;
+  top: 16px;
+  bottom: -12px;
+  left: -16px;
+  width: 2px;
+  content: '';
+  background: var(--neutral-border);
+}
+
+.timelineBody {
+  min-width: 0;
+}
+
+.spanName {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.stepRow {
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-sm);
+}
+
+.stepHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.stepStat {
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepTool {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  word-break: break-all;
+}
+
+.stepEmpty {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}

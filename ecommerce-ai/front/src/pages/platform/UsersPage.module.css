@@ -1,0 +1,29 @@
+/* 用户管理（桌面端） */
+
+.toolbar {
+  padding: var(--space-md) 20px;
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.filterInput {
+  min-width: 260px;
+}
+
+.roleSelect {
+  min-width: 120px;
+}
+
+.muted {
+  color: var(--neutral-text-tertiary);
+}
+
+@media (max-width: 767px) {
+  .toolbar {
+    padding: 12px;
+  }
+
+  .filterInput {
+    width: 100%;
+    min-width: 0;
+  }
+}

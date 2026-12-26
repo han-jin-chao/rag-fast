@@ -1,0 +1,234 @@
+/* 布局壳样式：桌面侧边栏 + 顶栏，移动端顶栏 + 抽屉 + 底部导航 */
+
+/* ---------------- 品牌标识 ---------------- */
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--layout-header-height);
+  padding: 0 16px;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+.brandMark {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--brand-primary);
+  border-radius: var(--radius-sm);
+  letter-spacing: -0.02em;
+}
+
+.brandText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.brandName {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.brandSub {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ---------------- 桌面侧边栏 ---------------- */
+
+.sider {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.siderMenu {
+  border-inline-end: none !important;
+}
+
+/* ---------------- 顶栏 ---------------- */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky, 10);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--layout-header-height);
+  padding: 0 var(--space-lg);
+  background: var(--neutral-bg-container);
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.headerTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.userTrigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background 0.2s ease;
+}
+
+.userTrigger:hover {
+  background: var(--neutral-bg-hover);
+}
+
+.userName {
+  max-width: 120px;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content {
+  padding: var(--space-md) var(--space-lg) var(--space-lg);
+}
+
+/* ---------------- 移动端 ---------------- */
+
+.mobileHeader {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky, 10);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(var(--layout-header-height) + var(--safe-top));
+  padding: var(--safe-top) 12px 0;
+  background: var(--neutral-bg-container);
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.mobileHeaderTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobileIconBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+  color: var(--neutral-text);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
+}
+
+.mobileIconBtn:active {
+  background: var(--neutral-bg-hover);
+}
+
+.mobileContent {
+  /* 底部 tab 高度 + 安全区，避免最后一个卡片被遮挡 */
+  padding: 12px 12px calc(var(--layout-mobile-tab-height, 56px) + var(--safe-bottom) + 12px);
+  min-height: calc(100dvh - var(--layout-header-height) - var(--safe-top));
+}
+
+.tabBar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--z-sticky, 10);
+  display: flex;
+  background: var(--neutral-bg-container);
+  border-top: 1px solid var(--neutral-border-secondary);
+  padding-bottom: var(--safe-bottom);
+}
+
+.tabItem {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: var(--layout-mobile-tab-height, 56px);
+  padding: 6px 0;
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+}
+
+.tabItemActive {
+  color: var(--brand-primary);
+}
+
+.tabIcon {
+  font-size: 19px;
+}
+
+.drawerMenu {
+  border-inline-end: none !important;
+}
+
+.drawerBrand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.drawerBrandName {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.drawerBrandSub {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+/* ---------------- 响应式 ---------------- */
+
+@media (max-width: 767px) {
+  .content {
+    padding: 12px 12px calc(12px + var(--safe-bottom));
+  }
+}

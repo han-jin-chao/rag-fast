@@ -1,0 +1,227 @@
+/**
+ * Token 计量与配额中台样式（桌面页 + 移动页共用）。
+ * 只引用 global.css 暴露的 CSS 变量，禁止硬编码色值。
+ */
+
+/* ---------------- 页面骨架 ---------------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* ---------------- 指标卡栅格：桌面 4 列，移动端纵向堆叠 ---------------- */
+
+.statGrid {
+  display: grid;
+  gap: var(--space-xs);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.statInline {
+  margin-left: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--neutral-text-secondary);
+}
+
+.statProgress {
+  width: 100%;
+  min-width: 120px;
+}
+
+/* ---------------- 状态标签行与说明文本 ---------------- */
+
+.tagRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.metaText {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+}
+
+/* ---------------- 表格内的用量进度 ---------------- */
+
+.usageRow {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: center;
+}
+
+.usageCount {
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usageBar {
+  flex: 1;
+  min-width: 88px;
+}
+
+/* ---------------- 全局用量清单：按场景 / 按用户 ---------------- */
+
+.usageGrid {
+  display: grid;
+  gap: var(--space-md);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.usageBlock {
+  min-width: 0;
+}
+
+.usageTitle {
+  margin-bottom: var(--space-xs);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.usageList {
+  overflow: hidden;
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-sm);
+}
+
+.usageItem {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 8px 12px;
+}
+
+.usageItem + .usageItem {
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.usageLabel {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--neutral-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usageValue {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--neutral-text-secondary);
+}
+
+.usageEmpty {
+  padding: 16px 12px;
+  font-size: 13px;
+  color: var(--neutral-text-tertiary);
+}
+
+/* ---------------- 图表 ---------------- */
+
+.chart {
+  width: 100%;
+  height: 260px;
+}
+
+/* ---------------- 工具条：选择用户 + 按钮 ---------------- */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.toolbarSelect {
+  width: 240px;
+}
+
+.formControl {
+  width: 100%;
+}
+
+/* ---------------- 移动端卡片 ---------------- */
+
+.cardHead {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.cardMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+}
+
+.cardProgress {
+  margin-top: 10px;
+}
+
+.cardActions {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+}
+
+.cardActions > * {
+  flex: 1;
+  min-height: 44px;
+}
+
+.recordGrid {
+  display: grid;
+  gap: 6px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 10px;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldValue {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--neutral-text);
+}
+
+/* ---------------- 移动端：单列堆叠，无横向滚动 ---------------- */
+
+@media (max-width: 767px) {
+  .page {
+    gap: 12px;
+  }
+
+  .statGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .usageGrid {
+    gap: 12px;
+    grid-template-columns: 1fr;
+  }
+
+  .chart {
+    height: 220px;
+  }
+
+  .toolbarSelect {
+    width: 100%;
+  }
+}

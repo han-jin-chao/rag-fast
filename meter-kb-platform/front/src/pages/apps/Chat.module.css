@@ -1,0 +1,619 @@
+/* 智能问答样式（桌面 + 移动共用，CSS Modules）——只用设计令牌变量，禁止硬编码色值 */
+
+/* ================= 桌面：左右分栏 ================= */
+
+.page {
+  display: flex;
+  height: calc(
+    100dvh - var(--layout-header-height) - var(--space-md) - var(--space-lg)
+  );
+  min-height: 480px;
+  overflow: hidden;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+/* 左侧会话列表 */
+.sider {
+  display: flex;
+  flex-direction: column;
+  width: var(--layout-sider-width);
+  min-width: var(--layout-sider-width);
+  background: var(--neutral-bg-hover);
+  border-right: 1px solid var(--neutral-border-secondary);
+}
+
+.siderHeader {
+  padding: var(--space-sm);
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.convList {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-xs);
+  overflow-y: auto;
+}
+
+.convItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background 0.2s ease;
+}
+
+.convItem:hover {
+  background: var(--neutral-border-secondary);
+}
+
+.convItemActive {
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+}
+
+.convIcon {
+  flex-shrink: 0;
+  color: var(--neutral-text-tertiary);
+}
+
+.convItemActive .convIcon {
+  color: var(--brand-primary);
+}
+
+.convTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.convEmpty {
+  margin-top: 40px;
+}
+
+/* 右侧聊天主区 */
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.headerTitle {
+  font-size: 15px;
+}
+
+.headerLabel {
+  font-size: 13px;
+}
+
+.headerLink {
+  padding: 0;
+}
+
+/* 消息区 */
+.messages {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 24px;
+  overflow-y: auto;
+  background: var(--neutral-bg-layout);
+}
+
+.loadingWrap {
+  padding-top: 80px;
+  text-align: center;
+}
+
+.emptyWrap {
+  margin-top: 80px;
+}
+
+/* 消息行 */
+.messageRow {
+  display: flex;
+  margin-bottom: var(--space-md);
+}
+
+.messageRowUser {
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.messageRowAssistant {
+  justify-content: flex-start;
+}
+
+.attachmentsRow {
+  margin-bottom: 4px;
+  text-align: right;
+}
+
+/* 用户气泡 */
+.bubbleUser {
+  max-width: 72%;
+  padding: 10px 14px;
+  color: var(--neutral-bg-container);
+  word-break: break-word;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  background: var(--brand-primary);
+  border-radius: 12px 12px 2px 12px;
+}
+
+/* 助手气泡 */
+.assistantWrap {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.bubbleAssistant {
+  max-width: 82%;
+  padding: 12px 16px;
+  word-break: break-word;
+  background: var(--neutral-bg-container);
+  border-radius: 12px 12px 12px 2px;
+  box-shadow: var(--shadow-card);
+}
+
+.tools {
+  max-width: 82%;
+  margin-bottom: 8px;
+}
+
+.promoteRow {
+  margin-top: 6px;
+}
+
+.promoteBtn {
+  padding: 0;
+}
+
+.traceText {
+  font-size: 12px;
+}
+
+.tracePre {
+  max-height: 200px;
+  padding: 8px;
+  margin: 0;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-sm);
+}
+
+/* ================= Markdown 渲染 ================= */
+
+.markdown {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--neutral-text);
+}
+
+.markdown > *:first-child {
+  margin-top: 0;
+}
+
+.markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.markdown pre {
+  padding: 12px 16px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-bg-container);
+  background: var(--neutral-text);
+  border-radius: var(--radius-md);
+}
+
+.markdown code {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+.markdown :not(pre) > code {
+  padding: 2px 6px;
+  font-size: 13px;
+  color: var(--brand-primary-active);
+  background: var(--brand-primary-soft);
+  border-radius: var(--radius-sm);
+}
+
+.markdown table {
+  width: 100%;
+  margin: 8px 0;
+  border-collapse: collapse;
+}
+
+.markdown th,
+.markdown td {
+  padding: 6px 10px;
+  border: 1px solid var(--neutral-border);
+}
+
+.markdown th {
+  background: var(--neutral-bg-hover);
+}
+
+.markdown blockquote {
+  padding: 4px 12px;
+  margin: 8px 0;
+  color: var(--neutral-text-secondary);
+  background: var(--neutral-bg-hover);
+  border-left: 4px solid var(--brand-primary);
+}
+
+.fileLink {
+  color: var(--brand-primary);
+  cursor: pointer;
+}
+
+.fileLink:hover {
+  color: var(--brand-primary-hover);
+  text-decoration: underline;
+}
+
+/* 空会话引导：建议问题平铺，点一下填进输入框 */
+.suggests {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+  padding: 0 16px;
+  margin-top: 16px;
+}
+
+.suggestBtn {
+  height: auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+  border-radius: var(--radius-md);
+}
+
+/* 代码块：外层容器承载右上角「复制」按钮（代码块本身仍可横向滚动） */
+.codeBlock {
+  position: relative;
+}
+
+.codeCopy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  background: var(--neutral-bg-container);
+  border-radius: var(--radius-sm);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.codeBlock:hover .codeCopy,
+.codeCopy:focus-visible {
+  opacity: 1;
+}
+
+/* 回答操作条：复制 / 重新生成 */
+.answerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.answerActionBtn {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.answerActionBtn:hover {
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+}
+
+/* 流式输出光标 */
+.streamingCursor::after {
+  content: '▍';
+  color: var(--brand-primary);
+  animation: chat-blink 1s step-start infinite;
+}
+
+@keyframes chat-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ================= 输入区 ================= */
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 20px;
+  background: var(--neutral-bg-container);
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.composerAttachments {
+  margin-bottom: 4px;
+}
+
+.composerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ================= 弹窗 ================= */
+
+.previewFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.modalLoading {
+  padding: 48px;
+  text-align: center;
+}
+
+.previewAlert {
+  margin-bottom: 12px;
+}
+
+.previewPre {
+  max-height: 60vh;
+  padding: 16px;
+  margin: 0;
+  overflow: auto;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', 'Microsoft YaHei', monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-md);
+}
+
+.promoteForm {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.promoteInput {
+  margin-top: 4px;
+}
+
+/* ================= 移动端：全屏对话流 ================= */
+
+.mobilePage {
+  display: flex;
+  flex-direction: column;
+  /* 视口高度减去壳层（顶栏 + 底部 tab + 安全区 + 内容内边距），让对话占满一屏 */
+  height: calc(
+    100dvh - var(--layout-header-height) - var(--safe-top) - 12px -
+      var(--layout-mobile-tab-height, 56px) - var(--safe-bottom) - 12px
+  );
+  overflow: hidden;
+}
+
+.mobileToolbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.mobileIconBtn {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+}
+
+.mobileTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+}
+
+.mobileMessages {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
+  background: var(--neutral-bg-layout);
+  border-radius: var(--radius-md);
+}
+
+.mobileMessages .messageRow {
+  margin-bottom: 12px;
+}
+
+/* 移动端单列气泡：助手占满整行，用户气泡留出留白（占比过大反而难扫读） */
+.mobileMessages .bubbleAssistant,
+.mobileMessages .assistantWrap,
+.mobileMessages .tools {
+  max-width: 100%;
+}
+
+.mobileMessages .bubbleUser {
+  max-width: 86%;
+}
+
+.mobileMessages .bubbleAssistant {
+  border-radius: 12px;
+}
+
+.mobileComposer {
+  flex-shrink: 0;
+  padding: 8px 0 calc(8px + var(--safe-bottom));
+  background: transparent;
+  border-top: none;
+}
+
+/* 移动端触控目标 ≥44px */
+.mobileComposer button {
+  min-height: 44px;
+}
+
+.mobileSettings {
+  padding-top: var(--space-md);
+  margin-top: var(--space-md);
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.settingsTitle {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settingsBody {
+  width: 100%;
+  margin-top: 12px;
+}
+
+@media (max-width: 767px) {
+  .convItem {
+    min-height: 56px;
+  }
+
+  .header {
+    flex-wrap: wrap;
+  }
+}
+
+/* ==================== 移动端对话体验补强 ==================== */
+
+/* 消息区外层：承载「回到最新」浮层，本身不滚动 */
+.mobileMessagesWrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mobileMessagesWrap .mobileMessages {
+  flex: 1;
+}
+
+/* 回到最新：只在用户上滑离开底部时出现 */
+.jumpLatest {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  z-index: 5;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 17px;
+  box-shadow: var(--shadow-card-hover);
+}
+
+/* 移动端：没有 hover，代码复制按钮常显 */
+@media (max-width: 767px) {
+  .codeCopy {
+    opacity: 1;
+  }
+}
+
+/* 代码块 / 表格在手机上独立横向滚动，不撑破气泡 */
+.mobileMessages :global(.markdown pre),
+.mobileMessages :global(.markdown table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mobileMessages :global(.markdown pre code) {
+  white-space: pre;
+  font-size: 12px;
+}
+
+/* 图片不撑破气泡 */
+.mobileMessages :global(.markdown img) {
+  max-width: 100%;
+  height: auto;
+}
+
+/* 工具调用轨迹默认限高，避免长轨迹把答案顶到屏幕外 */
+.mobileMessages .tracePre {
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+/* 回答下方操作按钮换行，不挤出屏幕 */
+.mobileMessages .promoteRow {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 顶部工具条：分段控件不挤标题，字号收一档 */
+.mobileToolbar :global(.ant-segmented) {
+  flex-shrink: 0;
+}
+
+.mobileToolbar :global(.ant-segmented-item-label) {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 28px;
+}
+
+/* 输入框：手机键盘弹出时保持可见（dvh 已随视口收缩） */
+.mobileComposer :global(.ant-input) {
+  font-size: 16px; /* ≥16px 避免 iOS 聚焦时自动放大页面 */
+}
+
+/* 移动端输入区：单行「附件图标 + 圆角输入框 + 主操作」
+   依据调研：手机输入区只保留一个主操作，其余动作收成图标，避免排成工具栏 */
+.composerMobileRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+
+.composerMobileRow :global(.ant-input) {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border-radius: 20px;
+}
+
+.composerMobileRow .composerIconBtn {
+  flex-shrink: 0;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 22px;
+}

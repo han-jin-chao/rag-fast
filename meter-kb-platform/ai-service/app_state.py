@@ -30,6 +30,8 @@ class AppState:
         self._skill_agents_guard = threading.Lock()
         self.memory: MemoryStore | None = None
         self.checkpointer = None
+        # 跨会话画像 / 长期事实存储（按 user_id 维度；初始化失败为 None，问答自动跳过注入）
+        self.profile_store = None
         self._exit_stack = ExitStack()
         # 入库任务状态：BackgroundTasks 异步执行，/ingest/status 轮询读这里
         self.ingest_lock = threading.Lock()
@@ -40,6 +42,8 @@ class AppState:
         # 后台摘要压缩跟踪：thread_id → 完成事件，避免与下一轮问答竞争 checkpointer
         self._compaction_events: dict[str, threading.Event] = {}
         self._compaction_guard = threading.Lock()
+        # 后台画像抽取跟踪：thread_id → 完成事件，避免与下一轮问答竞争
+        self._profile_events: dict[str, threading.Event] = {}
 
     async def startup(self, project_root: Path) -> None:
         # Token 计量：建库 + 起后台落库线程（失败不影响主流程）
@@ -54,6 +58,18 @@ class AppState:
         self.checkpointer, self.memory = self._exit_stack.enter_context(
             open_checkpointer_and_memory()
         )
+        # 跨会话画像 / 事实存储：失败只记日志，问答侧自动跳过注入（不影响主流程）
+        try:
+            from meter_kb.memory.runtime import open_profile_store
+
+            self.profile_store = open_profile_store()
+            print(
+                f"  [记忆] 跨会话画像已启用：{type(self.profile_store).__name__}",
+                flush=True,
+            )
+        except Exception as exc:
+            self.profile_store = None
+            print(f"  [记忆] 跨会话画像未启用（{exc}），问答跳过注入", flush=True)
         # 接入 MCP：拉取远程规则工具；失败则 mcp_tools 为空，Agent 回退本地实现
         self.mcp = MCPManager()
         self.mcp_tools = await self.mcp.connect()
@@ -162,6 +178,58 @@ class AppState:
                 event.set()
 
         threading.Thread(target=_run, daemon=True, name=f"compact-{thread_id}").start()
+
+    def schedule_profile(self, thread_id: str, user_id: str) -> None:
+        """后台抽取跨会话画像 / 长期事实，不阻塞 SSE 的 done 事件。
+
+        触发条件：画像开关打开 + 存储就绪 + user_id 可用 + 归档轮数达阈值。
+        任何异常只打日志，绝不影响已完成的回答。
+        """
+        store = self.profile_store
+        if store is None:
+            return
+        try:
+            from meter_kb.config import MEMORY_ENHANCE
+
+            if not MEMORY_ENHANCE.get("profile_enabled", False):
+                return
+            min_turns = int(MEMORY_ENHANCE.get("profile_extract_min_turns", 4))
+        except Exception:
+            return
+        if not user_id or user_id == "anonymous":
+            return
+        with self._compaction_guard:
+            if thread_id in self._profile_events:
+                return  # 该会话已有抽取在跑，跳过
+            event = threading.Event()
+            self._profile_events[thread_id] = event
+
+        def _run() -> None:
+            try:
+                rows = self.memory.list_archive(thread_id) if self.memory else []
+                # 一轮 = user + assistant 两条；未达阈值先攒着，省 LLM 调用
+                if len(rows) < max(2, min_turns * 2):
+                    return
+                text = "\n".join(
+                    f"{r.get('role', '')}: {r.get('content', '')}"
+                    for r in rows[-12:]
+                    if isinstance(r, dict) and str(r.get("content") or "").strip()
+                )
+                from meter_kb.memory.profile_extract import extract_profile_items
+
+                items = extract_profile_items(text)
+                for kind, content in items:
+                    store.add(user_id, kind, content)
+                if items:
+                    print(f"  [画像] {user_id} 新增 {len(items)} 条", flush=True)
+            except Exception as exc:
+                print(f"  [画像抽取失败，不影响回答] {exc}", flush=True)
+            finally:
+                with self._compaction_guard:
+                    self._profile_events.pop(thread_id, None)
+                event.set()
+
+        threading.Thread(target=_run, daemon=True, name=f"profile-{thread_id}").start()
 
 
 state = AppState()

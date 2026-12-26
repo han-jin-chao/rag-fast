@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sqlite3
 import threading
 from dataclasses import asdict, dataclass, field
@@ -364,6 +365,123 @@ def list_sales_logs() -> list[dict]:
     return [s.to_dict() for s in SALES_LOGS.values()]
 
 
+# --------------------------------------------------------------------------- #
+# 结构化检索：硬约束先过滤、软意图再排序（filter-then-score）
+# --------------------------------------------------------------------------- #
+# 结构化字段（价格 / 库存 / 资质 / 参数）是确定性的，绝不该交给向量相似度去猜；
+# 语义只负责「客户到底想找什么」这一层，两者叠加顺序是「先过滤后打分」。
+_SPEC_TOKEN_SPLIT = re.compile(r"[\s，,、/;；]+")
+
+
+def _normalize(text: str) -> str:
+    """统一大小写与全角空格，便于包含匹配。"""
+    return str(text or "").replace("\u3000", " ").strip().lower()
+
+
+def _spec_hits(specs: dict, filters: dict | None) -> tuple[bool, list[str]]:
+    """按 {参数名: 关键词} 校验商品参数：每项都要在对应参数值里出现。
+
+    参数名大小写不敏感；关键词支持多词（用空格/逗号分隔）全部命中。
+    """
+    if not filters:
+        return True, []
+    reasons: list[str] = []
+    for key, want in filters.items():
+        value = ""
+        for name, raw in (specs or {}).items():
+            if _normalize(name) == _normalize(key):
+                value = _normalize(raw)
+                break
+        if not value:
+            return False, []
+        for token in _SPEC_TOKEN_SPLIT.split(_normalize(want)):
+            if token and token not in value:
+                return False, []
+        reasons.append(f"{key}={want}")
+    return True, reasons
+
+
+def search_products(
+    query: str = "",
+    *,
+    category: str | None = None,
+    price_min: float | None = None,
+    price_max: float | None = None,
+    min_stock: int = 0,
+    certs: list[str] | None = None,
+    specs: dict | None = None,
+    limit: int = 5,
+) -> list[dict]:
+    """按「硬约束 + 关键词」检索商品，返回按相关度降序的字典列表。
+
+    与向量检索的区别：价格 / 库存 / 资质 / 参数是确定性条件，先过滤再打分，
+    不会出现「语义相近但超预算 / 没资质」的推荐；关键词只影响同一批候选的排序。
+
+    :param query: 自然语言或型号关键词（可空，空则按约束列出候选）
+    :param category: 类目包含匹配（如「三相」）
+    :param price_min / price_max: 价格区间（含端点）
+    :param min_stock: 最小库存
+    :param certs: 必须具备的资质（全部满足才算命中）
+    :param specs: 参数约束，如 {"准确度": "0.5S", "通信": "4G"}
+    :param limit: 返回条数上限
+    """
+    _ensure_ready()
+    size = max(0, int(limit or 0))
+    if size == 0:
+        return []
+
+    must_certs = [_normalize(c) for c in (certs or []) if _normalize(c)]
+    tokens = [t for t in _SPEC_TOKEN_SPLIT.split(_normalize(query)) if t]
+
+    candidates: list[tuple[float, list[str], Product]] = []
+    for product in PRODUCTS.values():
+        if category and _normalize(category) not in _normalize(product.category):
+            continue
+        if price_min is not None and product.price < float(price_min):
+            continue
+        if price_max is not None and product.price > float(price_max):
+            continue
+        if product.stock < int(min_stock or 0):
+            continue
+        product_certs = [_normalize(c) for c in product.certs]
+        missing = [c for c in must_certs if not any(c in pc for pc in product_certs)]
+        if missing:
+            continue
+        spec_ok, spec_reasons = _spec_hits(product.specs, specs)
+        if not spec_ok:
+            continue
+
+        # 软意图排序：型号精确命中权重最高，其次类目 / 参数 / 资质
+        score = 0.0
+        reasons = list(spec_reasons)
+        model = _normalize(product.model)
+        if tokens and tokens[0] == model:
+            score += 10.0
+            reasons.append(f"型号精确命中 {product.model}")
+        elif tokens and any(t in model for t in tokens):
+            score += 5.0
+            reasons.append(f"型号匹配 {product.model}")
+        haystack = " ".join(
+            [
+                _normalize(product.category),
+                _normalize(" ".join(str(v) for v in (product.specs or {}).values())),
+                " ".join(product_certs),
+            ]
+        )
+        for token in tokens:
+            if token in haystack and token not in model:
+                score += 2.0
+                reasons.append(f"关键词 {token}")
+        candidates.append((score, reasons, product))
+
+    # 同分按价格升序：预算敏感场景里「便宜且满足」优先
+    candidates.sort(key=lambda item: (-item[0], item[2].price))
+    return [
+        {**product.to_dict(), "score": round(score, 2), "match_reasons": reasons}
+        for score, reasons, product in candidates[:size]
+    ]
+
+
 __all__ = [
     "Product",
     "Material",
@@ -378,4 +496,5 @@ __all__ = [
     "query_product",
     "search_material",
     "list_sales_logs",
+    "search_products",
 ]

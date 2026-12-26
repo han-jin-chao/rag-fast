@@ -1,0 +1,157 @@
+/* 质量门禁看板样式（桌面 + 移动共用，仅引用 global.css 暴露的设计令牌变量） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* 桌面指标卡：4 列 */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+
+@media (max-width: 1199px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 图表 / 区块两列区（桌面并排） */
+.chartGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+@media (max-width: 991px) {
+  .chartGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.titleWithIcon {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* 图表主体高度（ChartCard 已提供最小高度兜底） */
+.chart {
+  width: 100%;
+  height: 280px;
+}
+
+/* ---------------- 测试通过率 / 套件分布 ---------------- */
+
+.progressBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.suiteList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.suiteItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.suiteHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.suiteName {
+  overflow: hidden;
+  color: var(--neutral-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suiteCount {
+  flex: none;
+  color: var(--neutral-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- 移动端 ---------------- */
+
+.mobilePage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 刷新按钮：触控高度 ≥44px（WCAG 2.5.5） */
+.refreshBtn {
+  min-height: 44px;
+}
+
+/* 移动端指标卡纵向堆叠 */
+.kpiStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.cardList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.infoCard {
+  padding: 12px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+}
+
+.infoHeader {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.infoTitle {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.infoFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+
+.infoField {
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldValue {
+  font-size: 13px;
+  color: var(--neutral-text);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}

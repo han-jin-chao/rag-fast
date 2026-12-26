@@ -1,0 +1,17 @@
+{
+  "products": 600,
+  "queries": 40,
+  "k": 5,
+  "baseline": {
+    "constraint_satisfaction": 0.615,
+    "coverage": 0.615,
+    "p50_ms": 0.493,
+    "returned": 200
+  },
+  "filtered": {
+    "constraint_satisfaction": 1.0,
+    "coverage": 1.0,
+    "p50_ms": 0.02,
+    "returned": 70
+  }
+}

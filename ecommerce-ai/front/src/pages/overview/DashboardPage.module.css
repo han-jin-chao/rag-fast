@@ -1,0 +1,82 @@
+/* 仪表盘（桌面）布局 */
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.mainGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.stack {
+  margin-top: var(--space-md);
+}
+
+.chartEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+}
+
+.healthAlert {
+  margin-bottom: var(--space-sm);
+}
+
+.mcpList {
+  display: flex;
+  flex-direction: column;
+}
+
+.mcpItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.mcpItem:last-child {
+  border-bottom: none;
+}
+
+.mcpInfo {
+  min-width: 0;
+}
+
+.mcpName {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--neutral-text);
+}
+
+.mcpDesc {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+@media (max-width: 1199px) {
+  .kpiGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 991px) {
+  .mainGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-sm);
+  }
+}

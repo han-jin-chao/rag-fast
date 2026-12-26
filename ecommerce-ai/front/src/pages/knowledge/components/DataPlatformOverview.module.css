@@ -1,0 +1,21 @@
+/* 数据中台 KPI 概览样式（仅引用 global.css 暴露的设计令牌变量） */
+
+.statGrid {
+  display: grid;
+  gap: var(--space-xs);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* 中等屏幕降到 3 列，避免卡片被压得过窄 */
+@media (max-width: 1199px) {
+  .statGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* 移动端：指标卡纵向堆叠 */
+@media (max-width: 767px) {
+  .statGrid {
+    grid-template-columns: 1fr;
+  }
+}

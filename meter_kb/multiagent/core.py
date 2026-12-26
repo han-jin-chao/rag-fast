@@ -478,25 +478,32 @@ async def researcher_node(state: AgentState) -> dict:
     task = state["task"]
 
     def _retrieve() -> list:
-        cfg = RETRIEVE_MODES[state["mode"]]
-        nodes = build_retriever(_res(state, "_index"), state["mode"]).retrieve(task)
+        # mode 归一：ChatRequest 允许 auto，但 RETRIEVE_MODES 只有 fast/deep。
+        # 直接把 auto 传进去会 KeyError → 检索节点异常 → 定稿只能写「知识库暂无相关依据」。
+        # 实测「DL/T 645 和 698 的区别」就是这么失败的（知识库其实有 03-DL645通信100问.md）。
+        retrieve_mode = state["mode"] if state["mode"] in RETRIEVE_MODES else "deep"
+        cfg = RETRIEVE_MODES[retrieve_mode]
+        nodes = build_retriever(_res(state, "_index"), retrieve_mode).retrieve(task)
         if cfg.use_rerank:
             nodes = rerank_documents(task, nodes, cfg.rerank_top_k)
-        else:
-            nodes = nodes[: cfg.rerank_top_k or cfg.retrieve_top_k]
+        nodes = nodes[: cfg.context_k]
         return nodes
 
-    kb_nodes, web_hits = await asyncio.gather(
-        asyncio.to_thread(_retrieve),
-        _web_search(task),
-        return_exceptions=True,
-    )
+    # 取证顺序：先知识库，命中就不再联网。
+    # 实测对比类问题（DL/T 645 vs 698）会并行发起联网，抓回一堆仿冒站点
+    # （cn-dlsite.com 之类）并污染定稿；域内问题应当只用知识库，只有知识库空了才联网兜底。
+    kb_nodes = await asyncio.to_thread(_retrieve)
     if isinstance(kb_nodes, Exception):
         _emit(state, "error", "researcher", f"知识库检索异常：{kb_nodes}")
         kb_nodes = []
-    if isinstance(web_hits, Exception):
-        _emit(state, "warn", "researcher", f"联网搜索不可用：{web_hits}")
-        web_hits = []
+
+    web_hits: list[dict] = []
+    if not kb_nodes:
+        _emit(state, "warn", "researcher", "知识库无命中，回退联网搜索")
+        try:
+            web_hits = await _web_search(task)
+        except Exception as exc:  # noqa: BLE001 联网失败不阻断主链路
+            _emit(state, "warn", "researcher", f"联网搜索不可用：{exc}")
 
     evidence = []
     lines: list[str] = []

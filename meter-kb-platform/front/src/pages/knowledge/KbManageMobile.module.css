@@ -1,0 +1,89 @@
+/* 知识库（移动端）页面样式（CSS Modules，仅引用设计令牌变量） */
+
+/* 区块之间的纵向节奏 */
+.sectionGap {
+  margin-bottom: var(--space-md);
+}
+
+/* 卡片列表（移动端文件卡） */
+.cardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.cardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.cardMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.cardFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldValue {
+  font-size: 13px;
+  color: var(--neutral-text);
+}
+
+/* KPI 网格（移动端两列） */
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+
+/* 危险操作面板 */
+.dangerPanel {
+  grid-column: 1 / -1;
+  padding: var(--space-sm) 12px;
+  background: var(--semantic-error-soft);
+  border: 1px solid var(--semantic-error-soft);
+  border-radius: var(--radius-lg);
+}
+
+.dangerTitle {
+  font-weight: 600;
+  color: var(--semantic-error);
+}
+
+.dangerActions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.pendingActive {
+  color: var(--semantic-warning);
+}
+
+/* 状态筛选下拉宽度 */
+.filterSelect {
+  width: 100%;
+}
+
+/* 上传抽屉表单 */
+.drawerBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}

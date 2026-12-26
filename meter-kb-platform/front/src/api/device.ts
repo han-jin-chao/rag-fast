@@ -1,4 +1,4 @@
-import request, { http } from './request';
+import request, { http } from '../lib/http';
 
 /** 设备协议 */
 export interface DeviceProtocol {
@@ -237,4 +237,6 @@ export const deviceApi = {
   run: (id: number) => http.get<DeviceTestRun>(`/api/device/runs/${id}`),
   runSteps: (id: number) => http.get<DeviceStepResult[]>(`/api/device/runs/${id}/steps`),
   stopRun: (id: number) => http.post<void>(`/api/device/runs/${id}/stop`),
+  /** 断点续跑：从已完成步骤之后继续 */
+  resumeRun: (id: number) => http.post<DeviceTestRun>(`/api/device/runs/${id}/resume`),
 };

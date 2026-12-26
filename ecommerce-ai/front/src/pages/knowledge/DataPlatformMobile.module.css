@@ -1,0 +1,34 @@
+/* 数据中台移动页样式（仅引用 global.css 暴露的设计令牌变量） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tabs {
+  min-width: 0;
+}
+
+.tabs :global(.ant-tabs-nav) {
+  margin-bottom: 0;
+}
+
+/* 标签内容区留白，替代 Tabs 默认的 nav 下边距 */
+.tabs :global(.ant-tabs-tabpane) {
+  padding-top: 12px;
+}
+
+/* 移动端触控目标 ≥44px（WCAG 2.5.5 AAA） */
+.tabs :global(.ant-tabs-tab) {
+  min-height: 44px;
+}
+
+.tabs :global(.ant-btn) {
+  min-height: 44px;
+}
+
+.tabs :global(.ant-input),
+.tabs :global(.ant-input-affix-wrapper) {
+  min-height: 44px;
+}

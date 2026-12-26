@@ -1,0 +1,141 @@
+/* 设备通讯工作台：通用子组件样式（CSS Modules）——只用设计令牌变量，禁止硬编码色值 */
+
+/* ---------------- 表单字段 ---------------- */
+
+.fieldLabel {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.fieldGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.control {
+  width: 100%;
+}
+
+.hintText {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+/* ---------------- 十六进制报文块 ---------------- */
+
+.hexWrap {
+  position: relative;
+}
+
+.hexTitle {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.hexBlock {
+  padding: 10px 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--neutral-bg-container);
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--neutral-text);
+  border-radius: var(--radius-md);
+}
+
+.hexCopy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+.hexCopyWithTitle {
+  top: 26px;
+}
+
+/* ---------------- 诊断列表 ---------------- */
+
+.diagList {
+  padding-left: 18px;
+  margin: 0;
+  line-height: 1.9;
+}
+
+.diagError {
+  color: var(--semantic-error);
+}
+
+.diagWarning {
+  color: var(--semantic-warning);
+}
+
+.diagOk {
+  color: var(--semantic-success);
+}
+
+/* ---------------- 移动端横向滚动分段控件 ---------------- */
+
+.scrollTabs {
+  display: flex;
+  gap: var(--space-xs);
+  padding-bottom: 4px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.scrollTabs::-webkit-scrollbar {
+  display: none;
+}
+
+.scrollTab {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 var(--space-md);
+  font-size: 14px;
+  color: var(--neutral-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--radius-pill, 999px);
+}
+
+.scrollTabActive {
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+  border-color: var(--brand-primary-border);
+}
+
+/* ---------------- 响应式：表单单列 ---------------- */
+
+@media (max-width: 767px) {
+  .fieldGrid,
+  .fieldGrid3 {
+    grid-template-columns: 1fr;
+  }
+
+  .fieldLabel {
+    font-size: 13px;
+  }
+
+  /* 移动端触控目标 ≥44px */
+  .control input,
+  .control textarea {
+    min-height: 44px;
+  }
+}

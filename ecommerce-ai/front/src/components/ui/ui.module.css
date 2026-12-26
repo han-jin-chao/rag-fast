@@ -1,0 +1,480 @@
+/* 通用 UI 组件样式（CSS Modules，按组件作用域生效） */
+
+/* ---------------- PageContainer ---------------- */
+
+.pageHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.pageHeaderMain {
+  min-width: 0;
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--neutral-text);
+  letter-spacing: -0.01em;
+}
+
+.pageDescription {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+}
+
+.pageExtra {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.pageBreadcrumb {
+  margin-bottom: var(--space-xs);
+}
+
+/* ---------------- SectionCard ---------------- */
+
+.card {
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-md) 20px;
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.cardTitleWrap {
+  min-width: 0;
+}
+
+.cardTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.cardDescription {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.cardExtra {
+  flex-shrink: 0;
+}
+
+.cardBody {
+  padding: 20px;
+}
+
+.cardBodyFlush {
+  padding: 0;
+}
+
+/* ---------------- StatCard ---------------- */
+
+.statCard {
+  position: relative;
+  padding: var(--space-md) 20px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.statCard:hover {
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-1px);
+}
+
+.statLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+}
+
+.statValue {
+  margin-top: 8px;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--neutral-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.statUnit {
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--neutral-text-tertiary);
+}
+
+.statFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.statIcon {
+  position: absolute;
+  top: var(--space-md);
+  right: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+  border-radius: var(--radius-md);
+}
+
+/* ---------------- StatusTag ---------------- */
+
+.statusTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 22px;
+  white-space: nowrap;
+  border-radius: var(--radius-pill, 999px);
+}
+
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.statusSuccess {
+  color: var(--semantic-success);
+  background: var(--semantic-success-soft);
+}
+
+.statusSuccess .statusDot {
+  background: var(--semantic-success);
+}
+
+.statusWarning {
+  color: var(--semantic-warning);
+  background: var(--semantic-warning-soft);
+}
+
+.statusWarning .statusDot {
+  background: var(--semantic-warning);
+}
+
+.statusError {
+  color: var(--semantic-error);
+  background: var(--semantic-error-soft);
+}
+
+.statusError .statusDot {
+  background: var(--semantic-error);
+}
+
+.statusInfo {
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+}
+
+.statusInfo .statusDot {
+  background: var(--brand-primary);
+}
+
+.statusNeutral {
+  color: var(--neutral-text-secondary);
+  background: var(--neutral-bg-hover);
+}
+
+.statusNeutral .statusDot {
+  background: var(--neutral-text-tertiary);
+}
+
+/* ---------------- FilterBar ---------------- */
+
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.filterItem {
+  min-width: 160px;
+}
+
+.filterActions {
+  display: flex;
+  gap: var(--space-xs);
+  margin-left: auto;
+}
+
+.filterMobileTrigger {
+  display: none;
+}
+
+/* ---------------- DataTable ---------------- */
+
+.tableWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.tableEmpty {
+  padding: var(--space-xxl) var(--space-md);
+}
+
+.selectionBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 8px 16px;
+  margin-bottom: var(--space-sm);
+  font-size: 13px;
+  background: var(--brand-primary-soft);
+  border-radius: var(--radius-md);
+}
+
+.selectionCount {
+  font-weight: 600;
+  color: var(--brand-primary);
+}
+
+/* ---------------- MobileCardList ---------------- */
+
+.mobileList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.mobileCard {
+  padding: 12px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.mobileCard:active {
+  background: var(--neutral-bg-hover);
+}
+
+.mobileCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.mobileCardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.mobileCardMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.mobileCardFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+
+.mobileFieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.mobileFieldValue {
+  font-size: 13px;
+  color: var(--neutral-text);
+}
+
+.mobileCardFooter {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+/* ---------------- EmptyState ---------------- */
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-xxl) var(--space-md);
+  text-align: center;
+}
+
+.emptyIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--space-md);
+  font-size: 24px;
+  color: var(--neutral-text-tertiary);
+  background: var(--neutral-bg-hover);
+  border-radius: 50%;
+}
+
+.emptyTitle {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--neutral-text);
+}
+
+.emptyDescription {
+  max-width: 320px;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+}
+
+.emptyAction {
+  margin-top: var(--space-md);
+}
+
+/* ---------------- ChartCard ---------------- */
+
+.chartHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-md);
+}
+
+.chartTitle {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.chartToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chartBody {
+  min-height: 240px;
+}
+
+/* ---------------- 响应式 ---------------- */
+
+@media (max-width: 767px) {
+  .pageHeader {
+    flex-direction: column;
+    gap: var(--space-sm);
+    margin-bottom: 12px;
+  }
+
+  .pageTitle {
+    font-size: 18px;
+  }
+
+  .pageExtra {
+    width: 100%;
+  }
+
+  .pageExtra > * {
+    flex: 1;
+  }
+
+  .cardHeader {
+    padding: 12px;
+  }
+
+  .cardBody {
+    padding: 12px;
+  }
+
+  .statCard {
+    padding: 12px;
+  }
+
+  .statValue {
+    font-size: 22px;
+  }
+
+  .statIcon {
+    display: none;
+  }
+
+  /* 移动端筛选收进抽屉，触发按钮占满一行 */
+  .filterBar {
+    display: none;
+  }
+
+  .filterMobileTrigger {
+    display: block;
+    width: 100%;
+  }
+
+  .filterActions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .filterActions > * {
+    flex: 1;
+  }
+
+  .filterDrawerBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+  }
+
+  .filterDrawerFooter {
+    display: flex;
+    gap: var(--space-xs);
+    padding: 12px;
+    padding-bottom: calc(12px + var(--safe-bottom));
+    border-top: 1px solid var(--neutral-border-secondary);
+  }
+
+  .filterDrawerFooter > * {
+    flex: 1;
+  }
+}

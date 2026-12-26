@@ -5,6 +5,8 @@ web_search 工具执行前读取该标记，域内问题禁止联网（强制走
 本模块只做判定，不持有状态。
 """
 
+import re
+
 DOMAIN_KEYWORDS = [
     "电表",
     "电能表",
@@ -79,12 +81,39 @@ GENERIC_PREFIXES = (
     "你能做什么",
 )
 
+# 电表型号代号：DDZY608 / DTZ1352 / DTSD341 等（d 开头 + 1~5 位字母 + 3 位以上数字）。
+# 用户常直接问「DTZ1352 的额定电压」，不含任何 DOMAIN_KEYWORDS 字样，
+# 实测被判为域外并转联网检索（SearXNG），本条规则用于把型号提问拉回知识库。
+MODEL_PATTERN = re.compile(r"d[a-z]{1,5}[-_]?\d{3,}", re.IGNORECASE)
+
+# 电表参数词：与型号一起出现时同样属于专业域。
+DOMAIN_PARAM_KEYWORDS = [
+    "额定电压",
+    "额定电流",
+    "参比电压",
+    "参比电流",
+    "启动电流",
+    "基本电流",
+    "最大电流",
+    "准确度等级",
+    "脉冲常数",
+    "电压规格",
+    "电流规格",
+    "接线方式",
+    "通信地址",
+    "波特率",
+]
+
 
 def is_meter_domain(question: str) -> bool:
-    """粗判问题是否属于电表专业域：命中专业词即域内，命中通用前缀即域外。"""
+    """粗判问题是否属于电表专业域：命中专业词 / 参数词 / 型号即域内，通用前缀即域外。"""
     q = (question or "").strip().lower()
     if not q:
         return False
     if any(q.startswith(p) for p in GENERIC_PREFIXES):
         return False
-    return any(k in q for k in DOMAIN_KEYWORDS)
+    if any(k in q for k in DOMAIN_KEYWORDS):
+        return True
+    if any(k in q for k in DOMAIN_PARAM_KEYWORDS):
+        return True
+    return MODEL_PATTERN.search(q) is not None

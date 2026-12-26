@@ -1,0 +1,29 @@
+/* 评测方案区块 */
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* 移动端卡片 */
+.cardHead {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.cardMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  overflow-wrap: anywhere;
+}

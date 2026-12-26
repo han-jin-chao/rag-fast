@@ -1,0 +1,50 @@
+/* 质量门禁看板（桌面）布局 */
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.chartRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.chartEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 280px;
+}
+
+.loading {
+  padding: var(--space-xl);
+  text-align: center;
+  color: var(--neutral-text-tertiary);
+}
+
+.progressNote {
+  margin-top: var(--space-sm);
+  font-size: 13px;
+  text-align: center;
+  color: var(--neutral-text-secondary);
+}
+
+.tableSection {
+  margin-top: var(--space-md);
+}
+
+@media (max-width: 1199px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 991px) {
+  .chartRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

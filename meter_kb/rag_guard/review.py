@@ -18,6 +18,10 @@ import hashlib
 import re
 from pathlib import Path
 
+# 可直接按文本审核的格式；docx/pdf/xlsx/pptx 需先解析（pypdf / python-docx /
+# openpyxl），本模块保持纯标准库、不引入这些依赖，按文本硬读只会得到乱码。
+TEXT_REVIEW_EXTS = {".md", ".txt", ".csv"}
+
 # 敏感信息正则
 _SENSITIVE_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("手机号", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
@@ -173,9 +177,8 @@ def review_document(file_name: str, text: str) -> dict:
     }
 
 
-def _read_text(path: Path) -> str:
-    """读文本：优先 UTF-8，失败退 GBK，再退 latin-1。"""
-    data = path.read_bytes()
+def _decode_text(data: bytes) -> str:
+    """字节 → 文本：优先 UTF-8，失败退 GBK，再退 latin-1。"""
     for enc in ("utf-8-sig", "utf-8", "gbk", "latin-1"):
         try:
             return data.decode(enc)
@@ -184,20 +187,43 @@ def _read_text(path: Path) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def review_corpus(docs_dir) -> dict:
-    """审核整个知识库目录，返回 {total, passed, warned, rejected, items}。"""
+def _looks_binary(data: bytes) -> bool:
+    """含 NUL 字节即视为二进制（任何文本编码都不会出现 0x00）。
+
+    docx/xlsx/pptx 本质是 zip，同样含 NUL，靠这条也能挡住「当文本读成乱码」。
+    """
+    return b"\x00" in data
+
+
+def review_corpus(docs_dir, text_exts=None) -> dict:
+    """审核整个知识库目录，返回 {total, passed, warned, rejected, items, skipped}。
+
+    默认只审「可直接按文本读取」的格式（``TEXT_REVIEW_EXTS``）。docx/pdf/xlsx/pptx
+    需要先解析（pypdf / python-docx / openpyxl），本模块刻意保持纯标准库、不引入
+    这些依赖；把它们按文本硬读只会得到乱码，会被误判成「乱码 / 低质」，污染结论。
+    被跳过的文件记进 ``skipped``，报告里可见，不静默。
+    """
     root = Path(docs_dir)
+    exts = {ext.lower() for ext in (text_exts or TEXT_REVIEW_EXTS)}
     items: list[dict] = []
+    skipped: list[str] = []
     if root.is_dir():
         for path in sorted(root.rglob("*")):
             if not path.is_file():
                 continue
-            try:
-                text = _read_text(path)
-            except OSError:
-                continue
             rel = path.relative_to(root).as_posix()
-            items.append(review_document(rel, text))
+            if path.suffix.lower() not in exts:
+                skipped.append(rel)
+                continue
+            try:
+                data = path.read_bytes()
+            except OSError:
+                skipped.append(rel)
+                continue
+            if _looks_binary(data):
+                skipped.append(rel)
+                continue
+            items.append(review_document(rel, _decode_text(data)))
 
     passed = sum(1 for i in items if i["verdict"] == "pass")
     warned = sum(1 for i in items if i["verdict"] == "warn")
@@ -208,6 +234,7 @@ def review_corpus(docs_dir) -> dict:
         "warned": warned,
         "rejected": rejected,
         "items": items,
+        "skipped": skipped,
     }
 
 
@@ -221,6 +248,7 @@ def build_quality_report(docs_dir) -> str:
         f"- 通过（pass）：{summary['passed']}",
         f"- 告警（warn）：{summary['warned']}",
         f"- 拒绝（reject）：{summary['rejected']}",
+        f"- 跳过（非受支持类型）：{len(summary['skipped'])}",
         "",
         "## 明细",
         "",
@@ -237,4 +265,7 @@ def build_quality_report(docs_dir) -> str:
         lines.append(
             f"| {item['file_name']} | {item['score']} | {item['verdict']} | {detail} |"
         )
+    if summary["skipped"]:
+        lines.extend(["", "## 已跳过（非受支持类型）", ""])
+        lines.extend(f"- {name}" for name in summary["skipped"])
     return "\n".join(lines)

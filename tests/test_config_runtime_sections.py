@@ -35,7 +35,10 @@ def test_save_runtime_config_ignores_masked_values(runtime_config_path):
 
 @pytest.mark.parametrize(
     "section",
-    ["quota", "agent_failure", "agent_tiering", "agent_concurrency", "web", "parent_child"],
+    [
+        "quota", "agent_failure", "agent_tiering", "agent_concurrency", "web",
+        "parent_child", "context_compress", "memory_compact",
+    ],
 )
 def test_runtime_section_applies_and_echoes(section, runtime_config_path):
     """每个段都必须真正进入 apply_runtime_config，并在 effective_config 回显。"""

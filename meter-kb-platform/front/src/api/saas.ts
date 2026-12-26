@@ -1,4 +1,4 @@
-import { http } from './request';
+import { http } from '../lib/http';
 
 /** 渠道类型 */
 export type SaasProvider = 'FEISHU' | 'WECHAT_WORK' | 'DINGTALK' | 'GENERIC';

@@ -114,17 +114,32 @@ VERSION_ENABLED = _env("VERSION_ENABLED", "true").strip().lower() in ("1", "true
 class RetrieveConfig:
     """一次检索的完整参数。用 dataclass 而非裸字典，拼错字段名 IDE 会直接标红。"""
 
-    retrieve_top_k: int  # 粗召回块数
+    retrieve_top_k: int  # 粗召回块数（同时是 Milvus 混合检索的候选池）
     use_rerank: bool  # 是否走 reranker 精排
     rerank_top_k: int  # 精排后保留块数（use_rerank=False 时忽略）
+    context_top_k: int = 0  # 送入模型的块数；0 表示沿用检索侧块数
+
+    @property
+    def context_k(self) -> int:
+        """实际进入上下文（LLM）的块数。
+
+        候选池与上下文解耦：池子决定召回质量，context_k 决定 token 成本。
+        精排开启时以 rerank_top_k 为准（精排结果已按 top_n 截断）。
+        """
+        if self.use_rerank and self.rerank_top_k:
+            return self.rerank_top_k
+        return self.context_top_k or self.retrieve_top_k
 
 
-# fast: 快速模式，top_k=5 不精排，延迟低
-# deep: 深度模式，粗召回 40 块 + bge-reranker 精排，按文件覆盖取前 15 块
-#       （每个相关文件至少保留 1 块，避免 top_n 块全挤在少数文件里漏掉其余文件）
+# fast: 快速模式，池 15 / 上下文 8 块 / 不精排
+#       2026-12-26 实测（282 条分层，修正标注）：池 15 时 Hit@5=0.9645、Hit@1=0.500；
+#       池 30 时 Hit@5 掉到 0.8972（RRF 共识偏置，近重复文档稀释前排）。
+# deep: 深度模式，池 30 / 上下文 15 块 / 不精排
+#       282 条实测：池 30 的 Hit@1=0.5213、Hit@15=0.9965，均为各档最高；
+#       精排在此语料上是负收益（池 30+精排 Hit@5 0.8121 vs 不精排 0.8972），故默认关闭。
 RETRIEVE_MODES: dict[str, RetrieveConfig] = {
-    "fast": RetrieveConfig(retrieve_top_k=5, use_rerank=False, rerank_top_k=0),
-    "deep": RetrieveConfig(retrieve_top_k=40, use_rerank=True, rerank_top_k=15),
+    "fast": RetrieveConfig(retrieve_top_k=15, use_rerank=False, rerank_top_k=0, context_top_k=8),
+    "deep": RetrieveConfig(retrieve_top_k=30, use_rerank=False, rerank_top_k=0, context_top_k=15),
 }
 
 # ============================ 7. 对话记忆 ============================
@@ -399,8 +414,10 @@ TOKEN_METER = {
 LOOP_GUARD = {
     "enabled": _env("LOOP_GUARD_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"),
     "max_steps": int(_env("LOOP_GUARD_MAX_STEPS", "12")),
-    "max_same_tool": int(_env("LOOP_GUARD_MAX_SAME_TOOL", "4")),
-    "max_same_args": int(_env("LOOP_GUARD_MAX_SAME_ARGS", "3")),
+    # 单工具上限与 routers/chat.py 的工具预算（fast 4 / auto 8 / deep 12）对齐，
+    # 同参上限放宽到 6：RAG 场景反复检索同一主题属正常，3 次就判死循环会误杀对比类任务。
+    "max_same_tool": int(_env("LOOP_GUARD_MAX_SAME_TOOL", "8")),
+    "max_same_args": int(_env("LOOP_GUARD_MAX_SAME_ARGS", "6")),
     "timeout_s": float(_env("LOOP_GUARD_TIMEOUT_S", "180.0")),
     "max_output_chars": int(_env("LOOP_GUARD_MAX_OUTPUT_CHARS", "20000")),
     "reset_on_timeout": _env("LOOP_GUARD_RESET_ON_TIMEOUT", "true").strip().lower()
@@ -440,6 +457,49 @@ AGENT_FAILURE = {
     "enabled": _env("AGENT_FAILURE_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"),
 }
 
+# ============================ 13.8 上下文分级压缩（L0~L5） ============================
+# 实现见 meter_kb/context_compressor.py。接入两处主链路：
+#   ① 工具输出（tools._observed_tool）：单条工具返回超软上限时按 L0→L1→L2→L3 压缩；
+#   ② RAG 直答（ai-service/services/rag_direct.py）：检索上下文按预算压缩后再拼 prompt。
+# 设计约束：压缩失败一律降级为原文，绝不影响回答。
+CONTEXT_COMPRESS = {
+    "enabled": _env("CONTEXT_COMPRESS_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    # 单条工具输出软上限（字符）：超过才压缩，短输出原样透传
+    "tool_soft_limit": int(_env("CONTEXT_COMPRESS_TOOL_SOFT_LIMIT", "4000")),
+    # 单条工具输出预算（字符）
+    "tool_budget": int(_env("CONTEXT_COMPRESS_TOOL_BUDGET", "6000")),
+    # 检索上下文总预算（字符，≈ token 的 3~4 倍）
+    "retrieval_budget": int(_env("CONTEXT_COMPRESS_RETRIEVAL_BUDGET", "18000")),
+    # 压缩比低于该值时把原文落盘缓存，正文只留 cache_id 提示
+    "cache_ratio": float(_env("CONTEXT_COMPRESS_CACHE_RATIO", "0.5")),
+}
+
+# ============================ 13.9 历史记忆压缩的信息保证率 ============================
+# 背景：滚动摘要（rolling summary）是工业界默认做法，但有公认缺陷——
+#   「摘要的摘要只是转述的转述，精确数字与条款措辞最先被侵蚀」。
+# 本项目对话里大量出现故障码 / 规约号 / 准确度等级 / 型号 / 阈值，一旦丢失会张冠李戴。
+# 因此压缩必须同时满足两条：压得够短 + 该留的留住（见 meter_kb/memory/retention.py）。
+MEMORY_COMPACT = {
+    "enabled": _env("MEMORY_COMPACT_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    # 综合信息保证率下限（recall 口径，对齐 SAUCE Coverage）
+    "min_retention": float(_env("MEMORY_COMPACT_MIN_RETENTION", "0.85")),
+    # 数字保留率硬门槛：数字一旦丢失后果最严重，默认必须 100% 保留
+    "number_required": float(_env("MEMORY_COMPACT_NUMBER_REQUIRED", "1.0")),
+    # 不达标时是否追加「缺失关键信息」补丁块（restorable offloading 的补充）
+    "patch_on_fail": _env("MEMORY_COMPACT_PATCH_ON_FAIL", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    # 补丁后仍不达标是否回退为「本批不压缩」（宁可多花 token 也不丢关键信息）
+    "fallback_on_fail": _env("MEMORY_COMPACT_FALLBACK_ON_FAIL", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    # 是否把每次压缩的保真度报告落盘，供看板与回归分析
+    "log_enabled": _env("MEMORY_COMPACT_LOG_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    # 摘要长度上限（字符）：防止「摘要的摘要」无界增长退化成第二份 transcript
+    "summary_max_chars": int(_env("MEMORY_COMPACT_SUMMARY_MAX_CHARS", "4000")),
+}
+
 # ============================ 13.7.1 人在回路（HITL） ============================
 # 多 Agent 图在「未验证结论」落地前挂起，等人工确认后再从断点续跑。
 # 实现：LangGraph interrupt() + checkpointer（真挂起-恢复），不是「重新发起请求」。
@@ -452,6 +512,9 @@ HITL = {
     # 演示模式：任务含 "#hitl" 标记时，首轮取证/撰写/评审后强制进入人工闸门。
     # 仅用于在网页上稳定演示人在回路，默认关闭，生产不要打开。
     "demo_mode": _env("HITL_DEMO_MODE", "false").strip().lower() in ("1", "true", "yes", "on"),
+    # 对话页（/chat）是否启用人工确认挂起：默认关闭——对话页没有确认 UI，
+    # 开启后图会在 interrupt 处挂起而无法续跑。需要时用环境变量显式打开。
+    "chat_enabled": _env("HITL_CHAT_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
 }
 
 
@@ -498,6 +561,131 @@ QUOTA = {
     "redis_url": _env("QUOTA_REDIS_URL", "redis://redis:6379/0"),   # 多副本时用 Redis 共享计数
 }
 
+
+# ============================ 13.10 术语抽取（LLM 候选） ============================
+# 规则词典打底 + LLM 抽候选补充：`llm_candidate` 由「正则可疑片段」升级为「正则 + LLM 候选」。
+# 关闭时完全退回纯规则行为（与改造前一致）；LLM 不可用（缺依赖/超时/熔断）时自动降级为纯规则，
+# 不影响 /rag-guard/terms 接口。
+TERMINOLOGY = {
+    "llm_enabled": _env("TERMINOLOGY_LLM_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "llm_max_candidates": int(_env("TERMINOLOGY_LLM_MAX_CANDIDATES", "8")),
+    "llm_timeout_s": float(_env("TERMINOLOGY_LLM_TIMEOUT_S", "20.0")),
+    # 检索精确增强：把规则识别到的型号/规约号/故障码拼进检索词，提升 BM25 精确命中。
+    "retrieve_boost": _env("TERMINOLOGY_RETRIEVE_BOOST", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+}
+
+# ============================ 13.11 布局摘要（表格 / 图片元数据） ============================
+# 入库时解析文档的表格与图片：表格压成一行摘要（table_digest），图片记数量与引用清单。
+# 结果写进 chunk metadata 的 table_count / image_count / table_digest，供检索侧展示与追问。
+# 解析失败只跳过元数据，不阻断入库。
+#   image_describe：用视觉模型识别文档内嵌图片，描述拼进正文末尾（可检索、可引用）；
+#                   关闭时退回「只记图片数量与引用清单」。
+#   image_max：单篇文档最多识别多少张图（控成本 / 防超时）
+#   image_timeout_s：单张图识别的超时（秒）
+#   image_caption_chars：单张图描述的最大字符数
+#   pdf_render_pages：PDF 的「无文字层无嵌入图」页（扫描件）渲染整页后交给视觉模型，
+#                     等于不装 OCR 模型也能读懂扫描页（pypdfium2，已在依赖内）
+#   pdf_render_scale：渲染倍率（3.0 ≈ 216 DPI；业界经验 300 DPI 是甜点，
+#                     <200 会「自信地认错」，>400 无收益只增体积）
+#   pdf_render_dpi：直接指定 DPI（默认 300，优先于 scale）
+#   pdf_min_chars_per_page：逐页分诊阈值——去空白后该页字符数低于它，就认为
+#                     文字层不可用（扫描件 / 文字被画成轮廓），改走整页渲染 + OCR。
+#                     纯文本页完全跳过，零模型调用。默认 50（对齐阿里云
+#                     detect_scanned_pdf 的 min_chars_per_page）
+#   ocr_text：扫描页渲染后跑 RapidOCR 取文字（比视觉描述准、可检索），
+#             文字并入正文附录；关闭则只靠视觉模型
+#   pdf_render_max_pages：整页渲染的独立预算（默认 20），与 image_max 解耦——
+#             一篇 20 页扫描件不该因为 image_max=6 只覆盖前 6 页。0 = 不限
+#   pdf_table_structure：扫描页让视觉模型按 JSON 还原表格行列结构（默认开）。
+#             OCR 只给散乱文字，规则猜列在合并单元格 / 无框线表格上必然出错，
+#             只有多模态模型看版面能还原；关闭则扫描页只留 OCR 文字
+LAYOUT_SUMMARY = {
+    "enabled": _env("LAYOUT_SUMMARY_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "image_describe": _env("LAYOUT_SUMMARY_IMAGE_DESCRIBE", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "image_max": int(_env("LAYOUT_SUMMARY_IMAGE_MAX", "6")),
+    "image_timeout_s": float(_env("LAYOUT_SUMMARY_IMAGE_TIMEOUT_S", "30.0")),
+    "image_caption_chars": int(_env("LAYOUT_SUMMARY_IMAGE_CAPTION_CHARS", "600")),
+    "pdf_render_pages": _env("LAYOUT_SUMMARY_PDF_RENDER_PAGES", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "pdf_render_scale": float(_env("LAYOUT_SUMMARY_PDF_RENDER_SCALE", "3.0")),
+    "pdf_render_dpi": int(_env("LAYOUT_SUMMARY_PDF_RENDER_DPI", "300")),
+    "pdf_min_chars_per_page": int(_env("LAYOUT_SUMMARY_PDF_MIN_CHARS", "50")),
+    "ocr_text": _env("LAYOUT_SUMMARY_OCR_TEXT", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "pdf_render_max_pages": int(_env("LAYOUT_SUMMARY_PDF_RENDER_MAX_PAGES", "20")),
+    "pdf_table_structure": _env("LAYOUT_SUMMARY_PDF_TABLE_STRUCTURE", "true")
+    .strip()
+    .lower()
+    in ("1", "true", "yes", "on"),
+    "cache_enabled": _env("LAYOUT_SUMMARY_CACHE_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+}
+
+# 版面解析缓存目录（同一文件重复解析不重复渲染/OCR/调模型）
+LAYOUT_CACHE_DIR = _env(
+    "LAYOUT_CACHE_DIR",
+    str(Path(__file__).resolve().parent.parent / "data" / "cache" / "layout"),
+)
+
+# ============================ 13.12 入库质检门禁 ============================
+# 入库前对每个文档跑 rag_guard.review_document，按 verdict 分级处置：
+#   pass（≥85）放行；warn（60~85）记日志但放行；reject（<60）跳过、不写向量。
+# reject_block / warn_block 控制是否阻断，便于先观察误报再收紧。
+INGEST_REVIEW = {
+    "enabled": _env("INGEST_REVIEW_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "reject_block": _env("INGEST_REVIEW_REJECT_BLOCK", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "warn_block": _env("INGEST_REVIEW_WARN_BLOCK", "false").strip().lower()
+    in ("1", "true", "yes", "on"),
+}
+
+# ============================ 13.13 记忆增强（脱敏 / 跨会话画像） ============================
+# redact_enabled：归档写入与摘要压缩前对手机号/身份证/密钥做掩码（防 PII 落盘、防喂给摘要模型）。
+# profile_enabled：按 user_id 沉淀跨会话画像与事实，问答时注入系统提示词。
+#   profile_max_items：最多保留多少条画像/事实
+#   profile_inject_chars：注入上下文的最大字符数（防撑爆 prompt）
+#   profile_extract_min_turns：至少多少轮后才触发一次画像抽取（省 LLM 调用）
+MEMORY_ENHANCE = {
+    "redact_enabled": _env("MEMORY_REDACT_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "profile_enabled": _env("MEMORY_PROFILE_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "profile_max_items": int(_env("MEMORY_PROFILE_MAX_ITEMS", "40")),
+    "profile_inject_chars": int(_env("MEMORY_PROFILE_INJECT_CHARS", "1200")),
+    "profile_extract_min_turns": int(_env("MEMORY_PROFILE_MIN_TURNS", "4")),
+}
+
+
+# ============================ 13.14 意图识别（规则 + LLM 兜底） ============================
+# llm_threshold：规则置信度低于该值才调 LLM 兜底。调高 → 更多请求走规则（快、省），
+#   但边界问题可能误判；调低 → 更多请求走 LLM（准，但每次多一次模型调用）。
+#   默认 0.6 与历史行为一致；改成 0.6 的"<= 0.6"语义请把该值设为 0.61。
+# ambiguous_margin：top-1 与 top-2 规则分差 ≤ 该值时标记 ambiguous=True，
+#   供上层决定是否先澄清反问（当前只标记，不改变回答行为）。
+INTENT = {
+    "llm_threshold": float(_env("INTENT_LLM_THRESHOLD", "0.6")),
+    "ambiguous_margin": float(_env("INTENT_AMBIGUOUS_MARGIN", "0.1")),
+}
+
+# ============================ 13.15 回答保真校验（接进对话链路） ============================
+# enabled：每轮回答结束后用 rag_guard.hallucination.guard_answer 校验一次（bigram 支撑率 /
+#   数字出处 / 引用来源 / 拒答），结果写日志 + 随 done 事件回传前端（answerGuard）。
+#   默认 false：校验需要一次检索（约 +1s / 轮），不在用户不知情时加延迟；
+#   在页面「配置中心 → 回答保真校验」打开即可（容器实测：编造数字能拦下、忠实回答不误杀）。
+# mode：log  —— 只记录与回传，不改回答（默认，先观察误报率）
+#       warn —— 额外在回答末尾追加一句校验提示（关键参数请以原文为准），并归档
+# min_chars：短回答（寒暄 / 直答）不校验，省一次检索开销
+ANSWER_GUARD = {
+    "enabled": _env("ANSWER_GUARD_ENABLED", "false").strip().lower()
+    in ("1", "true", "yes", "on"),
+    "mode": _env("ANSWER_GUARD_MODE", "log").strip().lower(),
+    "min_chars": int(_env("ANSWER_GUARD_MIN_CHARS", "40")),
+}
 
 # ============================ 14. 运行时配置中心 ============================
 # 让管理员在页面上调整所有参数（模型 / Token / RAG / Agent），无需改代码或重启容器。
@@ -546,14 +734,16 @@ CONFIG_SCHEMA: dict[str, dict] = {
         "fields": [],
         "children": {
             "fast": {"label": "快速模式", "fields": [
-                {"key": "retrieve_top_k", "label": "粗召回块数", "type": "number", "min": 1, "max": 50},
+                {"key": "retrieve_top_k", "label": "候选池大小", "type": "number", "min": 1, "max": 50},
                 {"key": "use_rerank", "label": "启用精排", "type": "boolean"},
                 {"key": "rerank_top_k", "label": "精排保留块数", "type": "number", "min": 1, "max": 50},
+                {"key": "context_top_k", "label": "送入上下文块数", "type": "number", "min": 1, "max": 50},
             ]},
             "deep": {"label": "深度模式", "fields": [
-                {"key": "retrieve_top_k", "label": "粗召回块数", "type": "number", "min": 1, "max": 100},
+                {"key": "retrieve_top_k", "label": "候选池大小", "type": "number", "min": 1, "max": 100},
                 {"key": "use_rerank", "label": "启用精排", "type": "boolean"},
                 {"key": "rerank_top_k", "label": "精排保留块数", "type": "number", "min": 1, "max": 100},
+                {"key": "context_top_k", "label": "送入上下文块数", "type": "number", "min": 1, "max": 100},
             ]},
         },
     },
@@ -639,6 +829,33 @@ CONFIG_SCHEMA: dict[str, dict] = {
             {"key": "enabled", "label": "启用分级", "type": "boolean"},
         ],
     },
+    "context_compress": {
+        "label": "上下文分级压缩（L0~L5）",
+        "fields": [
+            {"key": "enabled", "label": "启用压缩", "type": "boolean"},
+            {"key": "tool_soft_limit", "label": "工具输出软上限(字符)", "type": "number",
+             "min": 500, "max": 20000},
+            {"key": "tool_budget", "label": "单条工具预算(字符)", "type": "number",
+             "min": 500, "max": 30000},
+            {"key": "retrieval_budget", "label": "检索上下文预算(字符)", "type": "number",
+             "min": 2000, "max": 60000},
+        ],
+    },
+    "memory_compact": {
+        "label": "历史记忆压缩（信息保证率）",
+        "fields": [
+            {"key": "enabled", "label": "启用保真度自检", "type": "boolean"},
+            {"key": "min_retention", "label": "信息保证率下限", "type": "number",
+             "min": 0, "max": 1, "step": 0.01},
+            {"key": "number_required", "label": "数字保留率门槛", "type": "number",
+             "min": 0, "max": 1, "step": 0.01},
+            {"key": "patch_on_fail", "label": "不达标时补关键信息", "type": "boolean"},
+            {"key": "fallback_on_fail", "label": "补丁无效则回退不压缩", "type": "boolean"},
+            {"key": "log_enabled", "label": "记录保真度报告", "type": "boolean"},
+            {"key": "summary_max_chars", "label": "摘要长度上限(字符)", "type": "number",
+             "min": 500, "max": 20000, "step": 100},
+        ],
+    },
     "agent_concurrency": {
         "label": "并发与限流",
         "fields": [
@@ -669,12 +886,73 @@ CONFIG_SCHEMA: dict[str, dict] = {
             {"key": "redis_url", "label": "Redis 地址(backend=redis 时生效)", "type": "secret"},
         ],
     },
+    "terminology": {
+        "label": "术语抽取（LLM 候选）",
+        "fields": [
+            {"key": "llm_enabled", "label": "启用 LLM 抽候选", "type": "boolean"},
+            {"key": "llm_max_candidates", "label": "最多候选数", "type": "number", "min": 0, "max": 50},
+            {"key": "llm_timeout_s", "label": "LLM 超时(秒)", "type": "number", "min": 2, "max": 120},
+        ],
+    },
+    "layout_summary": {
+        "label": "布局摘要（表格/图片元数据）",
+        "fields": [
+            {"key": "enabled", "label": "入库时解析表格/图片元数据", "type": "boolean"},
+            {"key": "image_describe", "label": "视觉模型识别图片并写入正文", "type": "boolean"},
+            {"key": "image_max", "label": "单篇最多识别图片数", "type": "number", "min": 0, "max": 50},
+            {"key": "image_timeout_s", "label": "单张图识别超时(秒)", "type": "number", "min": 2, "max": 180},
+            {"key": "image_caption_chars", "label": "单张图描述最大字符", "type": "number", "min": 50, "max": 4000},
+            {"key": "pdf_render_pages", "label": "扫描版 PDF 整页渲染后识别", "type": "boolean"},
+            {"key": "pdf_render_scale", "label": "PDF 渲染倍率(3≈216DPI)", "type": "number", "min": 1, "max": 5, "step": 0.5},
+            {"key": "pdf_render_dpi", "label": "PDF 渲染 DPI(300 为甜点)", "type": "number", "min": 72, "max": 600},
+            {"key": "pdf_min_chars_per_page", "label": "每页字符数低于此值走渲染+OCR", "type": "number", "min": 0, "max": 2000},
+            {"key": "ocr_text", "label": "扫描页跑 RapidOCR 取文字", "type": "boolean"},
+            {"key": "pdf_render_max_pages", "label": "整页渲染预算(页,0=不限)", "type": "number", "min": 0, "max": 500},
+            {"key": "pdf_table_structure", "label": "扫描页视觉模型还原表格行列", "type": "boolean"},
+            {"key": "cache_enabled", "label": "缓存版面解析结果", "type": "boolean"},
+        ],
+    },
+    "ingest_review": {
+        "label": "入库质检门禁",
+        "fields": [
+            {"key": "enabled", "label": "启用入库前质检", "type": "boolean"},
+            {"key": "reject_block", "label": "reject 阻断入库", "type": "boolean"},
+            {"key": "warn_block", "label": "warn 也阻断（较严）", "type": "boolean"},
+        ],
+    },
+    "intent": {
+        "label": "意图识别（规则/LLM 兜底）",
+        "fields": [
+            {"key": "llm_threshold", "label": "低于该分才调 LLM", "type": "number", "min": 0, "max": 1, "step": 0.05},
+            {"key": "ambiguous_margin", "label": "top1-top2 差≤该值标记歧义", "type": "number", "min": 0, "max": 1, "step": 0.05},
+        ],
+    },
+    "answer_guard": {
+        "label": "回答保真校验（对话链路）",
+        "fields": [
+            {"key": "enabled", "label": "每轮回答后校验保真度", "type": "boolean"},
+            {"key": "mode", "label": "处置(log=只记录 / warn=追加提示)", "type": "select", "options": ["log", "warn"]},
+            {"key": "min_chars", "label": "少于该字数不校验", "type": "number", "min": 0, "max": 2000},
+        ],
+    },
+    "memory_enhance": {
+        "label": "记忆增强（脱敏 / 跨会话画像）",
+        "fields": [
+            {"key": "redact_enabled", "label": "记忆落盘前脱敏", "type": "boolean"},
+            {"key": "profile_enabled", "label": "启用跨会话画像/事实", "type": "boolean"},
+            {"key": "profile_max_items", "label": "画像最大条数", "type": "number", "min": 0, "max": 500},
+            {"key": "profile_inject_chars", "label": "注入上下文最大字符", "type": "number", "min": 0, "max": 8000},
+            {"key": "profile_extract_min_turns", "label": "触发抽取的最小轮数", "type": "number", "min": 1, "max": 50},
+        ],
+    },
 }
 
 # 允许通过页面修改的顶层段（白名单，防止越权改写无关常量）
 _RUNTIME_SECTIONS = (
     "chat", "embedding", "rerank", "rag", "parent_child", "token", "ragas",
     "agent", "agent_failure", "agent_tiering", "agent_concurrency", "quota", "web",
+    "terminology", "layout_summary", "ingest_review", "memory_enhance", "context_compress",
+    "intent", "answer_guard", "memory_compact",
 )
 
 
@@ -780,6 +1058,14 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
         "agent_tiering": AGENT_TIERING,
         "agent_concurrency": AGENT_CONCURRENCY,
         "quota": QUOTA,
+        "terminology": TERMINOLOGY,
+        "layout_summary": LAYOUT_SUMMARY,
+        "ingest_review": INGEST_REVIEW,
+        "memory_enhance": MEMORY_ENHANCE,
+        "context_compress": CONTEXT_COMPRESS,
+        "memory_compact": MEMORY_COMPACT,
+        "intent": INTENT,
+        "answer_guard": ANSWER_GUARD,
     }
     for name, target in simple_map.items():
         if isinstance(patch.get(name), dict):
@@ -808,6 +1094,7 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
                     retrieve_top_k=int(cfg.get("retrieve_top_k", old.retrieve_top_k)),
                     use_rerank=_coerce_bool(cfg.get("use_rerank", old.use_rerank)),
                     rerank_top_k=int(cfg.get("rerank_top_k", old.rerank_top_k)),
+                    context_top_k=int(cfg.get("context_top_k", old.context_top_k)),
                 )
                 changed.append(f"rag.{mode}")
 
@@ -885,10 +1172,17 @@ def effective_config() -> dict:
                 "retrieve_top_k": cfg.retrieve_top_k,
                 "use_rerank": cfg.use_rerank,
                 "rerank_top_k": cfg.rerank_top_k,
+                "context_top_k": cfg.context_top_k,
             }
             for mode, cfg in RETRIEVE_MODES.items()
         },
         "parent_child": dict(PARENT_CHILD),
+        "terminology": dict(TERMINOLOGY),
+        "layout_summary": dict(LAYOUT_SUMMARY),
+        "ingest_review": dict(INGEST_REVIEW),
+        "memory_enhance": dict(MEMORY_ENHANCE),
+        "intent": dict(INTENT),
+        "answer_guard": dict(ANSWER_GUARD),
         "token": dict(TOKEN_METER),
         "ragas": {
             "enabled": RAGAS["enabled"],
@@ -909,6 +1203,8 @@ def effective_config() -> dict:
         "agent_failure": dict(AGENT_FAILURE),
         "agent_tiering": dict(AGENT_TIERING),
         "agent_concurrency": dict(AGENT_CONCURRENCY),
+        "context_compress": dict(CONTEXT_COMPRESS),
+        "memory_compact": dict(MEMORY_COMPACT),
         "quota": dict(QUOTA),
         "web": {
             "searxng_base_url": SEARXNG_BASE_URL,

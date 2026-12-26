@@ -15,6 +15,7 @@ from ecom_kb.products import (
     list_sales_logs,
     query_product,
     search_material,
+    search_products,
 )
 
 
@@ -92,6 +93,68 @@ def test_list_sales_logs_count_and_structure():
 
 def test_list_sales_logs_contains_expected_ids():
     assert {log["sid"] for log in list_sales_logs()} == {"s-001", "s-002"}
+
+
+# ---------------------------- search_products ---------------------------- #
+def test_search_products_no_filter_returns_all_sorted_by_price():
+    items = search_products()
+    assert len(items) == len(PRODUCTS) == 3
+    prices = [item["price"] for item in items]
+    assert prices == sorted(prices)
+
+
+def test_search_products_price_range_is_hard_filter():
+    items = search_products(price_max=500)
+    assert [item["model"] for item in items] == ["DDZY1352"]
+
+
+def test_search_products_min_stock():
+    assert [item["model"] for item in search_products(min_stock=1000)] == ["DDZY1352"]
+
+
+def test_search_products_category_contains():
+    items = search_products(category="单相")
+    assert [item["model"] for item in items] == ["DDZY1352"]
+
+
+def test_search_products_spec_filter():
+    """参数过滤只看结果是否都满足，不假设库里参数值不被其他用例改过。"""
+    items = search_products(specs={"准确度": "0.5S"})
+    assert "DTZY1352" in [item["model"] for item in items]
+    assert all("0.5s" in item["specs"]["准确度"].lower() for item in items)
+
+
+def test_search_products_spec_filter_multi_token():
+    """参数值支持多词全部命中（空格/逗号分隔）。"""
+    items = search_products(specs={"通信": "4G 645"})
+    assert [item["model"] for item in items] == ["DTZ1352"]
+
+
+def test_search_products_certs_all_required():
+    items = search_products(certs=["国网"])
+    assert [item["model"] for item in items] == ["DTZ1352"]
+
+
+def test_search_products_query_exact_model_ranks_first():
+    items = search_products("DTZ1352")
+    assert items[0]["model"] == "DTZ1352"
+    assert items[0]["score"] >= 10
+    assert any("型号精确命中" in r for r in items[0]["match_reasons"])
+
+
+def test_search_products_query_with_constraints():
+    """关键词是软条件、预算才是硬约束：500 元内不会返回 1280 元的三相表。"""
+    items = search_products("三相 电表", price_max=500)
+    assert all(item["price"] <= 500 for item in items)
+    assert "DTZ1352" not in [item["model"] for item in items]
+
+
+def test_search_products_limit_zero():
+    assert search_products(limit=0) == []
+
+
+def test_search_products_limit_truncates():
+    assert len(search_products(limit=2)) == 2
 
 
 # ---------------------------- dataclass to_dict ---------------------------- #

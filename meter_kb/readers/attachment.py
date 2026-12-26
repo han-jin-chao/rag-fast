@@ -46,6 +46,73 @@ def _read_text_like(name: str, data: bytes) -> str:
     return text
 
 
+def _iter_docx_blocks(doc):
+    """按 Word 文档顺序产出 Paragraph / Table（段落与表格交错，顺序与原文件一致）。
+
+    python-docx 的 ``doc.paragraphs`` 会漏掉表格，``doc.tables`` 又拿不到段落位置，
+    只能自己按 body 子元素顺序遍历（官方 recipe 写法，兼容各版本）。
+    内容控件（``w:sdt``，Word 模板常用）里的段落/表格要递归展开，否则会整块丢失。
+    """
+    from docx.oxml.ns import qn
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    def walk(parent):
+        for child in parent.iterchildren():
+            if child.tag == qn("w:p"):
+                yield Paragraph(child, doc)
+            elif child.tag == qn("w:tbl"):
+                yield Table(child, doc)
+            elif child.tag == qn("w:sdt"):
+                content = child.find(qn("w:sdtContent"))
+                if content is not None:
+                    yield from walk(content)
+
+    yield from walk(doc.element.body)
+
+
+def _table_to_markdown(table) -> str:
+    """Word 表格 → Markdown 管道表格。
+
+    序列化成 Markdown 后可直接被 ``doc.extract_tables`` 解析成 caption + rows，
+    也让表格内容进入文本（可被切块 / 检索）。合并单元格在 python-docx 里会
+    重复出现在 ``row.cells``，属预期行为（不丢信息）。
+    """
+    rows: list[list[str]] = []
+    for row in table.rows:
+        cells = [" ".join(cell.text.split()) for cell in row.cells]
+        if any(cells):
+            rows.append(cells)
+    if not rows:
+        return ""
+    width = max(len(r) for r in rows)
+
+    def pad(row: list[str]) -> list[str]:
+        return row + [""] * (width - len(row))
+
+    lines = [
+        "| " + " | ".join(pad(rows[0])) + " |",
+        "| " + " | ".join(["---"] * width) + " |",
+    ]
+    lines.extend("| " + " | ".join(pad(r)) + " |" for r in rows[1:])
+    return "\n".join(lines)
+
+
+def _docx_text(doc) -> str:
+    """Word 文档 → 纯文本：段落按原顺序，表格序列化成 Markdown 管道表格。"""
+    from docx.table import Table
+
+    parts: list[str] = []
+    for block in _iter_docx_blocks(doc):
+        if isinstance(block, Table):
+            markdown = _table_to_markdown(block)
+            if markdown:
+                parts.append(markdown)
+        elif block.text.strip():
+            parts.append(block.text.strip())
+    return "\n".join(parts)
+
+
 def _read_office(name: str, data: bytes) -> str:
     """docx / xlsx / pptx / pdf：解析失败抛异常，由调用方转成提示文案。"""
     suffix = Path(name).suffix.lower()
@@ -57,8 +124,7 @@ def _read_office(name: str, data: bytes) -> str:
             tmp.write(data)
             tmp_path = tmp.name
         try:
-            doc = Document(tmp_path)
-            return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+            return _docx_text(Document(tmp_path))
         finally:
             Path(tmp_path).unlink(missing_ok=True)
 

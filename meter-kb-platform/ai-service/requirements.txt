@@ -97,6 +97,18 @@ paramiko==5.0.0
 pathspec==1.1.1
 pdfminer.six==20260107
 pdfplumber==0.11.11
+# PDF 版面解析：pymupdf4llm 输出「阅读顺序正确 + 表格已转 Markdown」的正文，
+# 数字 PDF 的表格因此能被 extract_tables 直接解析成 rows（不再只靠规则猜）。
+pymupdf==2.3
+pymupdf4llm==2.3
+# 扫描页 OCR：RapidOCR（ONNX Runtime，无 torch），识别整页渲染图里的文字；
+# 表格结构仍交给视觉模型（按 JSON 输出），OCR 只负责文字层缺失时的兜底。
+rapidocr-onnxruntime==1.4.4
+onnxruntime==1.32.0
+opencv-python==5.1.0.95
+pyclipper==1.4.0
+shapely==2.2.0
+flatbuffers==26.12.11
 pefile==2024.8.26
 pillow==13.0.0
 platformdirs==4.14.10

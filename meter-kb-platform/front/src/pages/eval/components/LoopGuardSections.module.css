@@ -1,0 +1,72 @@
+/* 循环防护区块样式（仅引用设计令牌变量） */
+
+/* 顶部 KPI：桌面 4 列 */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+
+.dash {
+  color: var(--neutral-text-tertiary);
+}
+
+.code {
+  padding: 1px 5px;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+  border-radius: var(--radius-sm);
+}
+
+/* 模拟检测：步骤编辑行 */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.stepRow {
+  display: grid;
+  grid-template-columns: auto 180px minmax(0, 1.2fr) minmax(0, 1.4fr) auto;
+  gap: var(--space-xs);
+  align-items: center;
+}
+
+.stepIndex {
+  margin: 0;
+}
+
+.hint {
+  margin: var(--space-sm) 0 0;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.emptyWrap {
+  margin-top: var(--space-sm);
+}
+
+.tableWrap {
+  margin-top: var(--space-md);
+}
+
+@media (max-width: 991px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stepRow {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .stepRow > :nth-child(2) {
+    grid-column: 2 / 3;
+  }
+
+  .stepRow > :nth-child(3),
+  .stepRow > :nth-child(4) {
+    grid-column: 1 / -1;
+  }
+}

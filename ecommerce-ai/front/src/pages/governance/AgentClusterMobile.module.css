@@ -1,0 +1,83 @@
+/* Agent 集群（移动端）：卡片化纵向堆叠，无横向滚动 */
+
+/* 触控目标 ≥44px（WCAG 2.5.5 AAA） */
+.page :global(.ant-btn),
+.page :global(.ant-tabs-tab),
+.page :global(.ant-pagination-item),
+.page :global(.ant-pagination-prev),
+.page :global(.ant-pagination-next) {
+  min-height: 44px;
+}
+
+.page :global(.ant-tabs-tab) {
+  padding: 12px 0;
+}
+
+/* 「派发」页内两个区块的垂直间距 */
+.sectionGap {
+  margin-top: var(--space-md);
+}
+
+/* 节点 / 路由卡片头部 */
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.nodeCode {
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.nodeName {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+}
+
+/* 键值对网格：标签固定宽、值自适应并换行，避免撑破视口 */
+.metaGrid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+
+.metaLabel {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.metaValue {
+  font-size: 13px;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.heartbeat {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+/* 卡片底部操作：等宽铺满一行，单个按钮 ≥44px 高 */
+.cardActions {
+  width: 100%;
+}
+
+.cardActions > * {
+  flex: 1;
+}
+
+/* 移动端分页器 */
+.pager {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  border-top: 1px solid var(--neutral-border-secondary);
+}

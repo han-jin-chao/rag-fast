@@ -1,0 +1,65 @@
+/* 审核管理样式：桌面页与移动页共用（CSS Modules，按页面作用域生效） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* 移动端卡片列表 */
+.cardList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.card {
+  padding: var(--space-md);
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.fileName {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.fileMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--space-md);
+  margin-top: var(--space-xs);
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+/* 卡片操作按钮：横向铺满，触控高度 ≥44px */
+.actions {
+  display: flex;
+  gap: var(--space-xs);
+  margin-top: var(--space-md);
+}
+
+.actions > * {
+  flex: 1;
+}
+
+.touchBtn {
+  height: 44px;
+}
+
+.loadingWrap {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-xxl) 0;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-md);
+}

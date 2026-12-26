@@ -187,6 +187,8 @@ def _make_retrieval_metric(key: str, default_k: int):
     def _metric(sample: HarnessSample, output: TargetOutput) -> float | None:
         if not sample.expected_docs:
             return None
+        if _unjudgeable(sample):
+            return None
         k = _resolve_k(sample, output, default_k)
         ranked = _normalize_ranked(output)
         if key == "ndcgAtK":
@@ -223,9 +225,55 @@ def _make_citation(key: str, default_k: int):
     def _metric(sample: HarnessSample, output: TargetOutput) -> float | None:
         if not (output.answer or "").strip():
             return None
-        cm = _citation_metrics(output.answer, list(output.contexts or []))
+        contexts = [c for c in (output.contexts or []) if (c or "").strip()]
+        if not contexts:
+            # 无检索上下文时该指标不适用（guard / loop / agent 等目标），
+            # 返回 None 而不是让每个句子都判为「无支撑」从而产出 0.0 / 1.0 假值。
+            return None
+        cm = _citation_metrics(output.answer, contexts)
         value = cm.get(key)
         return None if value is None else float(value)
+
+    return _metric
+
+
+def _char_ngrams(text: str, n: int = 2) -> set[str]:
+    """字符 n-gram 集合：中文按字窗口，去掉空白后计算。"""
+    s = re.sub(r"\s+", "", text or "")
+    return {s[i : i + n] for i in range(max(0, len(s) - n + 1))}
+
+
+def _unjudgeable(sample: HarnessSample) -> bool:
+    """标注审计判定为「答案无法由现有语料支撑」的样本不参与主指标。
+
+    `labelAudit.flag=answer_not_covered` 由 scripts/fix_eval_labels.py 写入，
+    这类样本单独统计，避免污染 Recall/Hit 分母。
+    """
+    audit = (sample.metadata or {}).get("labelAudit")
+    return isinstance(audit, dict) and audit.get("flag") == "answer_not_covered"
+
+
+def _make_answer_coverage(default_k: int):
+    """答案内容支撑度：top-k 上下文**整体**对期望答案字符 2-gram 的覆盖率。
+
+    用拼接而非单块 max：长答案 / 表格类答案常跨 2~3 块，单块口径会系统性低估
+    （实测全体 0.8514 → 拼接 0.9152）。与 RAGAS context recall 语义一致。
+    """
+
+    def _metric(sample: HarnessSample, output: TargetOutput) -> float | None:
+        if _unjudgeable(sample):
+            return None
+        answer = (sample.expected_answer or "").strip()
+        if not answer:
+            return None
+        contexts = [c for c in (output.contexts or []) if c]
+        if not contexts:
+            return 0.0
+        want = _char_ngrams(answer)
+        if not want:
+            return None
+        got = _char_ngrams("\n".join(contexts))
+        return round(len(want & got) / len(want), 4)
 
     return _metric
 
@@ -237,6 +285,7 @@ _BUILTIN_METRICS: list[tuple[str, Any, str]] = [
     ("precisionAtK", lambda k: _make_retrieval_metric("precisionAtK", k), "Precision@k：top-k 中命中期望文档的比例"),
     ("ndcgAtK", lambda k: _make_retrieval_metric("ndcgAtK", k), "NDCG@k：二元相关性下的排序质量"),
     ("hitAtK", lambda k: _make_retrieval_metric("hitAtK", k), "Hit@k：top-k 是否至少命中一个期望文档"),
+    ("answerCoverage", lambda k: _make_answer_coverage(k), "答案覆盖度：top-k 块中与期望答案 2-gram 重合度最高的单块比例（0~1）"),
     ("bleu", lambda k: _make_bleu(k), "BLEU：期望答案与生成答案的字符级 n-gram 精度"),
     ("rougeL", lambda k: _make_rouge(k), "ROUGE-L：期望答案与生成答案的 LCS F1"),
     ("citationAccuracy", lambda k: _make_citation("citationAccuracy", k), "引用准确率：回答中句子被检索上下文支撑的比例"),

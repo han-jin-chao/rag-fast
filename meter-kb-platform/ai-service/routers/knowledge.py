@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Response
 
-from meter_kb.config import DOCS_DIR, MILVUS_COLLECTION, RETRIEVE_MODES
+from meter_kb.config import DOCS_DIR, INGEST_REVIEW, MILVUS_COLLECTION, RETRIEVE_MODES
 from meter_kb.readers.doc import read_document_text
 from meter_kb.index import (
     add_new_documents,
@@ -137,10 +137,26 @@ def _run_ingest() -> None:
         parsed_files = sorted(p.name for p in docs_root.rglob("*") if p.is_file()) if docs_root.exists() else []
         _write_progress(parsed=len(parsed_files), files=parsed_files[:200], stage="index",
                         stageText="构建向量索引")
-        add_new_documents(state.index)
+        ingest_result = add_new_documents(state.index) or {}
         result = "success"
+        # 质检结果透出到进度 message，运维页可见「质检拦截 N 个」
+        review = ingest_result.get("review") or {}
+        indexed = ingest_result.get("indexed", 0)
+        blocked = 0
+        if INGEST_REVIEW.get("reject_block", True):
+            blocked += len(review.get("reject", []))
+        if INGEST_REVIEW.get("warn_block", False):
+            blocked += len(review.get("warn", []))
+        message = f"增量入库成功：写入 {indexed} 个文件"
+        if blocked:
+            message += f"；质检拦截 {blocked} 个"
+        elif review.get("warn"):
+            message += f"；质检告警 {len(review.get('warn'))} 个（未拦截）"
+        failed = ingest_result.get("failed") or []
+        if failed:
+            message += f"；{len(failed)} 个文件解析失败已跳过：{'、'.join(failed[:5])}"
         _write_progress(running=False, stage="done", stageText="入库完成", parsed=len(parsed_files),
-                        files=parsed_files[:200], message="增量入库成功")
+                        files=parsed_files[:200], message=message)
     except Exception as exc:
         result = f"failed: {exc}"
         _write_progress(running=False, stage="error", stageText="入库失败", message=str(exc))
@@ -229,6 +245,8 @@ def search(req: SearchRequest, response: Response):
         nodes = retriever.retrieve(req.query)
         if cfg.use_rerank and nodes:
             nodes = rerank_documents(req.query, nodes, cfg.rerank_top_k)
+        # 与送入模型的上下文口径一致：候选池只用于排序，展示用前 context_k 条
+        nodes = nodes[: cfg.context_k]
     except Exception as exc:  # noqa: BLE001 上游异常降级，避免抛成纯文本 500
         logger.warning(
             "知识库检索失败（降级返回空结果）：%s: %s", type(exc).__name__, exc

@@ -1,0 +1,45 @@
+/* 评测中心（移动端）页面布局 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 分段控件：整行铺满，单项 ≥44px 便于点按 */
+.segmented {
+  width: 100%;
+}
+
+.segmented :global(.ant-segmented-group) {
+  width: 100%;
+}
+
+.segmented :global(.ant-segmented-item) {
+  flex: 1;
+  min-height: 44px;
+}
+
+.segmented :global(.ant-segmented-item-label) {
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 44px;
+}
+
+/* 触控目标 ≥44px：区块内按钮统一加高（Modal 走 Portal，不受影响） */
+.page :global(.ant-btn) {
+  min-height: 44px;
+}
+
+/* 表格 / 图表容器内部横向滚动，避免整页横向滚动 */
+.page :global(.ant-table-wrapper),
+.page :global(.ant-table-container) {
+  max-width: 100%;
+}

@@ -1,0 +1,38 @@
+/* AI 素材管理（桌面端） */
+
+.fieldSm {
+  width: 140px;
+}
+
+.fieldXs {
+  width: 120px;
+}
+
+.fieldDate {
+  width: 160px;
+}
+
+.fieldBlock {
+  width: 100%;
+}
+
+.resultBox {
+  margin-top: var(--space-md);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--neutral-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--neutral-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .fieldSm,
+  .fieldXs,
+  .fieldDate {
+    width: 100%;
+  }
+}

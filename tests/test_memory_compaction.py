@@ -78,10 +78,10 @@ def test_compact_hard_resets_thread_and_keeps_recent(store, monkeypatch):
     cfg, patch = agent.updates[0]
     assert cfg == {"configurable": {"thread_id": "t1"}}
     written = patch["messages"]
-    # 摘要 + 最近 1 轮（2 条）
+    # 摘要 + 最近 1 轮（2 条）：_msgs(6) 共 12 条，最后 2 条即第 6 轮 h5 / a5
     assert len(written) == 3
     assert written[0].content.startswith("【历史摘要】")
-    assert [m.id for m in written[1:]] == ["h4", "a4"]
+    assert [m.id for m in written[1:]] == ["h5", "a5"]
 
 
 def test_compact_falls_back_to_append_when_reset_fails(store, monkeypatch):

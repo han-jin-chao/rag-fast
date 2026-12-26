@@ -1,0 +1,135 @@
+/* SaaS 集成（移动）样式 —— 单列卡片流 + 触控 ≥44px，禁止横向滚动；只用 CSS 变量 */
+
+/* ---------------- 页面骨架 ---------------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---------------- 指标卡：两列堆叠 ---------------- */
+
+.statGrid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* ---------------- 可选渠道：单列卡片 ---------------- */
+
+.providerList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.providerCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--space-sm);
+  background: var(--neutral-bg-hover);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+}
+
+.providerHead {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.providerName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.providerDesc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+}
+
+.blockButton {
+  min-height: 44px;
+}
+
+/* ---------------- 渠道卡片内容 ---------------- */
+
+.cardHead {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.cardMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldGrid {
+  display: grid;
+  gap: 6px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 10px;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldValue {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--neutral-text);
+}
+
+/* ---------------- 卡片底部操作：铺满 + 44px 触控 ---------------- */
+
+.mobileActions {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mobileActions > * {
+  flex: 1 1 40%;
+  min-height: 44px;
+}
+
+/* ---------------- 典型场景 ---------------- */
+
+.scenarioList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.scenarioItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scenarioDesc {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+}

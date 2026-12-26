@@ -68,3 +68,28 @@ def test_get_sales_logs(catalog_client):
     assert body["ok"] is True
     assert body["count"] == 2
     assert {item["sid"] for item in body["items"]} == {"s-001", "s-002"}
+
+
+def test_search_products_endpoint_applies_constraints(catalog_client):
+    resp = catalog_client.post(
+        "/api/catalog/search", json={"query": "三相电表", "price_max": 500}
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    # 硬约束优先：500 元预算内只有单相表，1280 元的三相表必须被过滤掉
+    assert all(item["price"] <= 500 for item in body["items"])
+    assert "DTZ1352" not in [item["model"] for item in body["items"]]
+
+
+def test_search_products_endpoint_returns_spec_matched(catalog_client):
+    resp = catalog_client.post(
+        "/api/catalog/search", json={"specs": {"准确度": "0.5S"}, "limit": 3}
+    )
+    body = resp.json()
+    assert body["count"] == 1
+    assert body["items"][0]["model"] == "DTZY1352"
+
+
+def test_search_products_endpoint_rejects_negative_price(catalog_client):
+    resp = catalog_client.post("/api/catalog/search", json={"price_min": -1})
+    assert resp.status_code == 422

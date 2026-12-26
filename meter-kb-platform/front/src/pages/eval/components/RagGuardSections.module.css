@@ -1,0 +1,122 @@
+/* RAG 质检区块样式（仅引用设计令牌变量） */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.dash {
+  color: var(--neutral-text-tertiary);
+}
+
+/* 行内等宽 code */
+.code {
+  padding: 1px 5px;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+  border-radius: var(--radius-sm);
+}
+
+/* 多行文本块（压缩结果 / 分段内容 / explain） */
+.codeBlock {
+  display: block;
+  padding: 8px 10px;
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--neutral-bg-hover);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+}
+
+.metaLabel {
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.noteList {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+}
+
+/* KPI：桌面 4 列 */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+
+/* 压缩表单的行内控件 */
+.inlineInput {
+  width: 220px;
+}
+
+.inlineSelect {
+  width: 140px;
+}
+
+.budgetInput {
+  width: 200px;
+}
+
+/* 术语确认弹窗 */
+.confirmList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirmRow {
+  display: grid;
+  grid-template-columns: 180px 120px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.confirmTerm {
+  font-size: 13px;
+  color: var(--neutral-text);
+}
+
+@media (max-width: 991px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .inlineInput,
+  .inlineSelect,
+  .budgetInput {
+    width: 100%;
+  }
+
+  .confirmRow {
+    grid-template-columns: 1fr;
+  }
+}

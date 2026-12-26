@@ -1,5 +1,5 @@
 // SSE 流式请求封装：统一使用 fetch + ReadableStream 手动解析，不复用 axios
-import { TOKEN_KEY } from './request';
+import { TOKEN_KEY } from '../lib/http';
 
 /** SSE 事件回调集合 */
 export interface SseHandlers {

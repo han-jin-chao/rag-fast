@@ -1,0 +1,84 @@
+/* 报文分析 Tab 样式（CSS Modules）——只用设计令牌变量，禁止硬编码色值 */
+
+.fullWidth {
+  width: 100%;
+}
+
+.control {
+  width: 100%;
+}
+
+.hintText {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.inlineLink {
+  height: auto;
+  padding: 0;
+}
+
+.guideTitle {
+  font-weight: 600;
+}
+
+.guideList {
+  padding-left: 20px;
+  margin: 0;
+  line-height: 1.9;
+}
+
+.hexHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.hexInput {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.emptyWrap {
+  padding: var(--space-lg) 0;
+}
+
+/* ---------------- 结果区 ---------------- */
+
+.adviceBox {
+  padding: 12px 16px;
+  background: var(--brand-primary-soft);
+  border: 1px solid var(--brand-primary-border);
+  border-radius: var(--radius-md);
+}
+
+.adviceTitle {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.adviceText {
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.diagList {
+  padding-left: 18px;
+  margin: 6px 0 0;
+  line-height: 1.9;
+}
+
+.suggestList {
+  padding-left: 20px;
+  margin: 0;
+  line-height: 1.9;
+}
+
+@media (max-width: 767px) {
+  /* 移动端触控目标 ≥44px */
+  .control,
+  .hexInput {
+    min-height: 44px;
+  }
+}

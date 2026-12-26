@@ -6,6 +6,7 @@
   {type:'tool_result', preview} 工具返回预览
   {type:'delta', content}      回答增量文本
   {type:'warn', message}       触发工具调用上限等提示
+  {type:'guard', message, reason} 回答保真校验未通过（ANSWER_GUARD.mode=warn 时）
   {type:'cache_hit', similarity} 命中语义缓存（本轮 0 token 消耗）
   {type:'done', toolCalls, tokens, quota} 本轮结束（含本轮 token 用量与配额余量）
   {type:'error', message}      异常
@@ -36,9 +37,99 @@ from services.routing import answer_events
 
 router = APIRouter()
 
+# 模式 = 预算字典（业界 fast / balanced / deep 的本质差异就是 search budget 不同）：
+# fast 少调工具尽快出答案，auto 用全局默认，deep 允许更多轮工具编排。
+# 这里只做上限收敛，仍受全局 MAX_TOOL_CALLS 约束，管理员调小后三档都不会越界。
+MODE_TOOL_BUDGET = {"fast": 4, "auto": 8, "deep": 12}
+
+
+def _tool_budget(mode: str) -> int:
+    """按模式取本轮工具预算。"""
+    base = int(MAX_TOOL_CALLS or 8)
+    if mode == "fast":
+        return max(2, min(MODE_TOOL_BUDGET["fast"], base))
+    if mode == "deep":
+        return max(base, min(MODE_TOOL_BUDGET["deep"], int(base * 1.5)))
+    return max(2, base)
+
 
 def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+_GUARD_HINT = (
+    "\n\n> ⚠️ 校验提示：本轮回答中有部分内容未能从检索到的资料里找到支撑"
+    "（数字或结论可能来自模型自身知识）。关键参数请以原文为准。"
+)
+
+
+def _check_answer_faithful(question: str, answer: str) -> dict | None:
+    """对话链路里的回答保真校验；关闭 / 过短 / 无资料 / 异常都返回 None。
+
+    流式回答已经逐字推给前端，无法事后撤回，所以这里只「如实告知」：
+    结果随 done 事件回传（answerGuard），mode=warn 时在末尾追加一句提示。
+    不做「静默替换答案」——那会让用户以为看到了完整回答。
+    """
+    from meter_kb.config import ANSWER_GUARD
+
+    if not ANSWER_GUARD.get("enabled", False):
+        return None
+    text = (answer or "").strip()
+    if len(text) < int(ANSWER_GUARD.get("min_chars", 80)):
+        return None
+    try:
+        from meter_kb.rag_guard.hallucination import guard_answer
+
+        from services.routing import _retrieve_nodes
+
+        nodes = [getattr(n, "node", n) for n in (_retrieve_nodes(question) or [])]
+        if not nodes:
+            return None
+        result = guard_answer(text, nodes, question)
+    except Exception as exc:  # noqa: BLE001 校验失败不影响已完成的回答
+        print(f"  [答案校验跳过] {type(exc).__name__}: {exc}", flush=True)
+        return None
+
+    checked = result.get("verified") or {}
+    info = {
+        "blocked": bool(result.get("blocked")),
+        "reason": str(result.get("reason") or ""),
+        "unsupportedSentences": len(checked.get("unsupported_sentences") or []),
+        "mode": str(ANSWER_GUARD.get("mode", "log")),
+    }
+    if info["blocked"]:
+        print(
+            f"  [答案校验] 未通过（mode={info['mode']}）：{info['reason']}",
+            flush=True,
+        )
+    return info
+
+
+
+def _archive_user_once(state, thread_id: str, question: str) -> None:
+    """归档用户原文：上一次提问还没得到回答时，重复提交只记一次。
+
+    实测（会话 7）：历史里出现 3 条完全相同的用户提问，却只有 1 条回答。
+    原因是客户端重试 / SSE 重连会用同一个 thread_id 重发同一问题，而失败的那两轮
+    在归档前就中断了（没有 assistant 记录），旧逻辑每次请求都 append 一条 user，
+    前端就渲染出 3 个相同的蓝色气泡。
+
+    判据只看「最近一条归档」：是 assistant → 新的一轮，照常归档；
+    是 user 且内容相同 → 上一轮没答完，视为重试，跳过。
+    """
+    try:
+        history = state.memory.list_archive(thread_id)
+    except Exception:  # noqa: BLE001 读历史失败就照常归档，不阻断主流程
+        history = []
+    for row in reversed(history):
+        role = row.get("role")
+        if role == "assistant":
+            break
+        if role == "user":
+            if row.get("content") == question:
+                return
+            break
+    state.memory.archive_append(thread_id, "user", question)
 
 
 def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
@@ -84,6 +175,7 @@ def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
     original_question = req.question
     tool_calls = 0
     legal_calls = 0
+    tool_budget = _tool_budget(req.mode)
     try:
         # 埋点上下文：本轮所有 LLM 调用都归属到该用户 / 会话 / run_id
         with call_context(
@@ -104,11 +196,14 @@ def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
                     tool_calls += 1
                     if payload.get("valid", True):
                         legal_calls += 1
-                    if tool_calls >= MAX_TOOL_CALLS:
+                    if tool_calls >= tool_budget:
                         yield _sse(
                             {
                                 "type": "warn",
-                                "message": f"工具调用已达 {MAX_TOOL_CALLS} 次上限，本轮不再继续调用",
+                                "message": (
+                                    f"工具调用已达 {tool_budget} 次上限"
+                                    f"（{req.mode} 模式），本轮不再继续调用"
+                                ),
                             }
                         )
                 yield _sse(payload)
@@ -116,6 +211,25 @@ def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
         # 一轮结束：归档原文（不含超长附件正文）+ 后台异步触发摘要压缩，
         # 先把 done 发给前端，避免用户看到回答后还在等后端压缩
         full_answer = "".join(answer_parts)
+        if not full_answer.strip():
+            # 最后一道兜底：所有分流分支都没产出可见文本（空白分片 / 被防护中止）。
+            # 实测 deep 模式打满工具预算时会出现，前端气泡显示「（无回答内容）」。
+            full_answer = "本轮未生成有效回答，请换个问法或补充关键参数后重试。"
+            answer_parts.clear()
+            answer_parts.append(full_answer)
+            yield _sse({"type": "delta", "content": full_answer})
+        # 回答保真校验（结果随 done 回传；warn 模式下在末尾追加提示）
+        guard_info = _check_answer_faithful(req.question, full_answer)
+        if guard_info and guard_info["blocked"] and guard_info["mode"] == "warn":
+            full_answer = full_answer.rstrip() + _GUARD_HINT
+            answer_parts.append(_GUARD_HINT)
+            yield _sse(
+                {
+                    "type": "guard",
+                    "message": _GUARD_HINT.strip(),
+                    "reason": guard_info["reason"],
+                }
+            )
         names = [
             str(a.get("fileName", ""))
             for a in (req.attachments or [])
@@ -125,9 +239,11 @@ def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
             "\n[附件: " + ", ".join(names) + "]" if names else ""
         )
         try:
-            state.memory.archive_append(req.thread_id, "user", archived_question)
+            _archive_user_once(state, req.thread_id, archived_question)
             state.memory.archive_append(req.thread_id, "assistant", full_answer)
             state.schedule_compaction(req.thread_id)
+            # 后台抽取跨会话画像 / 长期事实（失败不影响本轮回答）
+            state.schedule_profile(req.thread_id, user_id)
         except Exception as memory_exc:
             # 记忆归档/压缩故障不应把已经完成的回答变成 error，也不能阻止 done
             print(f"  [记忆归档失败，不影响本轮回答] {memory_exc}", flush=True)
@@ -152,6 +268,7 @@ def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
                 "tokens": usage,
                 "quota": quota,
                 "degraded": bool(degraded),
+                "answerGuard": guard_info,
                 "actionStats": {
                     "total": tool_calls,
                     "legal": legal_calls,

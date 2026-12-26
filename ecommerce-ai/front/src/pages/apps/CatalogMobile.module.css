@@ -1,0 +1,122 @@
+/* 商品中心（移动端）：卡片列表 + 分段控件 */
+
+.segmented {
+  margin-bottom: var(--space-md);
+}
+
+.searchRow {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+}
+
+.resultWrap {
+  margin-top: var(--space-md);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.card {
+  padding: 12px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.cardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.cardSub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.cardBody {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.kindTag {
+  display: inline-block;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+  border-radius: var(--radius-sm);
+}
+
+.turns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.turnRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.turnContent {
+  color: var(--neutral-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  padding: var(--space-sm) 0;
+  font-size: 13px;
+  color: var(--neutral-text-tertiary);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.pageInfo {
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 触控目标 ≥44px（WCAG 2.5.5） */
+@media (max-width: 767px) {
+  .touchBtn {
+    min-height: 44px;
+  }
+
+  .searchInput {
+    min-height: 44px;
+  }
+}

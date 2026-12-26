@@ -212,6 +212,22 @@ def run_experiment(
         "dataset_kwargs": dataset_kwargs,
         "concurrency": workers,
     }
+    # 数据集与语料漂移审计：expected_docs 指向不存在的文件时，Recall/nDCG 会永远算不满
+    try:
+        from .datasets import audit_expected_docs
+
+        audit = audit_expected_docs(samples)
+        run_config["datasetAudit"] = audit
+        if audit["missing"]:
+            missing = audit["missing"]
+            print(
+                f"  [数据集审计] {len(missing)}/{audit['checked']} 条样本的 expectedDocs "
+                f"在 {audit['docs_dir']} 里找不到，检索类指标会被低估："
+                + "；".join(f"{sid}→{','.join(names)}" for sid, names in list(missing.items())[:5]),
+                flush=True,
+            )
+    except Exception:  # noqa: BLE001 审计失败不影响评测
+        pass
     if config:
         run_config.update(config)
 
@@ -234,6 +250,21 @@ def run_experiment(
 # --------------------------------------------------------------------------- #
 # 持久化
 # --------------------------------------------------------------------------- #
+def _json_safe(value: Any) -> Any:
+    """把不可 JSON 序列化的值降级为类型名（如索引对象 → "VectorStoreIndex"）。
+
+    评测目标会把 index / LLM 等运行时对象塞进 config.target_kwargs，落盘时
+    必须降级成类型名，否则 save_result 会因 TypeError 直接失败。
+    """
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(v) for v in value]
+    return type(value).__name__
+
+
 def save_result(result: ExperimentResult | dict[str, Any], dir: str | Path | None = None) -> Path:
     """把实验结果写入 JSON，返回文件路径（默认 data/harness/runs/{experiment_id}.json）。"""
     data = result.to_dict() if isinstance(result, ExperimentResult) else dict(result)
@@ -244,7 +275,9 @@ def save_result(result: ExperimentResult | dict[str, Any], dir: str | Path | Non
     out_dir = runs_dir(dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{exp_id}.json"
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    path.write_text(
+        json.dumps(_json_safe(data), ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return path
 
 

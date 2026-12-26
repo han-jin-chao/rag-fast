@@ -117,12 +117,12 @@ def test_sync_product_spec_hit_and_miss():
 def test_build_local_tools_names():
     names = {t.name for t in build_local_tools()}
     assert names == {"query_product", "search_material", "list_sales_logs",
-                     "get_sales_log", "sync_product_spec"}
+                     "get_sales_log", "sync_product_spec", "export_sales_logs"}
 
 
 def test_local_fallback_same_semantics():
     assert set(LOCAL_FALLBACK) == {"query_product", "search_material", "list_sales_logs",
-                                   "get_sales_log", "sync_product_spec"}
+                                   "get_sales_log", "sync_product_spec", "export_sales_logs"}
     assert "DTZ1352" in LOCAL_FALLBACK["query_product"]({"model": "DTZ1352"})
     assert "s-001" in LOCAL_FALLBACK["get_sales_log"]({"sid": "s-001"})
     assert "暂无" in LOCAL_FALLBACK["search_material"]({"keyword": "无此素材"})

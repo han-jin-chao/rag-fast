@@ -103,6 +103,32 @@ def _build_metrics(prom) -> dict[str, Any]:
             "kb_documents_total",
             "知识库已入库文档数",
         ),
+        # 记忆压缩（compaction）：次数 / 摘要 LLM 延迟 / 摘要长度 / 输入长度 / IRS
+        "compactions": prom.Counter(
+            "kb_compactions_total",
+            "记忆压缩次数（按结果 action 与命中层级 level 分）",
+            labelnames=["action", "level"],
+        ),
+        "compaction_latency": prom.Histogram(
+            "kb_compaction_latency_ms",
+            "摘要 LLM 调用耗时（毫秒）",
+            buckets=(100, 250, 500, 1000, 2000, 4000, 8000, 15000, 30000, 60000),
+        ),
+        "compaction_summary_chars": prom.Histogram(
+            "kb_compaction_summary_chars",
+            "压缩后摘要长度（字符）；无界增长即退化为第二份 transcript",
+            buckets=(200, 500, 1000, 2000, 4000, 8000, 16000, 32000),
+        ),
+        "compaction_input_chars": prom.Histogram(
+            "kb_compaction_input_chars",
+            "送进摘要 LLM 的输入长度（字符）；应呈锯齿形（爬升→压缩回落）",
+            buckets=(500, 1000, 2000, 4000, 8000, 16000, 32000, 64000, 128000),
+        ),
+        "compaction_irs": prom.Histogram(
+            "kb_compaction_irs",
+            "压缩的信息保证率 IRS（0~1）",
+            buckets=(0.0, 0.5, 0.7, 0.8, 0.85, 0.9, 0.95, 0.99, 1.0),
+        ),
     }
 
 
@@ -183,6 +209,37 @@ def observe_tokens(model: str, tokens: int = 0, kind: str = "total") -> None:
     try:
         m["tokens"].labels(model=model or "unknown", kind=kind).inc(int(tokens))
     except Exception:  # noqa: BLE001
+        pass
+
+
+def observe_compaction(
+    action: str,
+    level: str = "",
+    latency_ms: float | None = None,
+    input_chars: int = 0,
+    summary_chars: int = 0,
+    irs: float | None = None,
+) -> None:
+    """记录一次记忆压缩（compaction）。
+
+    看板口径：次数（按 action/level 分）、摘要 LLM 延迟、摘要长度、输入长度（锯齿）、IRS。
+    """
+    m = _metrics()
+    if m is None:
+        return
+    try:
+        m["compactions"].labels(
+            action=action or "unknown", level=level or "unknown"
+        ).inc()
+        if latency_ms is not None:
+            m["compaction_latency"].observe(float(latency_ms))
+        if input_chars:
+            m["compaction_input_chars"].observe(int(input_chars))
+        if summary_chars:
+            m["compaction_summary_chars"].observe(int(summary_chars))
+        if irs is not None:
+            m["compaction_irs"].observe(max(0.0, min(1.0, float(irs))))
+    except Exception:  # noqa: BLE001 埋点异常绝不影响业务
         pass
 
 
@@ -281,6 +338,58 @@ def _percentile_from_buckets(samples: list[dict[str, Any]], pct: float) -> float
     return round(buckets[-1][0], 1)
 
 
+def _max_bucket_bound(samples: list[dict[str, Any]]) -> float | None:
+    """直方图中「已观测到的最大桶上界」，用于近似最大值（Prometheus 不直接给 max）。"""
+    total: float | None = None
+    buckets: list[tuple[float, float]] = []
+    for s in samples:
+        name = str(s.get("name", ""))
+        if name.endswith("_count"):
+            total = float(s.get("value", 0))
+            continue
+        if not name.endswith("_bucket"):
+            continue
+        try:
+            upper = float((s.get("labels") or {}).get("le"))
+        except (TypeError, ValueError):
+            continue  # 跳过 +Inf
+        buckets.append((upper, float(s.get("value", 0))))
+    if not total:
+        return None
+    # 累计桶：第一个累计数达到总量的上界，就是「已观测到的最大值」所在桶
+    hit = [upper for upper, count in buckets if count >= total]
+    return round(min(hit), 1) if hit else None
+
+
+def _histogram_avg(samples: list[dict[str, Any]]) -> float | None:
+    """由直方图的 _sum / _count 样本算均值（Prometheus 不直接给 avg）。"""
+    total = None
+    count = None
+    for s in samples:
+        name = str(s.get("name", ""))
+        if name.endswith("_count"):
+            count = float(s.get("value", 0))
+        elif name.endswith("_sum"):
+            total = float(s.get("value", 0))
+    if not count:
+        return None
+    return round((total or 0.0) / count, 4)
+
+
+def _counter_samples_by_name(
+    families: dict[str, Any], sample_name: str
+) -> list[dict[str, Any]]:
+    """按样本名取 Counter 样本。
+
+    Prometheus 的 Counter：**family 名不带 `_total`**（如 `kb_requests`），
+    样本名才带（`kb_requests_total` / `kb_requests_created`）。这里两个 key 都试，
+    再按样本名过滤——否则会把 `*_created` 的时间戳一起算进总量。
+    """
+    family = sample_name[: -len("_total")] if sample_name.endswith("_total") else sample_name
+    fam = families.get(family) or families.get(sample_name) or {}
+    return [s for s in (fam.get("samples") or []) if s.get("name") == sample_name]
+
+
 def metrics_summary() -> dict[str, Any]:
     """汇总关键指标当前值（供 /metrics/summary JSON，结构面向前端直接画图）。
 
@@ -302,6 +411,15 @@ def metrics_summary() -> dict[str, Any]:
         "metrics": [],
         "ttft": {"count": 0, "avg": None, "p50": None, "p95": None},
         "requests": {"total": 0, "errors": 0, "errorRate": 0.0},
+        "compaction": {
+            "total": 0,
+            "byAction": {},
+            "byLevel": {},
+            "fallbackRate": 0.0,
+            "summaryChars": {"p95": None, "max": None},
+            "latencyMs": {"p95": None},
+            "irsAvg": None,
+        },
         "uptimeSeconds": round(time.time() - _START_TIME, 1),
         "families": {},
     }
@@ -354,7 +472,7 @@ def metrics_summary() -> dict[str, Any]:
     }
 
     # 请求错误率：status=error 的占比
-    req_samples = families.get("kb_requests_total", {}).get("samples", [])
+    req_samples = _counter_samples_by_name(families, "kb_requests_total")
     req_total = sum(float(s["value"]) for s in req_samples)
     req_errors = sum(
         float(s["value"]) for s in req_samples if s["labels"].get("status") == "error"
@@ -363,6 +481,42 @@ def metrics_summary() -> dict[str, Any]:
         "total": int(req_total),
         "errors": int(req_errors),
         "errorRate": round(req_errors / req_total, 4) if req_total else 0.0,
+    }
+
+    # 记忆压缩：次数 / 结果分布 / 命中层级 / 摘要长度 / 延迟 / IRS
+    comp_samples = _counter_samples_by_name(families, "kb_compactions_total")
+    by_action: dict[str, int] = {}
+    by_level: dict[str, int] = {}
+    for s in comp_samples:
+        value = int(float(s["value"]))
+        action = s["labels"].get("action", "unknown")
+        level = s["labels"].get("level", "unknown")
+        by_action[action] = by_action.get(action, 0) + value
+        by_level[level] = by_level.get(level, 0) + value
+    comp_total = sum(by_action.values())
+    summary["compaction"] = {
+        "total": comp_total,
+        "byAction": by_action,
+        "byLevel": by_level,
+        "fallbackRate": round(by_action.get("fallback", 0) / comp_total, 4)
+        if comp_total
+        else 0.0,
+        "summaryChars": {
+            "p95": _percentile_from_buckets(
+                families.get("kb_compaction_summary_chars", {}).get("samples", []), 0.95
+            ),
+            "max": _max_bucket_bound(
+                families.get("kb_compaction_summary_chars", {}).get("samples", [])
+            ),
+        },
+        "latencyMs": {
+            "p95": _percentile_from_buckets(
+                families.get("kb_compaction_latency_ms", {}).get("samples", []), 0.95
+            )
+        },
+        "irsAvg": _histogram_avg(
+            families.get("kb_compaction_irs", {}).get("samples", [])
+        ),
     }
     return summary
 

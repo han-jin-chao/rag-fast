@@ -1,14 +1,17 @@
-"""专业术语识别 + 人工确认（纯标准库）。
+"""专业术语识别 + 人工确认（规则打底 + 可选 LLM 抽候选）。
 
 规则优先：命中专业术语词典即高置信（0.95）；对规则未命中的可疑片段
-（全大写缩写、带连字符编号）标 confidence=0.5、source="llm_candidate"，
-进入人工确认清单。人工确认结果落盘 data/rag_guard/term_reviews.jsonl。
+（全大写缩写、带连字符编号）标 confidence=0.5、source="pattern_candidate"，
+进入人工确认清单；再由 LLM 抽领域候选（confidence=0.6、source="llm_candidate"）
+补充。LLM 不可用（缺依赖 / 超时 / 熔断 / 解析失败）时完全退回纯规则行为。
+人工确认结果落盘 data/rag_guard/term_reviews.jsonl。
 """
 
 from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -56,12 +59,112 @@ REVIEW_LOG = (
 )
 
 
+def _llm_extract_candidates(text: str, exclude: set[str]) -> list[dict]:
+    """用 LLM 抽领域术语候选（低频 / 后台场景）。
+
+    返回 [{term, kind, matched, confidence=0.6, source="llm_candidate"}]。
+    任何异常（未启用 / 缺依赖 / 超时 / 熔断 / 解析失败）一律返回 []，绝不抛出，
+    使调用方完全退回纯规则结果。
+    """
+    if not text:
+        return []
+    try:
+        from ..config import TERMINOLOGY
+    except Exception:  # noqa: BLE001 配置不可用 → 降级
+        return []
+    if not TERMINOLOGY.get("llm_enabled", False):
+        return []
+
+    try:
+        from pydantic import BaseModel, Field
+
+        from ..llm import make_lite_llm
+    except Exception:  # noqa: BLE001 缺依赖 / 初始化失败 → 降级
+        return []
+
+    try:
+        max_candidates = max(0, int(TERMINOLOGY.get("llm_max_candidates", 8) or 8))
+        timeout_s = float(TERMINOLOGY.get("llm_timeout_s", 20.0) or 20.0)
+    except Exception:  # noqa: BLE001 配置值非法 → 取默认
+        max_candidates, timeout_s = 8, 20.0
+    if max_candidates <= 0:
+        return []
+
+    class TermCandidate(BaseModel):
+        """单条术语候选。"""
+
+        term: str = Field(default="", description="术语原文片段")
+        kind: str = Field(default="未知", description="术语类型")
+        reason: str = Field(default="", description="判定为术语的理由")
+
+    class TermCandidates(BaseModel):
+        """LLM 抽取结果。"""
+
+        candidates: list[TermCandidate] = Field(default_factory=list)
+
+    exclude_desc = "、".join(sorted(exclude)) if exclude else "（无）"
+    prompt = (
+        "你是电表 / 计量领域知识库的术语抽取助手。请从下面文本中抽取属于"
+        "「电表、计量、通信规约、故障码、准确度等级、型号」领域的专业术语。\n"
+        "要求：只输出真正的领域术语，不要输出普通词汇、通用词或停用词；"
+        "不要输出排除列表里已有的术语；最多输出 "
+        f"{max_candidates} 条。\n"
+        f"排除列表：{exclude_desc}\n"
+        f"文本：{text}\n"
+    )
+
+    holder: dict = {}
+
+    def _run() -> None:
+        try:
+            llm = make_lite_llm(temperature=0.0, streaming=False)
+            holder["out"] = llm.with_structured_output(TermCandidates).invoke(prompt)
+        except Exception as exc:  # noqa: BLE001 网络 / 超时 / 熔断 / 解析失败 → 降级
+            holder["err"] = exc
+
+    thread = threading.Thread(target=_run, daemon=True)
+    try:
+        thread.start()
+        thread.join(timeout=timeout_s)
+    except Exception:  # noqa: BLE001
+        return []
+    if thread.is_alive() or "err" in holder:  # 超时或调用失败 → 降级
+        return []
+
+    out = holder.get("out")
+    if out is None:
+        return []
+    raw = getattr(out, "candidates", None)
+    if raw is None and isinstance(out, dict):
+        raw = out.get("candidates")
+    if not raw:
+        return []
+
+    results: list[dict] = []
+    for item in list(raw)[:max_candidates]:
+        term = str(getattr(item, "term", "") or "").strip()
+        if not term or term.lower() in exclude:
+            continue
+        kind = str(getattr(item, "kind", "") or "").strip() or "未知"
+        results.append(
+            {
+                "term": term,
+                "kind": kind,
+                "matched": term,
+                "confidence": 0.6,
+                "source": "llm_candidate",
+            }
+        )
+    return results
+
+
 def extract_terms(text: str) -> list[dict]:
     """抽取专业术语。
 
     返回 [{term, kind, matched, confidence, source}]：
       · 规则命中 → confidence=0.95, source="rule"；
-      · 可疑片段 → confidence=0.5, source="llm_candidate"。
+      · 可疑片段 → confidence=0.5, source="pattern_candidate"；
+      · LLM 候选 → confidence=0.6, source="llm_candidate"（不可用则无此项）。
     """
     text = text or ""
     terms: list[dict] = []
@@ -103,16 +206,31 @@ def extract_terms(text: str) -> list[dict]:
                     "kind": kind,
                     "matched": cand,
                     "confidence": 0.5,
-                    "source": "llm_candidate",
+                    "source": "pattern_candidate",
                 }
             )
+
+    # LLM 抽候选补充（规则打底，LLM 增强）：按已见术语去重后合流；
+    # 任何异常 / 不可用都只保留纯规则结果，绝不阻断。
+    try:
+        seen_terms = {k[0] for k in seen}
+        for cand in _llm_extract_candidates(text, seen_terms):
+            name = str(cand.get("term", "")).strip()
+            key = name.lower()
+            if not name or key in seen_terms:
+                continue
+            seen_terms.add(key)
+            terms.append(cand)
+    except Exception:  # noqa: BLE001 LLM 合流失败 → 退回纯规则
+        pass
     return terms
 
 
 def needs_human_review(terms: list[dict]) -> bool:
-    """存在低置信（<0.8）或 llm_candidate 术语时，需要人工确认。"""
+    """存在低置信（<0.8）或候选（llm_candidate / pattern_candidate）术语时需人工确认。"""
     return any(
-        (t.get("confidence", 0) or 0) < 0.8 or t.get("source") == "llm_candidate"
+        (t.get("confidence", 0) or 0) < 0.8
+        or t.get("source") in ("llm_candidate", "pattern_candidate")
         for t in terms
     )
 

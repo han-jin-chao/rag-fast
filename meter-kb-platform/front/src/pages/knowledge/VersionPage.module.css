@@ -1,0 +1,32 @@
+/* 索引版本（桌面）页面样式（CSS Modules，仅引用设计令牌变量） */
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.sectionGap {
+  margin-bottom: var(--space-md);
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+/* 构建中数值高亮 */
+.buildingActive {
+  color: var(--brand-primary);
+}
+
+.progressTag {
+  margin-bottom: var(--space-xs);
+}
+
+@media (max-width: 767px) {
+  .statGrid {
+    grid-template-columns: 1fr;
+    gap: var(--space-sm);
+  }
+}

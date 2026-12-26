@@ -1,0 +1,36 @@
+/* 压测看板（桌面端）样式（CSS Modules，仅引用 global.css 暴露的设计令牌变量） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* 指标卡：桌面 3 列 */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+
+.titleWithIcon {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* 图表主体高度（ChartCard 已提供最小高度兜底） */
+.chart {
+  width: 100%;
+  height: 320px;
+}
+
+@media (max-width: 991px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .chart {
+    height: 260px;
+  }
+}

@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { authApi } from '../api';
-import { TOKEN_KEY, USER_KEY } from '../api/request';
+import { TOKEN_KEY, USER_KEY } from '../lib/http';
 import type { UserInfo } from '../api/types';
 
 interface AuthContextValue {
@@ -10,12 +10,15 @@ interface AuthContextValue {
   login: (token: string, user: UserInfo) => void;
   /** 退出登录：调用后端接口并清理本地状态（后端失败也继续清理） */
   logout: () => Promise<void>;
+  /** 是否为管理员 */
+  isAdmin: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   login: () => undefined,
   logout: async () => undefined,
+  isAdmin: false,
 });
 
 /** 从 localStorage 读取用户信息（容错处理脏数据） */
@@ -49,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
+    <AuthContext.Provider value={{ user, login, logout, isAdmin: user?.role === 'ADMIN' }}>
       {children}
     </AuthContext.Provider>
   );

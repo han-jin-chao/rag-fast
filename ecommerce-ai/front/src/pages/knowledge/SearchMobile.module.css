@@ -1,0 +1,78 @@
+/* 检索（移动端）页面布局 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.searchRow {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 移动端触控目标 ≥44px */
+.searchRow :global(.ant-btn) {
+  min-height: 44px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card {
+  padding: 12px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.fileName {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.cardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--space-sm);
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.cardActions {
+  display: flex;
+  gap: var(--space-xs);
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--neutral-border-secondary);
+}
+
+.cardActions :global(.ant-btn) {
+  min-height: 44px;
+}
+
+.pagination {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+}

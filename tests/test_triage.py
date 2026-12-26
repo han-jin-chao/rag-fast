@@ -18,17 +18,44 @@ from meter_kb.triage import ESCALATE_MIN_LEN, should_escalate
         "排查一下这只表为什么计量偏快",
         "帮我诊断一下通信失败",
         "定位这个终端离线的原因",
-        "跨文档对比新旧检定规程的差异",
-        "DL/T 645 和 DL/T 698 的区别是什么",
         "0.5S 级和 1.0 级电表哪个更合适",
-        "这两份资料的差异在哪里",
     ],
 )
 def test_should_escalate_on_multi_hop_intent(question: str) -> None:
-    """命中排查 / 诊断 / 跨文档对比 / 选型 等显式多跳意图时应升级。"""
+    """命中排查 / 诊断 / 选型 等显式多跳意图时应升级。"""
     escalated, reason = should_escalate(question)
     assert escalated is True
     assert reason.startswith("命中多跳信号")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "跨文档对比新旧检定规程的差异",
+        "DL/T 645 和 DL/T 698 的区别是什么",
+        "这两份资料的差异在哪里",
+        "比较两款表的优劣",
+    ],
+)
+def test_pure_compare_intent_stays_single_agent(question: str) -> None:
+    """纯对比类不升级多 Agent：单 Agent + compare_documents 足够。
+
+    实测：多 Agent 4 角色串行约 131 秒，单 Agent 约 20 秒，答案质量相当。
+    因此「对比/区别/差异/比较/优劣」这类只需取两组资料并归纳的任务不再升级。
+    """
+    assert should_escalate(question)[0] is False
+
+
+def test_deep_mode_forces_multi_agent() -> None:
+    """deep 模式无条件升级（用户已明确要求深度编排）。"""
+    escalated, reason = should_escalate("Err-08 什么原因", mode="deep")
+    assert escalated is True
+    assert "深度模式" in reason
+
+
+def test_fast_mode_never_escalates() -> None:
+    """fast 模式永不升级（用户明确要快，多 Agent 要多花 3~4 次模型调用）。"""
+    assert should_escalate("排查一下这只表为什么计量偏快", mode="fast")[0] is False
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,7 @@
+/* MCP 注册中心（桌面端）页面布局 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}

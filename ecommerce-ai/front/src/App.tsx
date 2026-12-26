@@ -1,142 +1,150 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { ConfigProvider } from 'antd';
+import { Suspense, lazy, useEffect, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { ConfigProvider, Spin } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { AuthProvider } from './context/AuthContext';
 import { RequireAdmin, RequireAuth } from './components/Guards';
-import AppLayout from './components/AppLayout';
-import Login from './components/Login';
-import Dashboard from './pages/Dashboard';
-import Chat from './pages/Chat';
-import Agents from './pages/Agents';
-import Catalog from './pages/Catalog';
-import KbManage from './pages/KbManage';
-import Search from './pages/Search';
-import Materials from './pages/Materials';
-import EvalCenter from './pages/EvalCenter';
-import TokenCenter from './pages/TokenCenter';
-import ConfigCenter from './pages/ConfigCenter';
-import Audit from './pages/Audit';
-import Users from './pages/Users';
-import OpsMonitor from './pages/OpsMonitor';
-import Benchmark from './pages/Benchmark';
-import Quality from './pages/Quality';
-import Trace from './pages/Trace';
-import CustomerService from './pages/CustomerService';
-import DataPlatform from './pages/DataPlatform';
-import MaterialCenter from './pages/MaterialCenter';
-import SalesAssess from './pages/SalesAssess';
-import McpRegistry from './pages/McpRegistry';
-import AgentCluster from './pages/AgentCluster';
+import ErrorBoundary from './components/ErrorBoundary';
+import DesktopShell from './components/layout/DesktopShell';
+import MobileShell from './components/layout/MobileShell';
+import { antdTheme, brandInfo } from './theme/themes';
+import { useIsMobile } from './theme/responsive';
+import { desktopRoutes, mobileRoutes } from './app/routes';
 
-/** 应用根组件：antd 中文 locale + 认证上下文 + 路由 */
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+
+const routeFallback = (
+  <div style={{ display: 'flex', justifyContent: 'center', padding: '120px 0' }}>
+    <Spin />
+  </div>
+);
+
+/** 路由变化时同步浏览器标题：品牌 + 页面名 */
+function DocumentTitle() {
+  const location = useLocation();
+
+  useEffect(() => {
+    const map = new Map<string, string>();
+    desktopRoutes.forEach((route) => map.set(route.path, route.title));
+    mobileRoutes.forEach((route) => map.set(route.path, route.title));
+    const title = map.get(location.pathname);
+    document.title = title ? `${title} · ${brandInfo.name}` : brandInfo.name;
+  }, [location.pathname]);
+
+  return null;
+}
+
+/**
+ * 设备分流：窄屏（<768px）只能进移动端页面树，宽屏访问 /m 时回到桌面。
+ *
+ * 没有这一层时，手机打开站点会落到桌面布局（折叠侧边栏 + 桌面表格），移动端页面等于白写。
+ */
+function DeviceGate({ mobile, children }: { mobile: boolean; children: ReactNode }) {
+  const isMobile = useIsMobile();
+  const location = useLocation();
+
+  if (mobile && !isMobile) {
+    const desktopPath = location.pathname.replace(/^\/m/, '') || '/dashboard';
+    return <Navigate to={desktopPath} replace />;
+  }
+  if (!mobile && isMobile) {
+    const path = location.pathname === '/' ? '/dashboard' : location.pathname;
+    return <Navigate to={`/m${path}`} replace />;
+  }
+  return <>{children}</>;
+}
+
+/**
+ * 应用根组件。
+ *
+ * 分层：
+ * 1. ConfigProvider：双品牌主题 + 中文 locale（唯一主题入口）
+ * 2. AuthProvider：登录态
+ * 3. Router：桌面（/）与移动端（/m）两套独立页面树，由 DeviceGate 按视口自动分流
+ */
 export default function App() {
   return (
-    <ConfigProvider locale={zhCN}>
+    <ConfigProvider locale={zhCN} theme={antdTheme}>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
-            {/* 公开路由 */}
-            <Route path="/login" element={<Login />} />
-
-            {/* 登录即可访问 */}
-            <Route
-              element={
-                <RequireAuth>
-                  <AppLayout />
-                </RequireAuth>
-              }
-            >
-              <Route index element={<Navigate to="/dashboard" replace />} />
-              <Route path="dashboard" element={<Dashboard />} />
-              {/* 智能应用 */}
-              <Route path="chat" element={<Chat />} />
-              <Route path="agents" element={<Agents />} />
-              <Route path="catalog" element={<Catalog />} />
-              <Route path="customer-service" element={<CustomerService />} />
-              {/* 知识与数据 */}
-              <Route path="kb" element={<KbManage />} />
-              <Route path="search" element={<Search />} />
-              <Route path="materials" element={<Materials />} />
-              <Route path="material-center" element={<MaterialCenter />} />
-              <Route path="data-platform" element={<DataPlatform />} />
-              {/* 经营与治理 */}
-              <Route path="sales-assess" element={<SalesAssess />} />
-              <Route path="mcp-registry" element={<McpRegistry />} />
-              <Route path="agent-cluster" element={<AgentCluster />} />
-              {/* 运维监控 */}
-              <Route path="ops" element={<OpsMonitor />} />
-
-              {/* 仅管理员：运营与质控 */}
+          <DocumentTitle />
+          <Suspense fallback={routeFallback}>
+            <Routes>
               <Route
-                path="eval-center"
+                path="/login"
                 element={
-                  <RequireAdmin>
-                    <EvalCenter />
-                  </RequireAdmin>
-                }
-              />
-              <Route
-                path="benchmark"
-                element={
-                  <RequireAdmin>
-                    <Benchmark />
-                  </RequireAdmin>
-                }
-              />
-              <Route
-                path="quality"
-                element={
-                  <RequireAdmin>
-                    <Quality />
-                  </RequireAdmin>
-                }
-              />
-              <Route
-                path="trace"
-                element={
-                  <RequireAdmin>
-                    <Trace />
-                  </RequireAdmin>
+                  <ErrorBoundary>
+                    <LoginPage />
+                  </ErrorBoundary>
                 }
               />
 
-              {/* 仅管理员：平台 */}
+              {/* 桌面端 */}
               <Route
-                path="token"
                 element={
-                  <RequireAdmin>
-                    <TokenCenter />
-                  </RequireAdmin>
+                  <RequireAuth>
+                    <DeviceGate mobile={false}>
+                      <DesktopShell />
+                    </DeviceGate>
+                  </RequireAuth>
                 }
-              />
-              <Route
-                path="config"
-                element={
-                  <RequireAdmin>
-                    <ConfigCenter />
-                  </RequireAdmin>
-                }
-              />
-              <Route
-                path="audit"
-                element={
-                  <RequireAdmin>
-                    <Audit />
-                  </RequireAdmin>
-                }
-              />
-              <Route
-                path="users"
-                element={
-                  <RequireAdmin>
-                    <Users />
-                  </RequireAdmin>
-                }
-              />
-            </Route>
+              >
+                <Route index element={<Navigate to="/dashboard" replace />} />
+                {desktopRoutes.map(({ path, adminOnly, Component }) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={
+                      <ErrorBoundary>
+                        {adminOnly ? (
+                          <RequireAdmin>
+                            <Component />
+                          </RequireAdmin>
+                        ) : (
+                          <Component />
+                        )}
+                      </ErrorBoundary>
+                    }
+                  />
+                ))}
+                {/* 历史链接兼容：文件管理已并入知识库 */}
+                <Route path="/files" element={<Navigate to="/kb" replace />} />
+              </Route>
 
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
-          </Routes>
+              {/* 移动端独立页面树 */}
+              <Route
+                path="/m"
+                element={
+                  <RequireAuth>
+                    <DeviceGate mobile>
+                      <MobileShell />
+                    </DeviceGate>
+                  </RequireAuth>
+                }
+              >
+                <Route index element={<Navigate to="/m/dashboard" replace />} />
+                {mobileRoutes.map(({ path, adminOnly, Component }) => (
+                  <Route
+                    key={path}
+                    path={path.replace(/^\/m\/?/, '')}
+                    element={
+                      <ErrorBoundary>
+                        {adminOnly ? (
+                          <RequireAdmin>
+                            <Component />
+                          </RequireAdmin>
+                        ) : (
+                          <Component />
+                        )}
+                      </ErrorBoundary>
+                    }
+                  />
+                ))}
+              </Route>
+
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </ConfigProvider>

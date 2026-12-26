@@ -1,0 +1,71 @@
+/* Token 中台（桌面）布局：指标卡自适应 + 趋势图与配额卡双栏 */
+
+/* KPI 区：5 张指标卡按内容宽度自适应铺满，窄屏自动换行 */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+  gap: var(--space-md);
+}
+
+/* 趋势图为主、我的配额卡为次 */
+.overviewRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.chartEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+}
+
+/* 我的配额卡：已用 / 配额为主视觉，进度条与周期次之 */
+.quotaValue {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--neutral-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.quotaTotal {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--neutral-text-tertiary);
+}
+
+.quotaMeta {
+  margin-top: var(--space-xs);
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.quotaAction {
+  width: 100%;
+  margin-top: var(--space-md);
+}
+
+/* 弹窗内输入控件占满一行 */
+.fullWidth {
+  width: 100%;
+}
+
+@media (max-width: 991px) {
+  .overviewRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chartEmpty {
+    min-height: 260px;
+  }
+}
+
+@media (max-width: 767px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-sm);
+  }
+}

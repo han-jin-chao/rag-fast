@@ -1,0 +1,164 @@
+/**
+ * 数据中台各子区块共用样式（桌面 + 移动）。
+ * 只引用 global.css 暴露的 CSS 变量，禁止硬编码色值。
+ */
+
+/* ---------------- 区块堆叠 ---------------- */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* ---------------- 工具条 / 表单 ---------------- */
+
+.filterWrap {
+  margin-bottom: var(--space-sm);
+}
+
+.dateInput {
+  width: 220px;
+}
+
+.trackForm {
+  row-gap: var(--space-xs);
+}
+
+.propsInput {
+  width: 260px;
+}
+
+/* ---------------- 表格行内操作 ---------------- */
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* ---------------- 报表图表区 ---------------- */
+
+.chartGrid {
+  display: grid;
+  gap: var(--space-md);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.chartItem {
+  min-width: 0;
+}
+
+.chartTitle {
+  margin-bottom: var(--space-xs);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.chart {
+  width: 100%;
+  height: 220px;
+}
+
+/* ---------------- 移动端卡片 ---------------- */
+
+.cardHead {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.cardMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.cardText {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.cardMetricValue {
+  flex-shrink: 0;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand-primary);
+}
+
+.cardFields {
+  display: grid;
+  gap: 6px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 10px;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldValue {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+/* ---------------- 移动端分页器 ---------------- */
+
+.pager {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-sm) 0 0;
+}
+
+/* ---------------- 移动端：单列、无横向滚动、触控 ≥44px ---------------- */
+
+@media (max-width: 767px) {
+  .stack {
+    gap: 12px;
+  }
+
+  .dateInput,
+  .propsInput {
+    width: 100%;
+  }
+
+  .chartGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .chart {
+    height: 200px;
+  }
+
+  .pager :global(.ant-pagination) {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 8px;
+  }
+
+  .pager :global(.ant-pagination-item),
+  .pager :global(.ant-pagination-prev),
+  .pager :global(.ant-pagination-next) {
+    min-width: 44px;
+    height: 44px;
+    line-height: 44px;
+  }
+}

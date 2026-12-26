@@ -1,0 +1,152 @@
+/* 投标合规审核样式（桌面 + 移动共用，CSS Modules）——只用设计令牌变量，禁止硬编码色值 */
+
+/* ================= 桌面：左输入 + 右报告 ================= */
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  align-items: start;
+}
+
+@media (min-width: 992px) {
+  .workspace {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+}
+
+.titleIcon {
+  margin-right: var(--space-xs);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.requirements {
+  resize: vertical;
+}
+
+.actions {
+  width: 100%;
+}
+
+.primaryBtn {
+  min-width: 120px;
+}
+
+.fileMeta {
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+  word-break: break-all;
+}
+
+.skillBanner {
+  margin-bottom: var(--space-sm);
+}
+
+.reportCard {
+  min-width: 0;
+}
+
+/* ================= Markdown 渲染 ================= */
+
+.markdown {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--neutral-text);
+  word-break: break-word;
+}
+
+.markdown > *:first-child {
+  margin-top: 0;
+}
+
+.markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.markdown pre {
+  padding: 12px 16px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-bg-container);
+  background: var(--neutral-text);
+  border-radius: var(--radius-md);
+}
+
+.markdown code {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+.markdown :not(pre) > code {
+  padding: 2px 6px;
+  font-size: 13px;
+  color: var(--brand-primary-active);
+  background: var(--brand-primary-soft);
+  border-radius: var(--radius-sm);
+}
+
+.markdown table {
+  width: 100%;
+  margin: 8px 0;
+  border-collapse: collapse;
+}
+
+.markdown th,
+.markdown td {
+  padding: 6px 10px;
+  border: 1px solid var(--neutral-border);
+}
+
+.markdown th {
+  background: var(--neutral-bg-hover);
+}
+
+.markdown blockquote {
+  padding: 4px 12px;
+  margin: 8px 0;
+  color: var(--neutral-text-secondary);
+  background: var(--neutral-bg-hover);
+  border-left: 4px solid var(--brand-primary);
+}
+
+/* ================= 移动：单列卡片 ================= */
+
+.mobilePage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+/* 移动端所有按钮触控目标 ≥44px（WCAG 2.5.5） */
+.mobilePage :global(.ant-btn) {
+  min-height: 44px;
+}
+
+.mobileActions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  width: 100%;
+}
+
+.touchBtn {
+  min-height: 44px;
+}
+
+.mobileFileMeta {
+  margin-top: var(--space-xs);
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+  word-break: break-all;
+}
+
+@media (max-width: 767px) {
+  .markdown pre {
+    padding: 10px 12px;
+  }
+}

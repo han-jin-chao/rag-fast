@@ -1,0 +1,35 @@
+/* 商品查询结果视图（桌面 / 移动共用） */
+
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
+}
+
+.model {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.category {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--neutral-text-tertiary);
+}
+
+.textResult {
+  padding: var(--space-md);
+  margin-bottom: 0;
+  white-space: pre-wrap;
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-md);
+}
+
+/* 移动端：Descriptions 单列，避免横向溢出 */
+@media (max-width: 767px) {
+  .textResult {
+    padding: 12px;
+  }
+}

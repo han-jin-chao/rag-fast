@@ -41,6 +41,16 @@ public class DeviceTestRunner {
 
     @Async("deviceExecutor")
     public void execute(Long runId, Long planId, Long channelId, int repeat, int repeatIntervalMs) {
+        execute(runId, planId, channelId, repeat, repeatIntervalMs, 0);
+    }
+
+    /**
+     * 执行测试；startFrom 为跳过的扁平步数（round * 步骤数 + 步骤下标），用于断点续跑。
+     * startFrom=0 等价于从头执行。
+     */
+    @Async("deviceExecutor")
+    public void execute(Long runId, Long planId, Long channelId, int repeat, int repeatIntervalMs,
+                        int startFrom) {
         DeviceTestRun run = runMapper.selectById(runId);
         try {
             DeviceTestPlan plan = planMapper.selectById(planId);
@@ -57,8 +67,14 @@ public class DeviceTestRunner {
             if (!Integer.valueOf(1).equals(channel.getStatus())) {
                 serialPortService.open(channel);
             }
+            int skipped = 0;
             for (int r = 0; r < repeat; r++) {
                 for (int i = 0; i < steps.size(); i++) {
+                    // 断点续跑：跳过已完成的前 startFrom 步，不重复下发报文
+                    if (skipped < startFrom) {
+                        skipped++;
+                        continue;
+                    }
                     if (runState.isStopRequested(runId)) {
                         finish(run, plan, channel, "STOPPED");
                         return;

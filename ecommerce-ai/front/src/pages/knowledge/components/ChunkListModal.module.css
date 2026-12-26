@@ -1,0 +1,28 @@
+/* 文档片段列表 */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.item {
+  display: flex;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  font-size: 13px;
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.index {
+  flex: none;
+  font-weight: 600;
+  color: var(--brand-primary);
+}
+
+.text {
+  min-width: 0;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}

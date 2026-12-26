@@ -4,9 +4,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from ecom_kb.products import db_status, list_sales_logs, query_product, reload, search_material
+from ecom_kb.products import (
+    db_status,
+    list_sales_logs,
+    query_product,
+    reload,
+    search_material,
+    search_products,
+)
 from ecom_kb.tools import query_product_tool
-from ..schemas import MaterialQuery, ProductQuery
+from ..schemas import MaterialQuery, ProductQuery, ProductSearchQuery
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
@@ -24,6 +31,20 @@ def get_product(req: ProductQuery) -> dict:
 @router.post("/materials")
 def get_materials(req: MaterialQuery) -> dict:
     items = search_material(req.keyword or "")
+    return {"ok": True, "count": len(items), "items": items}
+@router.post("/search")
+def search_catalog(req: ProductSearchQuery) -> dict:
+    """结构化商品检索：价格 / 库存 / 资质 / 参数先过滤，关键词只影响排序。"""
+    items = search_products(
+        req.query,
+        category=req.category,
+        price_min=req.price_min,
+        price_max=req.price_max,
+        min_stock=req.min_stock,
+        certs=req.certs,
+        specs=req.specs,
+        limit=req.limit,
+    )
     return {"ok": True, "count": len(items), "items": items}
 
 

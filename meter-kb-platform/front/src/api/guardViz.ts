@@ -373,6 +373,18 @@ export function verifyAnswer(payload: VerifyRequest): Promise<VerifyResult> {
   return guardClient.post<VerifyResult>('/rag-guard/verify', payload).then((r) => r.data);
 }
 
+/** 降级答案（校验不通过时返回拒答话术） */
+export interface GuardAnswerResult {
+  blocked: boolean;
+  reason?: string;
+  answer?: string;
+}
+
+/** POST /rag-guard/guard：校验并给出可直接展示的最终答案（blocked 时为拒答话术） */
+export function guardAnswer(payload: VerifyRequest): Promise<GuardAnswerResult> {
+  return guardClient.post<GuardAnswerResult>('/rag-guard/guard', payload).then((r) => r.data);
+}
+
 /** 知识库语料审核 */
 export function getCorpusReview(): Promise<CorpusReviewResult> {
   return guardClient.get<CorpusReviewResult>('/rag-guard/corpus-review').then((r) => r.data);

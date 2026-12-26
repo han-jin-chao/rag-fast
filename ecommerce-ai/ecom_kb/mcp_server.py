@@ -40,7 +40,9 @@ from ecom_kb.config import (
     MCP_PROTOCOL_VERSION,
     MCP_SERVER_NAME,
 )
+from ecom_kb.guardrails import check_tool_call
 from ecom_kb.tools import (
+    export_sales_logs as _export_sales_logs,
     get_sales_log_tool as _get_sales_log,
     list_sales_logs_tool as _list_sales_logs,
     query_product_tool as _query_product,
@@ -82,6 +84,21 @@ def _run_tool(name: str, arguments: dict, fn) -> str:
         return f"【MCP 工具错误】{name}：{exc}"
 
 
+def _authorize(tool_name: str, args: dict) -> tuple[dict, str]:
+    """工具调用前的鉴权闸门：返回 (决策, 拒绝文案)。通过时文案为空。
+
+    身份取自 guardrails 的上下文变量 / 环境变量（缺省 local-agent / USER）；
+    被拒时把原因回给调用方，模型可据文案自我修正后重试。
+    """
+    decision = check_tool_call(tool_name, args)
+    if decision["allowed"]:
+        return decision, ""
+    text = f"【鉴权拒绝】{decision['reason']}"
+    if decision.get("ticket_id"):
+        text += f"（审批单：{decision['ticket_id']}，批准后带 _ticket_id 重试）"
+    return decision, text
+
+
 mcp = FastMCP(
     MCP_SERVER_NAME,
     instructions=(
@@ -98,6 +115,9 @@ def query_product(model: str) -> str:
     Args:
         model: 商品型号，如 "DTZ1352"。
     """
+    _, denied = _authorize("query_product", {"model": model})
+    if denied:
+        return denied
     return _run_tool("query_product", {"model": model}, lambda: _query_product(model))
 
 
@@ -108,12 +128,18 @@ def search_material(keyword: str) -> str:
     Args:
         keyword: 关键词，可匹配标题 / 内容 / 型号，如 "0.2S"。
     """
+    _, denied = _authorize("search_material", {"keyword": keyword})
+    if denied:
+        return denied
     return _run_tool("search_material", {"keyword": keyword}, lambda: _search_material(keyword))
 
 
 @mcp.tool()
 def list_sales_logs() -> str:
     """列出销售对话记录（供销售考核 Agent 质检）。"""
+    _, denied = _authorize("list_sales_logs", {})
+    if denied:
+        return denied
     return _run_tool("list_sales_logs", {}, _list_sales_logs)
 
 
@@ -124,6 +150,9 @@ def get_sales_log(sid: str) -> str:
     Args:
         sid: 会话 id，如 "s-001"。
     """
+    _, denied = _authorize("get_sales_log", {"sid": sid})
+    if denied:
+        return denied
     return _run_tool("get_sales_log", {"sid": sid}, lambda: _get_sales_log(sid))
 
 
@@ -136,22 +165,45 @@ def sync_product_spec(model: str, param: str, value: str) -> str:
         param: 参数名，如 "准确度"。
         value: 新值，如 "0.5S级"。
     """
+    args = {"model": model, "param": param, "value": value}
+    _, denied = _authorize("sync_product_spec", args)
+    if denied:
+        return denied
     return _run_tool(
         "sync_product_spec",
-        {"model": model, "param": param, "value": value},
+        args,
         lambda: _sync_product_spec(model, param, value),
     )
 
 
 @mcp.tool()
+def export_sales_logs(format: str = "json", limit: int = 20) -> str:
+    """导出销售对话记录（危险操作：需 REVIEWER 及以上 + 二次确认）。
+
+    Args:
+        format: 导出格式，json / csv / md。
+        limit: 最多导出多少条，1~200。
+    """
+    args = {"format": format, "limit": limit}
+    _, denied = _authorize("export_sales_logs", args)
+    if denied:
+        return denied
+    return _run_tool("export_sales_logs", args, lambda: _export_sales_logs(format, limit))
+
+
+@mcp.tool()
 def list_tools() -> str:
     """列出本 MCP Server 当前提供的全部工具名与协议版本（治理巡检用）。"""
+    _, denied = _authorize("list_tools", {})
+    if denied:
+        return denied
     return json.dumps(
         {
             "server": MCP_SERVER_NAME,
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "tools": ["query_product", "search_material", "list_sales_logs",
-                      "get_sales_log", "sync_product_spec", "list_tools"],
+                      "get_sales_log", "sync_product_spec", "export_sales_logs",
+                      "list_tools"],
         },
         ensure_ascii=False,
     )

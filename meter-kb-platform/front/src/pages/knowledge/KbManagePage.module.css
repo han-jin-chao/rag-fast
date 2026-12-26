@@ -1,0 +1,60 @@
+/* 知识库（桌面）页面样式（CSS Modules，仅引用设计令牌变量） */
+
+/* KPI / 统计卡片网格 */
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+/* 区块之间的纵向节奏 */
+.sectionGap {
+  margin-bottom: var(--space-md);
+}
+
+/* 危险操作面板：清空向量 / 重建索引 */
+.dangerPanel {
+  padding: var(--space-md) 20px;
+  background: var(--semantic-error-soft);
+  border: 1px solid var(--semantic-error-soft);
+  border-radius: var(--radius-lg);
+}
+
+.dangerTitle {
+  font-weight: 600;
+  color: var(--semantic-error);
+}
+
+.dangerActions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+/* 待入库高亮（数值） */
+.pendingActive {
+  color: var(--semantic-warning);
+}
+
+/* 状态筛选下拉宽度 */
+.filterSelect {
+  width: 160px;
+}
+
+/* 监控实时进度内的标签行 */
+.progressTag {
+  margin-bottom: var(--space-xs);
+}
+
+@media (max-width: 767px) {
+  .statGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-sm);
+  }
+
+  .dangerPanel {
+    padding: var(--space-sm) 12px;
+  }
+}

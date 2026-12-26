@@ -1,5 +1,5 @@
 // 各业务模块 API，路径与字段严格遵循后端契约
-import { clearAuthAndRedirect, http } from './request';
+import { clearAuthAndRedirect, http } from '../lib/http';
 import type {
   ChatMessage,
   ChatMode,

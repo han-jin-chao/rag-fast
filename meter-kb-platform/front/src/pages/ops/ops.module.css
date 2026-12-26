@@ -1,0 +1,189 @@
+/**
+ * 运维监控样式（桌面页 + 移动页共用）。
+ * 只引用 global.css 暴露的 CSS 变量，禁止硬编码色值。
+ */
+
+/* ---------------- 页面骨架 ---------------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.statusRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.metaText {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+}
+
+/* ---------------- 告警 ---------------- */
+
+.alertList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+/* ---------------- 组件健康卡片 ---------------- */
+
+.componentGrid {
+  display: grid;
+  gap: var(--space-sm);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.componentCard {
+  padding: 12px 16px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-top: 3px solid var(--neutral-text-tertiary);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.componentUp {
+  border-top-color: var(--semantic-success);
+}
+
+.componentDown {
+  border-top-color: var(--semantic-error);
+}
+
+.componentDegraded {
+  border-top-color: var(--semantic-warning);
+}
+
+.componentUnknown {
+  border-top-color: var(--neutral-text-tertiary);
+}
+
+.componentHead {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.componentName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.componentMeta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.componentDetail {
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tableBlock {
+  margin-top: var(--space-md);
+}
+
+/* ---------------- 指标卡栅格 ---------------- */
+
+.kpiGrid {
+  display: grid;
+  gap: var(--space-xs);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dangerText {
+  color: var(--semantic-error);
+}
+
+/* ---------------- 图表 ---------------- */
+
+.chartGrid {
+  display: grid;
+  gap: var(--space-sm);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: var(--space-md);
+}
+
+.chart {
+  width: 100%;
+  height: 240px;
+}
+
+/* ---------------- 入库进度 ---------------- */
+
+.progressHead {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-md);
+}
+
+.progressMeta {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--neutral-text-secondary);
+}
+
+.progressBar {
+  margin-top: 8px;
+}
+
+.progressMessage {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fileTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--space-sm);
+}
+
+.fileTag {
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+  border-radius: var(--radius-sm);
+}
+
+/* ---------------- 移动端：指标卡纵向堆叠、图表单列 ---------------- */
+
+@media (max-width: 767px) {
+  .page {
+    gap: 12px;
+  }
+
+  .componentGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .chartGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .chart {
+    height: 220px;
+  }
+}

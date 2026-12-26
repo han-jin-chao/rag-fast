@@ -290,6 +290,13 @@ public class DeviceController {
         return Result.ok();
     }
 
+    /** 断点续跑：从已完成步骤之后继续，不重跑已完成的步骤 */
+    @OperationLog("续跑设备测试")
+    @PostMapping("/runs/{id}/resume")
+    public Result<DeviceTestRun> resumeRun(@PathVariable Long id) {
+        return Result.ok(planService.resume(id));
+    }
+
     // ==================== 总览 ====================
 
     @GetMapping("/overview")

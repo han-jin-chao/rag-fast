@@ -1,0 +1,42 @@
+/* 商品中心（桌面） */
+
+.searchBar {
+  width: 100%;
+  max-width: 560px;
+}
+
+.resultWrap {
+  margin-top: var(--space-md);
+}
+
+.kindTag {
+  display: inline-block;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--brand-primary);
+  background: var(--brand-primary-soft);
+  border-radius: var(--radius-sm);
+}
+
+.muted {
+  color: var(--neutral-text-tertiary);
+}
+
+.turns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: var(--space-lg);
+}
+
+.turnRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.turnContent {
+  color: var(--neutral-text-secondary);
+  overflow-wrap: anywhere;
+}

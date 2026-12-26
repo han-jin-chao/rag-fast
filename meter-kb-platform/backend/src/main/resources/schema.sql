@@ -285,6 +285,10 @@ CREATE TABLE device_test_run (
     update_time DATETIME2     NULL
 );
 
+-- 断点续跑需要记住原始通道，否则只能用方案默认通道，可能跑错设备
+IF COL_LENGTH('device_test_run', 'channel_id') IS NULL
+ALTER TABLE device_test_run ADD channel_id BIGINT NULL;
+
 -- 设备测试步骤结果
 IF OBJECT_ID('device_test_step_result', 'U') IS NULL
 CREATE TABLE device_test_step_result (

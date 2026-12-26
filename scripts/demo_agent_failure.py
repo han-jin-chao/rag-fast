@@ -663,7 +663,8 @@ def main() -> None:
 
     _print_summary_table(results)
     print("\n全部场景完成")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

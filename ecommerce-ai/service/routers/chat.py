@@ -59,6 +59,14 @@ async def _single_stream(req: ChatRequest):
             q.put(sentinel)
 
     threading.Thread(target=_produce, daemon=True).start()
+    # 意图识别：规则优先、无外部依赖，失败静默降级（不影响回答）
+    try:
+        from ecom_kb.rag_guard.intent import classify_intent
+
+        intent = classify_intent(req.question)
+        yield _sse("intent", intent)
+    except Exception:  # noqa: BLE001
+        pass
     answer = ""
     while True:
         chunk = await asyncio.to_thread(q.get)

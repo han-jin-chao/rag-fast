@@ -1,5 +1,5 @@
 // 投标文件 / 技术规范书合规审核：multipart 上传 + SSE 流式报告
-import { clearAuthAndRedirect } from './request';
+import { clearAuthAndRedirect } from '../lib/http';
 import { readStream, type ChatStreamEvent } from './chat';
 
 export async function bidReviewStream(

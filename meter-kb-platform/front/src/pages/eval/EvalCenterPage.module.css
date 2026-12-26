@@ -1,0 +1,13 @@
+/* 评测中心桌面页样式（仅引用设计令牌变量） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.tabStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}

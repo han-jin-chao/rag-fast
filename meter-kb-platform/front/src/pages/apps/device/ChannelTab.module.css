@@ -1,0 +1,97 @@
+/* 通道与收发 Tab 样式（CSS Modules）——只用设计令牌变量，禁止硬编码色值 */
+
+.fullWidth {
+  width: 100%;
+}
+
+.workbench {
+  height: 100%;
+}
+
+.hintText {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.control {
+  width: 100%;
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.checksumTag {
+  margin-left: 6px;
+}
+
+.hexInput {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.inlineAction {
+  margin-top: 6px;
+}
+
+.sendActions {
+  align-items: center;
+}
+
+.timeoutInput {
+  width: 180px;
+}
+
+.readonlyField {
+  padding: 4px 11px;
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+  background: var(--neutral-bg-hover);
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--radius-sm);
+}
+
+/* ---------------- 弹窗 ---------------- */
+
+.modalBody {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.fieldLabel {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+@media (max-width: 767px) {
+  .fieldGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .timeoutInput {
+    width: 100%;
+  }
+
+  .sendActions {
+    width: 100%;
+  }
+
+  .sendActions > * {
+    flex: 1;
+  }
+
+  .fieldLabel {
+    font-size: 13px;
+  }
+
+  /* 移动端触控目标 ≥44px */
+  .control,
+  .modalBody input,
+  .modalBody textarea {
+    min-height: 44px;
+  }
+}

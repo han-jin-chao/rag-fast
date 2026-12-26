@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI  # noqa: E402  须先设置 sys.path 再导
 from app_state import state  # noqa: E402
 from meter_kb.concurrency import ConcurrencyLimitMiddleware  # noqa: E402
 from meter_kb.config import AGENT_CONCURRENCY  # noqa: E402
-from meter_kb.observability import PrometheusMiddleware  # noqa: E402
+from meter_kb.observability import PrometheusMiddleware, setup_tracing  # noqa: E402
 from meter_kb.resilience import RateLimitMiddleware  # noqa: E402
 from security import InternalTokenMiddleware, require_internal  # noqa: E402
 from routers import (  # noqa: E402
@@ -59,6 +59,8 @@ from routers import (  # noqa: E402
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 启动：初始化 LLM / Embedding / 索引 / 记忆 / MCP / 双模式 agent（重量级，只做一次）
+    # 可观测性：启用 OpenTelemetry TracerProvider（未安装 opentelemetry 时静默降级，不影响启动）
+    setup_tracing()
     await state.startup(PROJECT_ROOT)
     yield
     await state.shutdown()

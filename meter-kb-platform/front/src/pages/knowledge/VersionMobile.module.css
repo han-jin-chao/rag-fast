@@ -1,0 +1,63 @@
+/* 索引版本（移动端）页面样式（CSS Modules，仅引用设计令牌变量） */
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+
+.sectionGap {
+  margin-bottom: var(--space-md);
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.buildingActive {
+  color: var(--brand-primary);
+}
+
+/* 版本卡片 */
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.cardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.cardFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.fieldValue {
+  font-size: 13px;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.progressTag {
+  margin-bottom: var(--space-xs);
+}
+
+@media (max-width: 767px) {
+  .statGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

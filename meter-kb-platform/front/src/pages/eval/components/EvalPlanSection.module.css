@@ -1,0 +1,57 @@
+/* 方案设计与执行区块样式（仅引用设计令牌变量） */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.nameInput {
+  width: 200px;
+}
+
+.modeSelect {
+  width: 130px;
+}
+
+.kInput {
+  width: 90px;
+}
+
+.groupSelect {
+  width: 180px;
+}
+
+.planBar {
+  margin-top: var(--space-md);
+}
+
+.planLabel {
+  font-size: 13px;
+  color: var(--neutral-text-secondary);
+}
+
+.planSelect {
+  width: 220px;
+}
+
+.metaText {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-tertiary);
+}
+
+@media (max-width: 767px) {
+  .nameInput,
+  .modeSelect,
+  .kInput,
+  .groupSelect,
+  .planSelect {
+    width: 100%;
+  }
+
+  .planBar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

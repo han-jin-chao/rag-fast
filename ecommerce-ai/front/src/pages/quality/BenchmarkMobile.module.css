@@ -1,0 +1,41 @@
+/* 压测结果看板（移动端）布局：指标卡纵向堆叠 + 图表单列 + 结果改卡片 */
+
+/* 移动端触控目标 ≥44px（WCAG 2.5.5 AAA） */
+.page :global(.ant-btn) {
+  min-height: 44px;
+}
+
+/* 指标卡纵向堆叠：一卡一行，避免竖屏挤压 */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
+}
+
+.section {
+  margin-top: var(--space-md);
+}
+
+.chartEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+}
+
+.rowTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  overflow-wrap: anywhere;
+}
+
+.rowMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}

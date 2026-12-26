@@ -101,6 +101,7 @@ public class DeviceTestPlanService {
         DeviceTestRun run = new DeviceTestRun();
         run.setPlanId(planId);
         run.setPlanName(plan.getName());
+        run.setChannelId(chId);
         run.setStatus("RUNNING");
         run.setTotal(plan.getStepCount() * times);
         run.setPassed(0);
@@ -121,6 +122,64 @@ public class DeviceTestPlanService {
         if ("RUNNING".equals(run.getStatus())) {
             runState.requestStop(runId);
         }
+    }
+
+    /**
+     * 断点续跑：从中断处继续执行，不重跑已完成的步骤。
+     * 仅允许对 STOPPED / FAILED 的批次续跑；已完成的批次直接拒绝。
+     */
+    @Transactional
+    public DeviceTestRun resume(Long runId) {
+        DeviceTestRun run = runMapper.selectById(runId);
+        if (run == null) {
+            throw new BusinessException(404, "运行记录不存在");
+        }
+        String status = run.getStatus() == null ? "" : run.getStatus();
+        if ("RUNNING".equals(status)) {
+            throw new BusinessException(400, "该批次正在执行中，无需续跑");
+        }
+        if (!"STOPPED".equals(status) && !"FAILED".equals(status)) {
+            throw new BusinessException(400, "只有已停止或失败的批次可以续跑，当前状态：" + status);
+        }
+        if (run.getPlanId() == null) {
+            throw new BusinessException(400, "运行记录缺少方案信息，无法续跑");
+        }
+        DeviceTestPlan plan = mapper.selectById(run.getPlanId());
+        if (plan == null) {
+            throw new BusinessException(404, "测试方案不存在，无法续跑");
+        }
+        // 优先复用原通道；历史数据没有 channel_id 时回退到方案绑定通道
+        Long channelId = run.getChannelId() != null ? run.getChannelId() : plan.getChannelId();
+        if (channelId == null) {
+            throw new BusinessException(400, "运行记录缺少通道信息，无法续跑");
+        }
+        DeviceChannel channel = channelMapper.selectById(channelId);
+        if (channel == null) {
+            throw new BusinessException(404, "通道不存在，无法续跑");
+        }
+
+        int completed = countCompleted(runId);
+        int total = run.getTotal() == null ? 0 : run.getTotal();
+        if (total > 0 && completed >= total) {
+            throw new BusinessException(400, "该批次已全部执行完成，无需续跑");
+        }
+
+        run.setStatus("RUNNING");
+        run.setEndedAt(null);
+        run.setErrorMsg(null);
+        runMapper.updateById(run);
+        runState.clear(runId);
+        int repeat = total > 0 ? Math.max(1, total / Math.max(1, plan.getStepCount())) : 1;
+        runner.execute(runId, plan.getId(), channelId, repeat, 500, completed);
+        return run;
+    }
+
+    /** 已落库的步骤结果条数 = 已完成的扁平步数，作为续跑起点 */
+    private int countCompleted(Long runId) {
+        Long n = stepResultMapper.selectCount(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<DeviceTestStepResult>()
+                        .eq(DeviceTestStepResult::getRunId, runId));
+        return n == null ? 0 : n.intValue();
     }
 
     public boolean isStopRequested(Long runId) {

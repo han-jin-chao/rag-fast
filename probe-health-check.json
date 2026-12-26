@@ -1,0 +1,26 @@
+[
+  {
+    "question": "现在几点了？",
+    "mode": "auto",
+    "route_mode": "rag",
+    "route_path": null,
+    "route_reason": "本地时间直答（不调用模型与联网）",
+    "tools": [],
+    "invalid_tools": [],
+    "tool_calls": 0,
+    "guard": null,
+    "ttft_s": 0.03,
+    "total_s": 0.05,
+    "answer_chars": 26,
+    "tokens": {
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "totalTokens": 0,
+      "cost": 0.0,
+      "cacheHits": 0
+    },
+    "answer_head": "现在是 2026年12月26日 16:36，星期六。",
+    "case": "时间直答"
+  }
+]

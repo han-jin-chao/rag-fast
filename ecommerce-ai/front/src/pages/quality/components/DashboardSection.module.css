@@ -1,0 +1,65 @@
+/* 质量仪表盘区块 */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.chart {
+  width: 100%;
+  height: 300px;
+}
+
+/* 快速评测 */
+.quickCard {
+  padding: 20px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.quickTitle {
+  margin-bottom: var(--space-sm);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.quickInput {
+  width: 100%;
+  max-width: 640px;
+}
+
+.quickResult {
+  max-height: 320px;
+  padding: 12px;
+  margin: var(--space-md) 0 0;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--neutral-text);
+  background: var(--neutral-bg-hover);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 767px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .chart {
+    height: 240px;
+  }
+
+  .quickCard {
+    padding: 12px;
+  }
+}

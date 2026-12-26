@@ -108,7 +108,8 @@ def main() -> None:
 
     print("total", len(cases))
     print(Counter(c["group"] for c in cases))
+    return 0 if cases else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

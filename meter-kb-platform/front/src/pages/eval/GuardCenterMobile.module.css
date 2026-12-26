@@ -1,0 +1,187 @@
+/* 越权防护中心（移动端）样式：KPI 网格、表单堆叠、策略/审批/审计改卡片、触控 ≥44px、无横向滚动 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.refreshBtn {
+  min-height: 44px;
+}
+
+/* 指标卡：2 列网格（窄屏降 1 列），避免长页面 */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+
+.titleWithIcon {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ---------------- 表单（纵向堆叠） ---------------- */
+
+.formStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 开关类字段撑到 44px 触控高度 */
+.touchField {
+  justify-content: center;
+  min-height: 44px;
+}
+
+.fieldLabel {
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.control {
+  width: 100%;
+  min-height: 44px;
+}
+
+.control :global(.ant-select-selector) {
+  align-items: center;
+  min-height: 44px;
+}
+
+.actionBtn {
+  min-height: 44px;
+}
+
+/* ---------------- 校验结果 ---------------- */
+
+.decisionPanel {
+  padding: var(--space-sm);
+  margin-top: var(--space-sm);
+  background: var(--neutral-bg-hover);
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--radius-md);
+}
+
+.decisionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-xs);
+}
+
+.decisionLabel {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.decisionGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-xs);
+  margin: 0;
+}
+
+.decisionGrid dt {
+  font-size: 11px;
+  color: var(--neutral-text-tertiary);
+}
+
+.decisionGrid dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.codeBlock {
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  white-space: pre-wrap;
+}
+
+.hint {
+  margin: var(--space-sm) 0 0;
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+/* ---------------- 卡片列表（表格降级） ---------------- */
+
+.cardList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  background: var(--neutral-bg-container);
+  border: 1px solid var(--neutral-border-secondary);
+  border-radius: var(--radius-md);
+}
+
+.cardHead {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.cardMeta {
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.cardTool {
+  font-size: 12px;
+  color: var(--neutral-text);
+  word-break: break-all;
+}
+
+.cardDesc {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  word-break: break-word;
+}
+
+.mono {
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.auditTime {
+  font-size: 12px;
+  color: var(--neutral-text-secondary);
+}
+
+.ticketBtn {
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+@media (max-width: 359px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+}

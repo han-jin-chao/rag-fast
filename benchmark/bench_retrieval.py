@@ -49,13 +49,21 @@ def percentile(sorted_values: list[float], p: float) -> float:
     return sorted_values[lower] * (1 - weight) + sorted_values[upper] * weight
 
 
-def _post_once(url: str, payload: dict, timeout: float) -> tuple[int, float, str]:
-    """发起一次 POST，返回 (http_status, 延迟秒, 错误信息)。"""
+def _post_once(
+    url: str, payload: dict, timeout: float, token: str = ""
+) -> tuple[int, float, str]:
+    """发起一次 POST，返回 (http_status, 延迟秒, 错误信息)。
+
+    token 非空时带 `X-Internal-Token`，用于压测开启了内部鉴权的真实服务。
+    """
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-Internal-Token"] = token
     req = urllib.request.Request(
         url,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
     start = time.perf_counter()
@@ -80,6 +88,7 @@ def run_benchmark(
     concurrency: int,
     requests: int,
     timeout: float,
+    token: str = "",
 ) -> dict:
     url = base_url.rstrip("/") + path
     payload = {field: question, "mode": mode}
@@ -98,7 +107,7 @@ def run_benchmark(
     wall_start = time.perf_counter()
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         futures = [
-            pool.submit(_post_once, url, payload, timeout) for _ in range(requests)
+            pool.submit(_post_once, url, payload, timeout, token) for _ in range(requests)
         ]
         for fut in as_completed(futures):
             status, latency, err = fut.result()
@@ -167,6 +176,9 @@ def main() -> int:
     parser.add_argument("--mode", default="fast", choices=["fast", "deep"], help="检索模式")
     parser.add_argument("--timeout", type=float, default=60.0, help="单请求超时秒数")
     parser.add_argument("--json-out", default="", help="把结果写入 JSON 文件（可选）")
+    parser.add_argument(
+        "--token", default="", help="X-Internal-Token（服务开启内部鉴权时必填，不打印到日志）"
+    )
     args = parser.parse_args()
 
     if args.concurrency < 1 or args.requests < 1:
@@ -182,6 +194,7 @@ def main() -> int:
         concurrency=args.concurrency,
         requests=args.requests,
         timeout=args.timeout,
+        token=args.token,
     )
     print_report(result)
 

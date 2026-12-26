@@ -1,0 +1,156 @@
+/* 运维监控（桌面）布局：健康 / 入库 / MCP / AI 指标四区 */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.refreshHint {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.alert {
+  margin: 0;
+}
+
+/* 左：平台健康；右：入库进度 + MCP 状态 */
+.splitGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-md);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* MCP 工具列表 / 运维概览 */
+.mainGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--space-md);
+}
+
+.jsonBlock {
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  padding: var(--space-sm);
+  background: var(--neutral-bg-layout);
+  border-radius: var(--radius-md);
+  font-family: 'SF Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--neutral-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.errorText {
+  color: var(--semantic-error);
+  word-break: break-all;
+}
+
+.overviewValue {
+  word-break: break-all;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.listItem {
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--neutral-border-secondary);
+}
+
+.listItem:last-child {
+  border-bottom: none;
+}
+
+.listName {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--neutral-text);
+}
+
+.listDesc {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+  word-break: break-all;
+}
+
+.metricsHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.metricsTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--neutral-text);
+}
+
+.metricsHint {
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.chartGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.chartGridWide {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.chartEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 280px;
+}
+
+.gaugeFooter {
+  margin-top: var(--space-xs);
+  text-align: center;
+  font-size: 12px;
+  color: var(--neutral-text-tertiary);
+}
+
+@media (max-width: 1199px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 991px) {
+  .splitGrid,
+  .mainGrid,
+  .chartGrid,
+  .chartGridWide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
