@@ -16,6 +16,7 @@ from meter_kb.domain import is_meter_domain
 from meter_kb.retriever import build_retriever, rerank_relevance
 from meter_kb.skills import Principal, needs_human_confirmation
 from meter_kb.skills import registry as skill_registry
+from meter_kb.triage import should_escalate
 from schemas import ChatRequest
 from services.agent_stream import agent_events
 from services.rag_direct import rag_events
@@ -80,6 +81,7 @@ def _maybe_rewrite(question: str) -> list[str]:
     return queries
 
 
+# Triage 的判定逻辑在 meter_kb/triage.py（纯规则、可单测），本文件只负责按结论接线。
 def _retrieve_nodes(question: str):
     """检索候选 query（受 _maybe_rewrite 控制）。
 
@@ -107,6 +109,89 @@ def _retrieve_nodes(question: str):
             seen.add(key)
             merged.append(n)
     return merged
+
+
+def _multiagent_events(req: ChatRequest, answer_parts: list[str]):
+    """把 LangGraph 多 Agent 工作流桥接成 /chat 的 SSE 事件流。
+
+    /chat 是同步生成器（FastAPI 放线程池跑），工作流是 async generator，
+    所以用一个后台线程 + asyncio.run 驱动图，事件经队列回传，保证边跑边出、不整段缓冲。
+
+    事件映射（对齐前端 Chat.tsx 已支持的 case）：
+      · 工作流内部事件（调度 / 角色起止 / 取证）→ type="ma"
+      · 定稿节点的 answer → type="delta"（按普通回答渲染，并写入 answer_parts 供归档）
+      · 异常 → type="error"
+    """
+    import asyncio
+    import queue as _queue
+    import threading
+
+    from meter_kb.multiagent import build_graph, new_run_state, set_event_sink
+
+    q: _queue.Queue = _queue.Queue()
+    sentinel = object()
+    events: list[dict] = []
+    thread_id = req.thread_id
+
+    def _pump() -> None:
+        async def _run() -> None:
+            set_event_sink(events)
+            try:
+                graph = build_graph(state.index)
+                initial = new_run_state(req.question, req.mode, thread_id, state.index)
+                # 对话页暂未接人工确认 UI：关闭 HITL，避免图在 interrupt 处挂起后无法续跑。
+                # 需要演示人在回路请走「多 Agent 协作工作台」（/agents/run 支持挂起-恢复）。
+                initial["hitl_enabled"] = False
+                async for _ in graph.astream(
+                    initial,
+                    config={"configurable": {"thread_id": thread_id}},
+                    stream_mode="updates",
+                ):
+                    while events:
+                        q.put(events.pop(0))
+            except Exception as exc:  # noqa: BLE001 图内异常转成事件，避免整条流中断
+                q.put({"type": "error", "agent": "system", "text": str(exc)})
+            finally:
+                set_event_sink(None)
+                q.put(sentinel)
+
+        try:
+            asyncio.run(_run())
+        except Exception as exc:  # noqa: BLE001 事件循环本身起不来（如嵌套 loop）
+            q.put({"type": "error", "agent": "system",
+                   "text": f"多 Agent 调度失败：{exc}"})
+            q.put(sentinel)
+
+    threading.Thread(target=_pump, name="multiagent-bridge", daemon=True).start()
+
+    answer = ""
+    while True:
+        ev = q.get()
+        if ev is sentinel:
+            break
+        kind = ev.get("type")
+        if kind == "agent_end" and isinstance(ev.get("answer"), str) and ev["answer"]:
+            # 定稿事件：答案只发一次，作为普通 delta 渲染
+            answer = ev["answer"]
+            answer_parts.append(answer)
+            yield {"type": "delta", "content": answer}
+            continue
+        if kind == "error":
+            yield {"type": "error", "message": ev.get("text") or "多 Agent 执行失败"}
+            continue
+        # 其余（调度 / 角色起止 / 取证 / 部分结果）统一走 ma 轨迹
+        yield {
+            "type": "ma",
+            "agent": ev.get("agent"),
+            "kind": kind,
+            "text": ev.get("text"),
+            "next": ev.get("next"),
+        }
+
+    if not answer:
+        msg = "多 Agent 工作流未产出答案，请重试或改用普通模式。"
+        answer_parts.append(msg)
+        yield {"type": "delta", "content": msg}
 
 
 def answer_events(req: ChatRequest, answer_parts: list[str]):
@@ -218,6 +303,19 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
             yield from agent_events(
                 req, skill_mode, answer_parts, domain_out=False, skill=skill
             )
+            return
+
+    # 2.6) Triage：强多跳信号升级到多 Agent 工作流（仅域内；域外仍走联网 Agent）
+    if not domain_out:
+        escalate, reason = should_escalate(original)
+        if escalate:
+            yield {
+                "type": "route",
+                "mode": "agent",
+                "path": "multi",
+                "reason": f"升级到多 Agent 工作流（{reason}）",
+            }
+            yield from _multiagent_events(req, answer_parts)
             return
 
     if domain_out:

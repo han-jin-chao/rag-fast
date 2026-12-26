@@ -12,6 +12,7 @@ from meter_kb.guardrails import (
     approve_ticket,
     check_tool_call,
     create_ticket,
+    list_tickets,
     recent_audit,
 )
 from security import require_internal
@@ -72,6 +73,19 @@ def create_approval(req: ApprovalCreateRequest) -> dict:
     ctx = _ctx(req.role, req.department, req.isAdmin, confirmed=True)
     ticket = create_ticket(req.tool, req.args, ctx, reason=req.reason)
     return ticket.to_dict()
+
+
+@router.get("/approvals")
+def list_approvals(
+    status: str | None = Query(default=None),
+    tool: str | None = Query(default=None),
+    actor: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    """按当前状态列出审批单（同一 ticket 取最后一条事件，支持过滤与分页）。"""
+    return list_tickets(status=status, tool=tool, actor=actor,
+                        limit=limit, offset=offset)
 
 
 @router.post("/approvals/{ticket_id}/approve", dependencies=[Depends(require_internal)])

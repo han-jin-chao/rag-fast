@@ -9,9 +9,12 @@
         agent = build_agent(index, checkpointer=checkpointer)
 """
 
+from __future__ import annotations
+
 from contextlib import contextmanager
 
 from ..config import MEMORY_BACKEND, MEMORY_DIR
+from ..resource_serde import ResourceSafeSerde
 
 
 @contextmanager
@@ -27,7 +30,9 @@ def open_checkpointer_and_memory():
         # （单条 pyodbc 连接被多线程同时使用会直接报错）
         pool = ConnPool(mssql_conn_str())
         try:
-            yield SQLServerSaver(pool), SqlServerMemoryStore(pool)
+            saver = SQLServerSaver(pool)
+            saver.serde = ResourceSafeSerde(saver.serde)
+            yield saver, SqlServerMemoryStore(pool)
         finally:
             pool.close_all()
     else:
@@ -38,4 +43,5 @@ def open_checkpointer_and_memory():
         with SqliteSaver.from_conn_string(
             f"{MEMORY_DIR}/checkpoints.db"
         ) as checkpointer:
+            checkpointer.serde = ResourceSafeSerde(checkpointer.serde)
             yield checkpointer, MemoryStore()

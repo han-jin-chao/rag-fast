@@ -440,6 +440,20 @@ AGENT_FAILURE = {
     "enabled": _env("AGENT_FAILURE_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"),
 }
 
+# ============================ 13.7.1 人在回路（HITL） ============================
+# 多 Agent 图在「未验证结论」落地前挂起，等人工确认后再从断点续跑。
+# 实现：LangGraph interrupt() + checkpointer（真挂起-恢复），不是「重新发起请求」。
+# 触发点：死循环防护强制定稿 / 阶段失败降级 / 提前终止——这三类结论未经评审通过。
+# max_rounds 上限防止同一 run 无限挂起；HITL 不可用（未编译 checkpointer）时降级为直接定稿。
+HITL = {
+    "enabled": _env("HITL_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"),
+    "max_rounds": int(_env("HITL_MAX_ROUNDS", "3")),
+    "timeout_s": int(_env("HITL_TIMEOUT_S", "600")),
+    # 演示模式：任务含 "#hitl" 标记时，首轮取证/撰写/评审后强制进入人工闸门。
+    # 仅用于在网页上稳定演示人在回路，默认关闭，生产不要打开。
+    "demo_mode": _env("HITL_DEMO_MODE", "false").strip().lower() in ("1", "true", "yes", "on"),
+}
+
 
 # ============================ 13.8 Agent 成本分级（模型分层） ============================
 # 强推理环节（调度决策）用主模型；写作 / 评审 / 返工这类"按证据改写"的环节用轻量模型。

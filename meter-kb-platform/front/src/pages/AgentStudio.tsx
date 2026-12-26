@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   Col,
@@ -18,7 +19,7 @@ import {
 import { PlayCircleOutlined, StopOutlined, SyncOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import type { ColumnsType } from 'antd/es/table';
-import { agentApi, agentRunStream } from '../api';
+import { agentApi, agentResumeStream, agentRunStream } from '../api';
 
 /** 轨迹事件 */
 interface AgentEvent {
@@ -61,6 +62,7 @@ const EVENT_COLORS: Record<string, string> = {
   warn: 'orange',
   error: 'red',
   done: 'green',
+  hitl_pending: 'volcano',
 };
 
 const EVENT_LABELS: Record<string, string> = {
@@ -71,6 +73,7 @@ const EVENT_LABELS: Record<string, string> = {
   warn: '告警',
   error: '错误',
   done: '完成',
+  hitl_pending: '等待人工确认',
 };
 
 /** 状态对应的 Tag 颜色 */
@@ -142,6 +145,8 @@ export default function AgentStudio() {
   const [timeline, setTimeline] = useState<AgentEvent[]>([]);
   const [answer, setAnswer] = useState('');
   const [usage, setUsage] = useState<Record<string, any> | null>(null);
+  /** 人工闸门：图在 interrupt() 处挂起，等用户确认后续跑 */
+  const [hitl, setHitl] = useState<{ threadId: string; payload: any } | null>(null);
 
   const [drawerRunId, setDrawerRunId] = useState<string | null>(null);
   const [drawerRun, setDrawerRun] = useState<any>(null);
@@ -229,6 +234,37 @@ export default function AgentStudio() {
     };
   }, [graph]);
 
+  /** 统一处理 SSE 事件：发起与续跑共用 */
+  const applyEvent = useCallback((evt: Record<string, any>) => {
+    if (evt.type === 'done') {
+      setAnswer(evt.answer || '');
+      setUsage({
+        runId: evt.runId,
+        tokens: evt.tokens,
+        quota: evt.quota,
+        durationMs: evt.durationMs,
+      });
+      setTimeline((prev) => [...prev, { type: 'done', text: '协作完成', ts: Date.now() }]);
+    } else if (evt.type === 'error') {
+      message.error(evt.message || evt.text || '协作任务失败');
+      setTimeline((prev) => [...prev, normalizeEvent(evt)]);
+    } else if (evt.type === 'hitl_pending') {
+      // 图已挂起：展示人工确认面板，确认后走 resume 接口续跑
+      setHitl({ threadId: evt.threadId, payload: evt.payload });
+      setTimeline((prev) => [
+        ...prev,
+        {
+          type: 'hitl_pending',
+          agent: '人工闸门',
+          text: evt.payload?.summary || '结论未经评审通过，等待人工确认',
+          ts: Date.now(),
+        },
+      ]);
+    } else {
+      setTimeline((prev) => [...prev, normalizeEvent(evt)]);
+    }
+  }, []);
+
   /** 发起协作 */
   const handleStart = async () => {
     if (running) return;
@@ -244,28 +280,35 @@ export default function AgentStudio() {
     setTimeline([]);
     setAnswer('');
     setUsage(null);
+    setHitl(null);
 
     try {
-      await agentRunStream({ task: task.trim(), mode }, (evt) => {
-        if (evt.type === 'done') {
-          setAnswer(evt.answer || '');
-          setUsage({
-            runId: evt.runId,
-            tokens: evt.tokens,
-            quota: evt.quota,
-            durationMs: evt.durationMs,
-          });
-          setTimeline((prev) => [...prev, { type: 'done', text: '协作完成', ts: Date.now() }]);
-        } else if (evt.type === 'error') {
-          message.error(evt.message || evt.text || '协作任务失败');
-          setTimeline((prev) => [...prev, normalizeEvent(evt)]);
-        } else {
-          setTimeline((prev) => [...prev, normalizeEvent(evt)]);
-        }
-      }, controller.signal);
+      await agentRunStream({ task: task.trim(), mode }, applyEvent, controller.signal);
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') {
         message.error((err as Error)?.message || '发起协作失败');
+      }
+    } finally {
+      setRunning(false);
+      abortRef.current = null;
+      loadRuns();
+    }
+  };
+
+  /** 人工确认后续跑：不重新发起任务，从 interrupt 断点继续 */
+  const handleResume = async (action: 'proceed' | 'revise' | 'terminate') => {
+    if (!hitl) return;
+    const { threadId } = hitl;
+    setHitl(null);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setRunning(true);
+    try {
+      await agentResumeStream(threadId, { action }, applyEvent, controller.signal);
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        message.error((err as Error)?.message || '续跑失败');
       }
     } finally {
       setRunning(false);
@@ -463,6 +506,31 @@ export default function AgentStudio() {
                   停止
                 </Button>
               </Space>
+
+              {hitl && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="需要人工确认：结论未经评审通过"
+                  description={
+                    <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                      <Typography.Text style={{ fontSize: 13 }}>
+                        {hitl.payload?.summary ||
+                          'AI 已生成草稿，但结论未经评审通过，请确认后再交付。'}
+                      </Typography.Text>
+                      <Space wrap>
+                        <Button type="primary" onClick={() => handleResume('proceed')}>
+                          确认定稿
+                        </Button>
+                        <Button onClick={() => handleResume('revise')}>继续返工</Button>
+                        <Button danger onClick={() => handleResume('terminate')}>
+                          终止
+                        </Button>
+                      </Space>
+                    </Space>
+                  }
+                />
+              )}
 
               <Card size="small" type="inner" title="实时轨迹">
                 {timeline.length === 0 ? (

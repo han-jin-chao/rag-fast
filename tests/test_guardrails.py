@@ -201,6 +201,35 @@ def test_approval_missing_ticket_raises(isolated_guard_paths):
         approve_ticket("does-not-exist", admin)
 
 
+def test_list_tickets_latest_event_and_filters(isolated_guard_paths):
+    admin = GuardContext(actor="admin", role="ADMIN", is_admin=True)
+    t1 = create_ticket("web_search", {"query": "a"}, admin)
+    t2 = create_ticket("export_audit_log", {"limit": 10}, admin)
+    approve_ticket(t1.ticket_id, admin)
+
+    all_rows = approval_mod.list_tickets()
+    assert all_rows["total"] == 2
+    # 同一 ticket 取最后一条事件：t1 已是 approved
+    by_id = {r["ticket_id"]: r for r in all_rows["items"]}
+    assert by_id[t1.ticket_id]["status"] == "approved"
+    assert by_id[t2.ticket_id]["status"] == "pending"
+
+    pending = approval_mod.list_tickets(status="pending")
+    assert [r["ticket_id"] for r in pending["items"]] == [t2.ticket_id]
+
+    by_tool = approval_mod.list_tickets(tool="export_audit_log")
+    assert by_tool["total"] == 1
+
+    paged = approval_mod.list_tickets(limit=1, offset=0)
+    assert len(paged["items"]) == 1 and paged["total"] == 2
+
+
+def test_list_tickets_empty_when_no_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(approval_mod, "APPROVAL_LOG", tmp_path / "none.jsonl")
+    out = approval_mod.list_tickets()
+    assert out == {"items": [], "total": 0, "limit": 100, "offset": 0}
+
+
 def test_hash_args_stable_and_not_plaintext():
     a = hash_args({"a": 1, "b": 2})
     b = hash_args({"b": 2, "a": 1})  # 键顺序不影响

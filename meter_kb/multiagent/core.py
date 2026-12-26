@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from ..config import (
     AGENT_FAILURE,
     AGENT_TIERING,
+    HITL,
     LOOP_GUARD,
     LOOP_GUARD_PROFILE,
     RETRIEVE_MODES,
@@ -227,6 +228,7 @@ class AgentState(TypedDict):
     next: str
     iterations: int
     _index: Any  # 检索节点专用（Milvus 资源不进消息流）
+    research_worker: Any  # 可选：注入的「真 agent」worker（deep 模式）
     loop_guard: Any  # 死循环防护器（LoopGuard，按 run 创建）
     loop_signal: Any  # 触发的死循环信号（dict），非空时强制定稿
     intent: str  # 任务意图（FAULT_DIAGNOSIS 等），用于选择防护档位
@@ -246,6 +248,12 @@ class AgentState(TypedDict):
     cost_calls: int  # 本次运行 LLM 调用次数
     cost_breakdown: list  # 按模型拆分的成本明细
     cost_ledger: Any  # CostLedger 实例（不进消息流）
+    # —— 人在回路（HITL：LangGraph interrupt + checkpointer 真挂起-恢复）——
+    hitl_enabled: bool  # 本次运行是否启用人工作业闸门
+    hitl_rounds: int  # 已询问轮次（上限 HITL["max_rounds"]，防止无限挂起）
+    hitl_payload: Any  # 最近一次挂起时的问题载荷（dict）
+    hitl_decision: Any  # 人工决策（dict：action/note）
+    hitl_history: list  # 决策审计轨迹
 
 
 # 协作事件出口：路由层用 set_event_sink() 绑定到当次运行的队列，SSE 逐条消费；
@@ -258,6 +266,27 @@ _EVENT_SINK: contextvars.ContextVar[list | None] = contextvars.ContextVar(
 def set_event_sink(sink: list | None):
     """绑定/解绑当次运行的事件收集队列，返回 token 供 reset 使用。"""
     return _EVENT_SINK.set(sink)
+
+
+# 运行时资源（索引 / 守卫 / 账本）不可序列化，checkpointer 落盘时会被剥离为 None。
+# 恢复执行时通过 set_runtime() 重新注入，节点用 _res() 优先读 state、缺失时回退到运行时。
+_RUNTIME: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "meter_kb_ma_runtime", default=None
+)
+
+
+def set_runtime(resources: dict | None):
+    """绑定/解绑当次运行的资源，返回 token 供 reset 使用。"""
+    return _RUNTIME.set(resources)
+
+
+def _res(state: AgentState, key: str) -> Any:
+    """读取运行时资源：state 里有值用 state，缺失（恢复后）则回退到上下文。"""
+    value = state.get(key)
+    if value is not None:
+        return value
+    runtime = _RUNTIME.get()
+    return runtime.get(key) if runtime else None
 
 
 def _emit(state: AgentState, kind: str, agent: str, text: str, **extra) -> None:
@@ -281,7 +310,7 @@ def _track_cost(state: AgentState, message=None, prompt_chars: int = 0,
     if state is None:
         return
     try:
-        ledger = state.get("cost_ledger")
+        ledger = _res(state, "cost_ledger")
         if ledger is None:
             ledger = CostLedger()
             state["cost_ledger"] = ledger
@@ -295,7 +324,7 @@ def _track_cost(state: AgentState, message=None, prompt_chars: int = 0,
         state["total_cost"] = ledger.total
         state["cost_calls"] = ledger.calls
         state["cost_breakdown"] = ledger.breakdown()
-        tracker = state.get("cost_tracker")
+        tracker = _res(state, "cost_tracker")
         if tracker is not None and hasattr(tracker, "add"):
             tracker.add(record["cost"])
     except Exception:  # noqa: BLE001 成本核算失败不影响主流程
@@ -349,14 +378,108 @@ def make_critic():
     return llm.with_structured_output(Critique)
 
 
+# research 节点可使用的工具白名单：只给检索类，避免取证环节越权调用写工具
+RESEARCH_TOOL_WHITELIST = frozenset({
+    "search_meter_kb",
+    "list_related_files",
+    "search_fault_cases",
+    "compare_documents",
+    "recommend_meter_model",
+})
+
+_RESEARCH_WORKER_PROMPT = (
+    "你是检索取证 Agent。请只依据给定工具获取证据，不要凭记忆作答。\n"
+    "你可以多次调用检索工具、更换检索词，也可以对比多份文档；"
+    "证据不足时明确说明「知识库暂无相关依据」。\n"
+    "输出：先给一段可直接作为写作依据的证据摘要（保留关键数字与原文表述），"
+    "再逐条列出证据来源（文件名或 URL）。"
+)
+
+
+def build_research_worker(index, mode: str = "fast"):
+    """构造 research 节点的「真 agent」worker：带检索工具，可自主决定查几次。
+
+    langchain 为可选依赖，导入失败或工具集为空时返回 None；
+    调用方不注入 worker 即回退到固定检索路径，行为与改造前一致。
+    """
+    try:
+        from langchain.agents import create_agent
+
+        from meter_kb.agent import build_toolset
+    except Exception:  # noqa: BLE001 缺依赖时静默回退
+        return None
+    try:
+        tools = [
+            t for t in build_toolset(index, mode=mode)
+            if getattr(t, "name", "") in RESEARCH_TOOL_WHITELIST
+        ]
+        if not tools:
+            return None
+        llm, _ = make_role_llm("research")
+        return create_agent(llm, tools=tools, system_prompt=_RESEARCH_WORKER_PROMPT)
+    except Exception:  # noqa: BLE001 构造失败同样回退
+        return None
+
+
+def _worker_output_text(out: Any) -> str:
+    """从 agent 输出里取证据文本：兼容 structured_response / messages 两种形态。"""
+    if isinstance(out, dict):
+        structured = out.get("structured_response")
+        if isinstance(structured, str) and structured.strip():
+            return structured.strip()
+        for msg in reversed(out.get("messages") or []):
+            content = (
+                msg.get("content") if isinstance(msg, dict) else getattr(msg, "content", None)
+            )
+            if isinstance(content, str) and content.strip():
+                return content.strip()
+    text = getattr(out, "content", None)
+    return text.strip() if isinstance(text, str) else ""
+
+
+async def _research_with_worker(state: AgentState, worker: Any) -> dict | None:
+    """research 走「真 agent」：模型自己决定检索几次、用什么 query。
+
+    产出为空时返回 None，由调用方回退固定检索，避免整轮无证据。
+    """
+    task = state["task"]
+    _emit(state, "agent_start", "researcher", "Agent 取证：模型自主决定检索策略")
+    limit = int(state.get("max_iterations") or DEFAULT_MAX_ITERATIONS)
+    out = await worker.ainvoke(
+        {"messages": [("user", task)]},
+        config={"recursion_limit": limit},
+    )
+    text = _worker_output_text(out)
+    if not text:
+        _emit(state, "warn", "researcher", "Agent 取证未产出内容，回退固定检索")
+        return None
+    _emit(state, "agent_end", "researcher", text[:300], chars=len(text))
+    _track_cost(state, len(task), len(text))
+    return {
+        "research": text,
+        "evidence": [{"kind": "agent", "source": "research_worker", "text": text[:500]}],
+        "messages": [{"role": "system", "content": f"[检索证据]\n{text}"}],
+    }
+
+
 async def researcher_node(state: AgentState) -> dict:
-    """检索 Agent：并行跑知识库 + 联网，聚合为带来源的证据包。"""
+    """检索节点：优先走注入的「真 agent」worker；未注入时回退固定检索。"""
+    worker = _res(state, "research_worker")
+    if worker is not None:
+        try:
+            result = await _research_with_worker(state, worker)
+        except Exception as exc:  # noqa: BLE001 worker 异常不阻断主链路
+            _emit(state, "error", "researcher", f"Agent 取证异常，回退固定检索：{exc}")
+            result = None
+        if result is not None:
+            return result
+
     _emit(state, "agent_start", "researcher", "开始并行取证：知识库检索 + 联网搜索")
     task = state["task"]
 
     def _retrieve() -> list:
         cfg = RETRIEVE_MODES[state["mode"]]
-        nodes = build_retriever(state["_index"], state["mode"]).retrieve(task)
+        nodes = build_retriever(_res(state, "_index"), state["mode"]).retrieve(task)
         if cfg.use_rerank:
             nodes = rerank_documents(task, nodes, cfg.rerank_top_k)
         else:
@@ -495,6 +618,18 @@ async def supervisor_node(state: AgentState) -> dict:
     iterations = int(state.get("iterations", 0) or 0)
     max_iterations = int(state.get("max_iterations") or DEFAULT_MAX_ITERATIONS)
 
+    # 演示模式：任务含 "#hitl" 标记时，首轮取证/撰写/评审后强制进入人工闸门。
+    # 放在兜底①之前、且要求 iterations>=1（此时已有草稿），保证演示有可确认的内容。
+    if (
+        HITL.get("demo_mode")
+        and iterations >= 1
+        and "#hitl" in (state.get("task") or "")
+    ):
+        reason = "演示模式：任务含 #hitl 标记，强制进入人工闸门"
+        _emit(state, "terminate", "supervisor", reason)
+        return {"next": "finalize", "iterations": iterations + 1,
+                "termination_reason": reason}
+
     # 全局兜底①：迭代次数超限 → 终止并定稿
     if iterations >= max_iterations:
         reason = f"达到最大迭代次数（{max_iterations}）"
@@ -502,7 +637,7 @@ async def supervisor_node(state: AgentState) -> dict:
         return {"next": "finalize", "iterations": iterations + 1, "termination_reason": reason}
 
     # 全局兜底②：累计成本超限 → 终止并定稿
-    tracker = state.get("cost_tracker")
+    tracker = _res(state, "cost_tracker")
     if tracker is not None and getattr(tracker, "exceeded", lambda: False)():
         reason = f"累计成本超过上限（{getattr(tracker, 'limit', 0)} 元）"
         _emit(state, "terminate", "supervisor", f"全局兜底触发：{reason}，定稿结束")
@@ -536,7 +671,7 @@ async def supervisor_node(state: AgentState) -> dict:
         decision = await llm.ainvoke(prompt)
     except Exception as exc:  # 节点异常：仍记一次 observe（error=），再抛出保持原行为
         _observe_guard(
-            state.get("loop_guard"),
+            _res(state, "loop_guard"),
             iterations + 1,
             tool="supervisor",
             ctx_chars=sum(len(_message_text(m)) for m in state.get("messages", [])[-8:]),
@@ -550,7 +685,7 @@ async def supervisor_node(state: AgentState) -> dict:
                 model=role_model_name("supervisor"))
 
     # 死循环防护：每轮调度（含失败处置轮）各做一次 observe，命中 critical 时不再派发，直接定稿
-    guard = state.get("loop_guard")
+    guard = _res(state, "loop_guard")
     if guard is not None:
         step_no = iterations + 1
         ctx_chars = sum(len(_message_text(m)) for m in state.get("messages", [])[-8:])
@@ -598,7 +733,7 @@ async def supervisor_node(state: AgentState) -> dict:
         try:
             outcome = decide_failure_action(
                 _last_failure_record(errors),
-                state.get("retry_policy"), iterations, max_iterations, tracker,
+                _res(state, "retry_policy"), iterations, max_iterations, tracker,
             )
         except Exception:  # noqa: BLE001 决策失败不阻塞主流程
             outcome = None
@@ -677,11 +812,131 @@ async def finalize_node(state: AgentState) -> dict:
     }
 
 
+# --------------------------------------------------------------------------- #
+# 人在回路（HITL）：LangGraph interrupt() + checkpointer 真挂起-恢复
+# --------------------------------------------------------------------------- #
+HITL_ACTIONS = ("proceed", "revise", "terminate")
+
+
+def _hitl_available() -> bool:
+    """langgraph.types.interrupt 是否可用（本机未装 langgraph 时为 False）。"""
+    try:
+        from langgraph.types import interrupt  # noqa: F401
+
+        return True
+    except Exception:  # noqa: BLE001 缺依赖 / 版本不兼容
+        return False
+
+
+def _human_interrupt(payload: dict) -> Any:
+    """挂起图执行，等待人工决策；恢复时返回 Command(resume=...) 传入的值。
+
+    注意：调用处不得包 try/except Exception——interrupt() 内部抛的 GraphInterrupt
+    必须原样冒泡给 LangGraph 执行器，否则挂起会被当成节点异常吞掉。
+    """
+    from langgraph.types import interrupt
+
+    return interrupt(payload)
+
+
+def _build_hitl_payload(state: AgentState) -> dict:
+    """构造挂起时给审批人 / 前端看的问题载荷。"""
+    reasons = []
+    signal = state.get("loop_signal")
+    if signal:
+        kind = signal.get("kind") if isinstance(signal, dict) else ""
+        reasons.append(f"死循环防护触发（{kind}）")
+    if state.get("degraded"):
+        reasons.append("执行中有阶段失败被跳过，证据不完整")
+    if state.get("termination_reason"):
+        reasons.append(f"提前终止：{state['termination_reason']}")
+    draft = (state.get("draft") or "").strip()
+    partial = state.get("partial_result")
+    return {
+        "threadId": state.get("thread_id", ""),
+        "task": state.get("task", ""),
+        "reasons": reasons or ["结论未经评审通过"],
+        "summary": "；".join(reasons) or "结论未经评审通过",
+        "draftExcerpt": draft[:600],
+        "partial": partial if isinstance(partial, dict) else None,
+        "evidenceCount": len(state.get("evidence") or []),
+        "round": int(state.get("hitl_rounds") or 0) + 1,
+        "options": [
+            {"action": "proceed", "label": "确认定稿", "desc": "按当前内容交付"},
+            {"action": "revise", "label": "继续返工", "desc": "按备注意见再改一轮"},
+            {"action": "terminate", "label": "终止", "desc": "不输出结论"},
+        ],
+    }
+
+
+def _normalize_hitl_decision(raw: Any) -> dict:
+    """归一人工决策：兼容 {"action":...} / 纯字符串 / None（fail-closed）。"""
+    if isinstance(raw, dict):
+        action = str(raw.get("action") or "").strip().lower()
+        note = str(raw.get("note") or raw.get("reason") or "")
+    elif isinstance(raw, str):
+        action, note = raw.strip().lower(), ""
+    else:
+        action, note = "", ""
+    if action not in HITL_ACTIONS:
+        # 无有效输入 = 未确认：fail-closed，不交付未验证结论
+        action, note = "terminate", note or "未收到有效人工决策，按终止处理"
+    return {"action": action, "note": note}
+
+
+def _needs_hitl(state: AgentState) -> bool:
+    """是否需要人工闸门：开启 + 未超轮次 + 有可确认内容 + 结论未验证。"""
+    if not state.get("hitl_enabled"):
+        return False
+    if int(state.get("hitl_rounds") or 0) >= int(HITL.get("max_rounds", 3)):
+        return False
+    if not _hitl_available():
+        return False
+    has_content = bool((state.get("draft") or "").strip()) or state.get("partial_object") is not None
+    if not has_content:
+        return False
+    return bool(state.get("loop_signal")) or bool(state.get("degraded")) or bool(
+        state.get("termination_reason")
+    )
+
+
+async def approval_node(state: AgentState) -> dict:
+    """人工闸门：挂起图执行，等人工决策后续跑（真挂起-恢复，非重新发起请求）。
+
+    不包 node_guard：interrupt() 抛的 GraphInterrupt 必须冒泡给执行器。
+    """
+    payload = _build_hitl_payload(state)
+    _emit(state, "approval_required", "supervisor", payload["summary"], payload=payload)
+    decision = _normalize_hitl_decision(_human_interrupt(payload))
+    action = decision["action"]
+    rounds = int(state.get("hitl_rounds") or 0) + 1
+    history = list(state.get("hitl_history") or [])
+    history.append({"round": rounds, "action": action, "note": decision["note"],
+                    "at": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    _emit(state, "approval_resolved", "supervisor", f"人工决策：{action}",
+          action=action, round=rounds)
+    base = {"hitl_rounds": rounds, "hitl_history": history,
+            "hitl_decision": decision, "hitl_payload": payload}
+    if action == "revise":
+        note = decision["note"] or state.get("critique") or "按人工意见继续返工"
+        return {**base, "next": "revise", "critique": note}
+    if action == "terminate":
+        return {**base, "next": "finalize", "termination_reason": "人工终止"}
+    return {**base, "next": "finalize"}
+
+
+def _route_after_approval(state: AgentState) -> str:
+    """人工决策后的路由：返工（无草稿则先撰写）或定稿。"""
+    if state.get("next") == "revise":
+        return "revise" if (state.get("draft") or "").strip() else "write"
+    return "finalize"
+
+
 def _route_after_supervisor(state: AgentState) -> str:
     """Supervisor 决策后的条件路由（含返工次数上限，防止死循环烧 token）。"""
-    # 死循环防护触发：不再派发新任务，直接定稿输出已有答案
+    # 死循环防护触发：结论未验证，落地前先转人工闸门；不可用时保持原定稿
     if state.get("loop_signal"):
-        return "finalize"
+        return "approval" if _needs_hitl(state) else "finalize"
     nxt = state.get("next") or "research"
     # terminate：终止并定稿
     if nxt == "terminate":
@@ -693,6 +948,9 @@ def _route_after_supervisor(state: AgentState) -> str:
     # 还没有草稿时不得进入评审/定稿，否则 finalize 会输出空答案
     if nxt in ("review", "finalize") and not (state.get("draft") or "").strip():
         return "write"
+    # 降级 / 提前终止的结论落地前转人工闸门（未经评审通过，不得静默交付）
+    if nxt == "finalize" and _needs_hitl(state):
+        return "approval"
     if nxt == "revise" and state.get("iterations", 0) >= int(
         state.get("max_iterations") or DEFAULT_MAX_ITERATIONS
     ):
@@ -707,11 +965,13 @@ def _route_after_business_node(state: AgentState, default: str) -> str:
     return default
 
 
-def build_graph(index) -> Any:
+def build_graph(index, checkpointer=None) -> Any:
     """构建多 Agent 协作状态图（每次请求重建，保证使用最新运行时配置）。
 
     research / write / review / revise 四个业务节点用 node_guard 包裹：异常时写入
     state.errors 并回到 supervisor，不崩整图（finalize 不包，保证必定产出答案）。
+
+    checkpointer 非空时编译进图，支持按 thread_id 断点恢复；为 None 时保持原有行为。
     """
     builder = StateGraph(AgentState)
     builder.add_node("supervisor", supervisor_node)
@@ -724,13 +984,20 @@ def build_graph(index) -> Any:
     builder.add_node("review", wrap("review", reviewer_node))
     builder.add_node("revise", wrap("revise", revise_node))
     builder.add_node("finalize", finalize_node)
+    # 人工闸门不包 node_guard：interrupt() 的 GraphInterrupt 必须冒泡给执行器
+    builder.add_node("approval", approval_node)
 
     builder.add_edge(START, "supervisor")
     builder.add_conditional_edges(
         "supervisor",
         _route_after_supervisor,
         {"research": "research", "write": "write", "review": "review",
-         "revise": "revise", "finalize": "finalize"},
+         "revise": "revise", "finalize": "finalize", "approval": "approval"},
+    )
+    builder.add_conditional_edges(
+        "approval",
+        _route_after_approval,
+        {"write": "write", "revise": "revise", "finalize": "finalize"},
     )
     builder.add_conditional_edges(
         "research",
@@ -753,7 +1020,7 @@ def build_graph(index) -> Any:
         {"review": "review", "supervisor": "supervisor"},
     )
     # 索引不入图：检索节点从 state["_index"] 读取调用方传入的实例
-    return builder.compile()
+    return builder.compile(checkpointer=checkpointer)
 
 
 GRAPH_SCHEMA = {
@@ -763,6 +1030,7 @@ GRAPH_SCHEMA = {
         {"id": "write", "label": "撰写 Agent", "desc": "仅依据证据生成结构化草稿"},
         {"id": "review", "label": "评审 Agent", "desc": "事实核查、评分、给出返工意见"},
         {"id": "revise", "label": "返工", "desc": "携带评审意见重写，再交评审"},
+        {"id": "approval", "label": "人工闸门", "desc": "未验证结论落地前挂起，等人工确认后续跑"},
         {"id": "finalize", "label": "定稿", "desc": "将通过评审的草稿输出为最终答案"},
     ],
     "edges": [
@@ -770,7 +1038,10 @@ GRAPH_SCHEMA = {
         {"from": "supervisor", "to": "research", "when": "缺证据"},
         {"from": "supervisor", "to": "write", "when": "证据充分"},
         {"from": "supervisor", "to": "revise", "when": "评审未通过且未达上限"},
+        {"from": "supervisor", "to": "approval", "when": "结论未验证（死循环/降级/提前终止）"},
         {"from": "supervisor", "to": "finalize", "when": "定稿"},
+        {"from": "approval", "to": "revise", "when": "人工选择继续返工"},
+        {"from": "approval", "to": "finalize", "when": "人工确认定稿 / 终止"},
         {"from": "finalize", "to": "END"},
         {"from": "research", "to": "write"},
         {"from": "write", "to": "review"},
@@ -954,6 +1225,23 @@ def _build_loop_guard(task: str = "", intent: str = "") -> LoopGuard | None:
     return guard
 
 
+def build_runtime_resources(task: str, intent: str, index, worker: Any = None) -> dict:
+    """构造不可序列化的运行时资源，供恢复执行时通过 Command(update=...) 重新注入。
+
+    checkpointer 落盘时会把这些键剥离为 None（见 memory/runtime.py 的 ResourceSafeSerde），
+    恢复时必须重新注入，否则检索节点拿不到索引、调度节点拿不到死循环守卫。
+    """
+    res: dict = {
+        "_index": index,
+        "loop_guard": _build_loop_guard(task, intent),
+        "retry_policy": RetryPolicy(AGENT_FAILURE["max_retries"]),
+        "cost_tracker": CostTracker(AGENT_FAILURE["cost_limit"]),
+    }
+    if worker is not None:
+        res["research_worker"] = worker
+    return res
+
+
 def new_run_state(task: str, mode: str, thread_id: str, index,
                   intent: str = "") -> AgentState:
     """构造初始状态：把 index 挂到 state 的临时字段供检索节点使用。"""
@@ -970,6 +1258,7 @@ def new_run_state(task: str, mode: str, thread_id: str, index,
         "next": "",
         "iterations": 0,
         "_index": index,
+        "research_worker": None,
         "loop_guard": _build_loop_guard(task, intent),
         "loop_signal": None,
         "intent": intent,
@@ -989,4 +1278,10 @@ def new_run_state(task: str, mode: str, thread_id: str, index,
         "cost_calls": 0,
         "cost_breakdown": [],
         "cost_ledger": CostLedger(),
+        # —— 人在回路（HITL）——
+        "hitl_enabled": bool(HITL.get("enabled", True)),
+        "hitl_rounds": 0,
+        "hitl_payload": None,
+        "hitl_decision": None,
+        "hitl_history": [],
     }

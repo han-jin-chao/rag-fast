@@ -158,6 +158,35 @@ def get_ticket(ticket_id: str) -> ApprovalTicket | None:
     return _latest(ticket_id)
 
 
+def list_tickets(status: str | None = None, tool: str | None = None,
+                 actor: str | None = None, limit: int = 100,
+                 offset: int = 0) -> dict:
+    """按当前状态列出审批单：同一 ticket_id 取最后一条事件，按创建时间倒序。
+
+    返回 {"items": [...], "total": n, "limit": limit, "offset": offset}。
+    """
+    latest: dict[str, dict] = {}
+    for rec in _iter_records():
+        tid = rec.get("ticket_id")
+        if tid:
+            latest[tid] = rec
+    rows = list(latest.values())
+    rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+    if status:
+        rows = [r for r in rows if r.get("status") == status]
+    if tool:
+        rows = [r for r in rows if (r.get("tool_name") or "") == tool]
+    if actor:
+        rows = [r for r in rows if (r.get("actor") or "") == actor]
+    total = len(rows)
+    return {
+        "items": rows[offset: offset + limit],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
 def verify_ticket(ticket_id: str, ctx=None) -> bool:
     """核验审批单：存在、已批准且未过期才通过。"""
     if not ticket_id:

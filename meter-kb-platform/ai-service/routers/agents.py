@@ -2,6 +2,7 @@
 
 协议与 /chat 保持一致（{type:...} 的 SSE 事件），额外事件类型：
   agent_start / agent_end / dispatch / tool / warn / error / done
+  approval_required / approval_resolved / hitl_pending（人在回路）
 """
 
 import json
@@ -14,7 +15,14 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from identity import current_principal
-from meter_kb.multiagent import build_graph, new_run_state, set_event_sink
+from meter_kb.multiagent import (
+    build_graph,
+    build_runtime_resources,
+    new_run_state,
+    set_event_sink,
+    set_runtime,
+)
+from meter_kb.resource_serde import RESOURCE_KEYS
 from meter_kb.quotas.state import reset_degraded, set_degraded
 from meter_kb.token_meter import call_context, count_tokens, drain, get_store, precheck, consume
 
@@ -37,6 +45,40 @@ class AgentRunIn(BaseModel):
     thread_id: str = Field(default="")
 
 
+class ResumeIn(BaseModel):
+    action: str = Field(pattern="^(proceed|revise|terminate)$")
+    note: str = Field(default="", max_length=1000)
+
+
+def _take_events(events: list, trace: list) -> list:
+    """排空事件队列并记入 trace（interrupt 前的尾事件也要补发）。"""
+    out = []
+    while events:
+        ev = events.pop(0)
+        trace.append(ev)
+        out.append(ev)
+    return out
+
+
+async def _pending_interrupt(graph, config) -> dict | None:
+    """图是否停在 approval 节点的 interrupt() 上；是则返回问题载荷。"""
+    try:
+        snap = await graph.aget_state(config)
+    except Exception:  # noqa: BLE001 checkpointer 不可用时按未挂起处理
+        return None
+    if "approval" not in tuple(getattr(snap, "next", ()) or ()):
+        return None
+    for task in getattr(snap, "tasks", ()) or ():
+        for intr in getattr(task, "interrupts", ()) or ():
+            value = getattr(intr, "value", None)
+            if isinstance(value, dict):
+                return value
+    return {
+        "threadId": (config.get("configurable") or {}).get("thread_id", ""),
+        "summary": "等待人工确认",
+    }
+
+
 def _load_runs() -> list[dict]:
     try:
         if _RUNS_PATH.exists():
@@ -53,6 +95,12 @@ def _save_run(record: dict) -> None:
         rows = rows[:50]
         _RUNS_PATH.parent.mkdir(parents=True, exist_ok=True)
         _RUNS_PATH.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _now_iso() -> str:
+    import datetime
+
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 @router.get("/graph")
@@ -82,6 +130,42 @@ def runs(limit: int = 20) -> list[dict]:
     ]
 
 
+@router.get("/runs/pending")
+async def pending_runs(limit: int = 20) -> dict:
+    """列出当前停在人工闸门（interrupt）上的协作任务，供前端展示待确认列表。
+
+    必须声明在 /runs/{run_id} 之前，否则 "pending" 会被当成 run_id 匹配掉。
+    """
+    cp = getattr(state, "checkpointer", None)
+    if cp is None or not hasattr(cp, "list"):
+        return {"items": [], "total": 0, "source": "no-checkpointer"}
+    graph = build_graph(state.index, checkpointer=cp)
+    seen: set[str] = set()
+    items: list[dict] = []
+    for tup in cp.list(None, limit=max(limit * 5, 50)):
+        cfg = getattr(tup, "config", None) or {}
+        tid = (cfg.get("configurable") or {}).get("thread_id")
+        if not tid or tid in seen:
+            continue
+        seen.add(tid)
+        try:
+            snap = await graph.aget_state({"configurable": {"thread_id": tid}})
+        except Exception:  # noqa: BLE001 历史线程状态不可回放时跳过，不影响列表
+            continue
+        if "approval" not in tuple(getattr(snap, "next", ()) or ()):
+            continue
+        payload = None
+        for task in getattr(snap, "tasks", ()) or ():
+            for intr in getattr(task, "interrupts", ()) or ():
+                if isinstance(getattr(intr, "value", None), dict):
+                    payload = intr.value
+                    break
+        items.append({"threadId": tid, "payload": payload})
+        if len(items) >= limit:
+            break
+    return {"items": items, "total": len(items), "source": "checkpointer"}
+
+
 @router.get("/runs/{run_id}")
 def run_detail(run_id: str) -> dict:
     for row in _load_runs():
@@ -90,10 +174,99 @@ def run_detail(run_id: str) -> dict:
     return {"error": "not found"}
 
 
-def _now_iso() -> str:
-    import datetime
+@router.post("/runs/{thread_id}/resume")
+def resume(thread_id: str, req: ResumeIn, p=Depends(current_principal)):
+    """人工确认后从断点续跑：Command(resume=...) 把决策送回 interrupt()。"""
+    user_id = p.user_id or "anonymous"
+    return StreamingResponse(
+        _resume_async(thread_id, req, user_id, p.username or ""),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
-    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+async def _resume_async(thread_id: str, req: ResumeIn, user_id: str, username: str):
+    """续跑：不重新发起任务，直接从挂起的断点继续执行。"""
+    from langgraph.types import Command
+
+    run_id = uuid.uuid4().hex
+    store = get_store()
+    events: list[dict] = []
+    set_event_sink(events)
+    trace: list[dict] = []
+    final_state: dict = {}
+    answer, status, pending = "", "ok", None
+    runtime_token = None
+    graph = build_graph(state.index, checkpointer=state.checkpointer)
+    config = {"configurable": {"thread_id": thread_id}}
+    # 资源对象落盘时被剥离为 None，恢复前通过上下文重新注入（否则检索节点拿不到索引）
+    try:
+        snap = await graph.aget_state(config)
+        values = getattr(snap, "values", None) or {}
+    except Exception:  # noqa: BLE001 状态不可回放时按空值处理，资源仍会重新注入
+        values = {}
+    runtime = build_runtime_resources(
+        values.get("task", ""), values.get("intent", ""), state.index,
+        getattr(state, "research_worker", None),
+    )
+    import time as _time
+
+    t0 = _time.time()
+    try:
+        with call_context(user_id=user_id, username=username, role="USER",
+                          scene="multiagent", mode="resume", thread_id=thread_id,
+                          run_id=run_id):
+            runtime_token = set_runtime(runtime)
+            try:
+                async for update in graph.astream(
+                    Command(resume={"action": req.action, "note": req.note}),
+                    config=config, stream_mode="updates",
+                ):
+                    if isinstance(update, dict):
+                        for node_out in update.values():
+                            if isinstance(node_out, dict) and (
+                                "total_cost" in node_out or "answer" in node_out
+                            ):
+                                final_state.update(node_out)
+                    for ev in _take_events(events, trace):
+                        yield _sse(ev)
+                for ev in _take_events(events, trace):
+                    yield _sse(ev)
+                pending = await _pending_interrupt(graph, config)
+            except Exception as exc:  # noqa: BLE001
+                status = "error"
+                ev = {"type": "error", "agent": "system", "text": str(exc)}
+                trace.append(ev)
+                yield _sse(ev)
+
+        if pending is not None:
+            # 多轮闸门：本轮决策后又触发新的未验证结论，继续挂起
+            status = "pending_human"
+            yield _sse({"type": "hitl_pending", "threadId": thread_id, "runId": run_id,
+                        "payload": pending})
+        else:
+            for ev in trace:
+                if isinstance(ev.get("answer"), str) and ev["answer"]:
+                    answer = ev["answer"]
+            usage = {"calls": 0, "promptTokens": 0, "completionTokens": 0, "totalTokens": 0}
+            if store is not None:
+                drain()
+                usage = store.summary_by_run(run_id)
+                consume(store, user_id, usage["totalTokens"], username)
+            yield _sse({"type": "done", "runId": run_id, "answer": answer, "tokens": usage,
+                        "durationMs": int((_time.time() - t0) * 1000),
+                        "cost": round(float(final_state.get("total_cost") or 0.0), 6),
+                        "costCalls": int(final_state.get("cost_calls") or 0)})
+        _save_run({
+            "runId": run_id, "task": f"[resume] {thread_id}", "mode": "resume",
+            "thread_id": thread_id, "user_id": user_id, "status": status,
+            "answer": answer, "trace": trace,
+            "durationMs": int((_time.time() - t0) * 1000), "createdAt": _now_iso(),
+        })
+    finally:
+        set_event_sink(None)
+        if runtime_token is not None:
+            set_runtime(None)
 
 
 @router.post("/run")
@@ -146,12 +319,23 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str,
 
     events: list[dict] = []
     set_event_sink(events)
-    graph = build_graph(state.index)
+    # 传入 checkpointer 让图可断点恢复；未配置记忆后端时为 None，行为与改造前一致
+    graph = build_graph(state.index, checkpointer=state.checkpointer)
     config = {"configurable": {"thread_id": thread_id}}
     initial = new_run_state(req.task, req.mode, thread_id, state.index)
+    # 注入「真 agent」research worker：命中后 research 节点可自主决定检索次数。
+    # 只在 deep 模式启用——它要多花 3~4 次模型调用，fast 模式保持固定检索省钱。
+    if req.mode == "deep" and getattr(state, "research_worker", None) is not None:
+        initial["research_worker"] = state.research_worker
+    # 资源对象（索引 / 守卫 / 账本 / worker）不可序列化，且会以裸值写入 checkpoint。
+    # 从图状态里摘出，改走运行时上下文；节点用 _res() 读取，行为不变。
+    runtime_token = set_runtime(
+        {k: initial.pop(k) for k in list(initial) if k in RESOURCE_KEYS}
+    )
     trace: list[dict] = []
     answer, status = "", "ok"
     final_state: dict = {}
+    pending_payload: dict | None = None
     import time as _time
 
     t0 = _time.time()
@@ -170,6 +354,15 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str,
                         ev = events.pop(0)
                         trace.append(ev)
                         yield _sse(ev)
+                # interrupt 前的 approval_required 事件在循环退出后才入队，必须补排空
+                for ev in _take_events(events, trace):
+                    yield _sse(ev)
+                # 图停在 approval 节点的 interrupt() 上：真挂起，等人工确认后续跑
+                pending_payload = await _pending_interrupt(graph, config)
+                if pending_payload is not None:
+                    status = "pending_human"
+                    yield _sse({"type": "hitl_pending", "threadId": thread_id,
+                                "runId": run_id, "payload": pending_payload})
                 # 未启用 checkpointer，最终答案由定稿节点写入事件流
                 for ev in trace:
                     if isinstance(ev.get("answer"), str) and ev["answer"]:
@@ -196,11 +389,13 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str,
         # 成本：优先用 token 中台按真实 usage 累计的金额，其次用图内账本
         cost = float(usage.get("cost") or final_state.get("total_cost") or 0.0)
         cost_calls = int(final_state.get("cost_calls") or usage.get("calls") or 0)
-        yield _sse({"type": "done", "runId": run_id, "answer": answer,
-                    "tokens": usage, "quota": quota, "durationMs": duration,
-                    "cost": round(cost, 6), "costCalls": cost_calls,
-                    "degraded": bool(degraded),
-                    "costBreakdown": final_state.get("cost_breakdown") or []})
+        # 挂起时不定稿：答案由 resume 接口续跑后产出
+        if pending_payload is None:
+            yield _sse({"type": "done", "runId": run_id, "answer": answer,
+                        "tokens": usage, "quota": quota, "durationMs": duration,
+                        "cost": round(cost, 6), "costCalls": cost_calls,
+                        "degraded": bool(degraded),
+                        "costBreakdown": final_state.get("cost_breakdown") or []})
         _save_run({
             "runId": run_id, "task": req.task, "mode": req.mode, "thread_id": thread_id,
             "user_id": user_id, "status": status, "answer": answer, "trace": trace,
@@ -211,5 +406,6 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str,
         })
     finally:
         set_event_sink(None)
+        set_runtime(None)
         if degrade_token is not None:
             reset_degraded(degrade_token)

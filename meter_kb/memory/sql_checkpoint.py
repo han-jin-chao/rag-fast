@@ -9,6 +9,7 @@ get_delta_channel_history 不重写，走基类默认实现（沿 parent 链回�
 
 from __future__ import annotations
 
+import asyncio
 import json
 import random
 import re
@@ -412,3 +413,48 @@ class SQLServerSaver(BaseCheckpointSaver[str]):
         else:
             current_v = int(current.split(".")[0])
         return f"{current_v + 1:032}.{random.random():016}"
+
+    # —— 异步适配 ——
+    # pyodbc 是同步驱动，LangGraph 的异步执行器（astream / interrupt 挂起-恢复）
+    # 只调用 aget_tuple / aput / aput_writes / alist；缺这些方法会抛
+    # NotImplementedError，导致 MEMORY_BACKEND=sqlserver 时多 Agent 图无法运行。
+    # 统一丢到线程池执行，避免阻塞事件循环。
+    async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
+        return await asyncio.to_thread(self.get_tuple, config)
+
+    async def alist(
+        self,
+        config: RunnableConfig | None,
+        *,
+        filter: dict[str, Any] | None = None,
+        before: RunnableConfig | None = None,
+        limit: int | None = None,
+    ):
+        rows = await asyncio.to_thread(
+            lambda: list(self.list(config, filter=filter, before=before, limit=limit))
+        )
+        for tup in rows:
+            yield tup
+
+    async def aput(
+        self,
+        config: RunnableConfig,
+        checkpoint: Checkpoint,
+        metadata: CheckpointMetadata,
+        new_versions: ChannelVersions,
+    ) -> RunnableConfig:
+        return await asyncio.to_thread(
+            self.put, config, checkpoint, metadata, new_versions
+        )
+
+    async def aput_writes(
+        self,
+        config: RunnableConfig,
+        writes: Sequence[tuple[str, Any]],
+        task_id: str,
+        task_path: str = "",
+    ) -> None:
+        await asyncio.to_thread(self.put_writes, config, writes, task_id, task_path)
+
+    async def adelete_thread(self, thread_id: str) -> None:
+        await asyncio.to_thread(self.delete_thread, thread_id)

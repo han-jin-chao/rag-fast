@@ -292,14 +292,18 @@ export async function agentRunStream(
   signal: AbortSignal,
 ): Promise<void> {
   const token = localStorage.getItem('token');
-  const query = new URLSearchParams({ task: params.task, mode: params.mode });
-  if (params.threadId) query.set('threadId', params.threadId);
-  const response = await fetch(`/api/agents/run?${query.toString()}`, {
+  const response = await fetch('/api/agents/run', {
     method: 'POST',
     headers: {
       Accept: 'text/event-stream',
+      'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
+    body: JSON.stringify({
+      task: params.task,
+      mode: params.mode,
+      thread_id: params.threadId ?? '',
+    }),
     signal,
   });
   if (response.status === 401) {
@@ -308,6 +312,62 @@ export async function agentRunStream(
   }
   if (!response.ok || !response.body) {
     throw new Error(`请求失败（HTTP ${response.status}）`);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let sep: number;
+    while ((sep = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, sep);
+      buffer = buffer.slice(sep + 2);
+      for (const line of block.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        try {
+          const evt = JSON.parse(line.slice(5).trim());
+          onEvent(evt);
+          if (evt.type === 'done' || evt.type === 'error') {
+            reader.cancel().catch(() => undefined);
+            return;
+          }
+        } catch {
+          /* 忽略无法解析的行 */
+        }
+      }
+    }
+  }
+}
+
+/**
+ * 人工确认后从断点续跑多 Agent 任务（SSE）。
+ * 事件类型与 agentRunStream 相同：dispatch / agent_start / agent_end / done / error。
+ */
+export async function agentResumeStream(
+  threadId: string,
+  decision: { action: 'proceed' | 'revise' | 'terminate'; note?: string },
+  onEvent: (event: Record<string, any>) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const token = localStorage.getItem('token');
+  const response = await fetch(`/api/agents/runs/${encodeURIComponent(threadId)}/resume`, {
+    method: 'POST',
+    headers: {
+      Accept: 'text/event-stream',
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ action: decision.action, note: decision.note ?? '' }),
+    signal,
+  });
+  if (response.status === 401) {
+    clearAuthAndRedirect();
+    throw new Error('登录已过期，请重新登录');
+  }
+  if (!response.ok || !response.body) {
+    throw new Error(`续跑失败（HTTP ${response.status}）`);
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8');

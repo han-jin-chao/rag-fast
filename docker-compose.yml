@@ -53,6 +53,9 @@ services:
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-dev-internal-token-change-me}
       # 记忆后端切到 SQL Server（不设或 sqlite 则走原 SQLite 文件）
       MEMORY_BACKEND: sqlserver
+      # HITL 演示开关：任务含 "#hitl" 标记时，首轮取证/撰写/评审后强制进入人工闸门。
+      # 仅用于在网页上稳定演示人在回路；生产环境删除本行（默认关闭）。
+      HITL_DEMO_MODE: "true"
       MSSQL_SERVER: host.docker.internal
       MSSQL_PORT: "1433"
       MSSQL_DATABASE: meter_kb_platform

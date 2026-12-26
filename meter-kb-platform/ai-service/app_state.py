@@ -9,6 +9,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from meter_kb import build_agent, create_or_load_index, setup_embed, setup_llm
+from meter_kb.multiagent import build_research_worker
 from meter_kb.memory import MemoryStore
 from meter_kb.memory.runtime import open_checkpointer_and_memory
 from meter_kb.mcp_client import MCPManager
@@ -69,6 +70,9 @@ class AppState:
             )
             for mode in ("fast", "deep")
         }
+        # research 节点的「真 agent」worker：注入后该节点可自主多轮检索；
+        # 构造失败（缺 langchain / 工具集为空）返回 None，自动回退固定检索。
+        self.research_worker = build_research_worker(self.index)
 
     async def reload_mcp(self) -> dict:
         """重连 MCP 并按新工具集重建 Agent（运维热更新用）。"""

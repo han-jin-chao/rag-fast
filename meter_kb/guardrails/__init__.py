@@ -13,6 +13,7 @@ from .approval import (
     create_ticket,
     get_ticket,
     hash_args,
+    list_tickets,
     verify_ticket,
 )
 from .audit import recent_audit, record_audit
@@ -40,6 +41,7 @@ __all__ = [
     "create_ticket",
     "approve_ticket",
     "get_ticket",
+    "list_tickets",
     "verify_ticket",
     "hash_args",
     "record_audit",
