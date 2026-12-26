@@ -1,7 +1,7 @@
 ---
 name: HyperFrames 注册表
 description: >-
-  从 HyperFrames 注册表检索 / 复用视频模板、动画预设、样式包，加速视频创作：按类型与规格比较候选，给出可套用的模板清单。适用：用户说 hyperframes 模板 / 视频模板 / 动画预设 / 样式包 / 注册表 / hyperframes registry 时。不适用：HyperFrames 创作（HyperFrames）、HyperFrames 命令行（HyperFrames 命令行）。触发词：hyperframes 模板、视频模板、动画预设、样式包、注册表、hyperframes registry、模板库、视频模板库、预设、模板复用。
+  从 HyperFrames 注册表检索 / 复用视频模板、动画预设、样式包，加速视频创作：按类型与规格比较候选，给出可套用的模板清单。适用：用户说 hyperframes 模板 / 视频模板 / 动画预设 / 样式包 / 注册表 / hyperframes registry 时。不适用：HyperFrames 创作（HyperFrames）、HyperFrames 命令行（HyperFrames 命令行）。触发词：hyperframes 模板、视频模板、动画预设、样式包、注册表、hyperframes registry、模板库、视频模板库、预设、模板复用、找模板、有没有模板、套个模板。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

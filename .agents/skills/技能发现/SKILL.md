@@ -1,7 +1,7 @@
 ---
 name: 技能发现
 description: >-
-  帮用户查找、比较、安装技能：先识别领域与具体任务，判断是否已有可复用技能，再搜索技能市场并给出安装建议（默认只列候选，确认后才安装）。适用：用户说 找技能 / 装技能 / 有没有 XX 技能 / search skill / find skill / install skill / 技能市场 时。不适用：写新技能（用 Trae 内置 skill-creator）、评审技能（代码评审）、技能使用率统计。触发词：找技能、装技能、有没有这个技能、search skill、find skill、install skill、技能市场、技能搜索、安装技能、推荐技能。
+  帮用户查找、比较、安装技能：先识别领域与具体任务，判断是否已有可复用技能，再搜索技能市场并给出安装建议（默认只列候选，确认后才安装）。适用：用户说 找技能 / 装技能 / 有没有 XX 技能 / search skill / find skill / install skill / 技能市场 时。不适用：写新技能（用 Trae 内置 skill-creator）、评审技能（代码评审）、技能使用率统计。触发词：找技能、装技能、有没有这个技能、search skill、find skill、install skill、技能市场、技能搜索、安装技能、推荐技能、有没有现成的、找个技能、装个技能。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

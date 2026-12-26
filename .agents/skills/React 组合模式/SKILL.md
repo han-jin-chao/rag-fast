@@ -1,7 +1,7 @@
 ---
 name: React 组合模式
 description: >-
-  重构 React 组件 API 与组合边界，用复合组件、状态提升、Provider 状态、显式变体、children 组合替代布尔 prop 泛滥，让组件库更易维护。适用：重构组件、布尔 prop 太多、设计组件库或公共 API、组件架构评审时。不适用：React 性能规则（React 最佳实践）、通用代码评审（代码评审）、React Native（React Native 技能）。触发词：React 组合模式、复合组件、compound components、布尔 prop、状态提升、组件库设计、组件 API、组合模式、重构组件、children 组合。
+  重构 React 组件 API 与组合边界，用复合组件、状态提升、Provider 状态、显式变体、children 组合替代布尔 prop 泛滥，让组件库更易维护。适用：重构组件、布尔 prop 太多、设计组件库或公共 API、组件架构评审时。不适用：React 性能规则（React 最佳实践）、通用代码评审（代码评审）、React Native（React Native 技能）。触发词：React 组合模式、复合组件、compound components、布尔 prop、状态提升、组件库设计、组件 API、组合模式、重构组件、children 组合、prop 太多、组件太重、拆组件。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

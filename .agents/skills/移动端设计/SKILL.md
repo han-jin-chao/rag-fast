@@ -1,7 +1,7 @@
 ---
 name: 移动端设计
 description: >-
-  在写代码前设计 iOS/Android 应用屏幕：规划屏幕与流转、建立统一设计系统（色板/字体/间距/组件）、逐屏给出布局与视觉说明，输出可实现的设计契约。适用：用户说 移动端设计 / App 设计 / iOS 界面 / Android 界面 / 屏幕设计 / 设计系统 / 移动端 UI 时。不适用：React Native 开发（React Native 技能）、Web 前端（React 最佳实践）、通用代码评审（代码评审）。触发词：移动端设计、App 设计、iOS 界面、Android 界面、屏幕设计、设计系统、移动端 UI、App 界面、设计稿、UI 设计。
+  在写代码前设计 iOS/Android 应用屏幕：规划屏幕与流转、建立统一设计系统（色板/字体/间距/组件）、逐屏给出布局与视觉说明，输出可实现的设计契约。适用：用户说 移动端设计 / App 设计 / iOS 界面 / Android 界面 / 屏幕设计 / 设计系统 / 移动端 UI 时。不适用：React Native 开发（React Native 技能）、Web 前端（React 最佳实践）、通用代码评审（代码评审）。触发词：移动端设计、App 设计、iOS 界面、Android 界面、屏幕设计、设计系统、移动端 UI、App 界面、设计稿、UI 设计、画个界面、设计下 App。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

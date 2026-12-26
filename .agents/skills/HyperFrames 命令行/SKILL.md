@@ -1,7 +1,7 @@
 ---
 name: HyperFrames 命令行
 description: >-
-  驱动 HyperFrames CLI 完成视频项目的校验、预览、渲染与环境诊断：hyperframes lint / preview / render / doctor，并校验产物（时长、分辨率、非空）。适用：用户说 hyperframes render / 渲染视频 / MP4 导出 / hyperframes preview / hyperframes lint / hyperframes doctor 时。不适用：HyperFrames 创作（HyperFrames）、Remotion（Remotion 最佳实践）。触发词：hyperframes render、hyperframes preview、hyperframes lint、hyperframes doctor、渲染视频、MP4 导出、视频渲染、导出 MP4、hyperframes 命令。
+  驱动 HyperFrames CLI 完成视频项目的校验、预览、渲染与环境诊断：hyperframes lint / preview / render / doctor，并校验产物（时长、分辨率、非空）。适用：用户说 hyperframes render / 渲染视频 / MP4 导出 / hyperframes preview / hyperframes lint / hyperframes doctor 时。不适用：HyperFrames 创作（HyperFrames）、Remotion（Remotion 最佳实践）。触发词：hyperframes render、hyperframes preview、hyperframes lint、hyperframes doctor、渲染视频、MP4 导出、视频渲染、导出 MP4、hyperframes 命令、导出视频、渲染下。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

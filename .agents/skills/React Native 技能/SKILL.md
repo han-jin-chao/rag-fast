@@ -1,7 +1,7 @@
 ---
 name: React Native 技能
 description: >-
-  React Native / Expo 应用的性能与架构最佳实践：列表性能（FlashList）、memoization、动画、原生模块、平台适配。适用：构建 React Native 或 Expo 应用、移动端性能优化、动画 / 手势、原生模块 / 平台 API 时。不适用：移动端视觉设计（移动端设计）、React Web（React 最佳实践）、通用代码评审（代码评审）。触发词：React Native、Expo、移动端、列表性能、FlashList、FlatList 优化、RN 动画、原生模块、RN 性能、React Native 最佳实践。
+  React Native / Expo 应用的性能与架构最佳实践：列表性能（FlashList）、memoization、动画、原生模块、平台适配。适用：构建 React Native 或 Expo 应用、移动端性能优化、动画 / 手势、原生模块 / 平台 API 时。不适用：移动端视觉设计（移动端设计）、React Web（React 最佳实践）、通用代码评审（代码评审）。触发词：React Native、Expo、移动端、列表性能、FlashList、FlatList 优化、RN 动画、原生模块、RN 性能、React Native 最佳实践、RN 卡、移动端卡、RN 优化。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

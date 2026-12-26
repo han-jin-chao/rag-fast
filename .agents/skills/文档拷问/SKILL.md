@@ -1,7 +1,7 @@
 ---
 name: 文档拷问
 description: >-
-  带代码库的拷问：访谈利益相关者直到方案达成共识，把术语即时写入 GLOSSARY.md、把硬决策写入 ADR，并做术语冲突检测与领域建模。适用：用户说 文档拷问 / grill with docs / 带文档拷问 / 架构评审 / 术语冲突 / 领域建模 / ADR 时。不适用：纯方案拷问（拷问我）、出方案（方案规划）。触发词：文档拷问、grill with docs、带文档拷问、架构评审、术语冲突、领域建模、ADR、术语表、GLOSSARY、设计评审、共识访谈。
+  带代码库的拷问：访谈利益相关者直到方案达成共识，把术语即时写入 GLOSSARY.md、把硬决策写入 ADR，并做术语冲突检测与领域建模。适用：用户说 文档拷问 / grill with docs / 带文档拷问 / 架构评审 / 术语冲突 / 领域建模 / ADR 时。不适用：纯方案拷问（拷问我）、出方案（方案规划）。触发词：文档拷问、grill with docs、带文档拷问、架构评审、术语冲突、领域建模、ADR、术语表、GLOSSARY、设计评审、共识访谈、评审下架构、统一术语。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

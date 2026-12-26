@@ -1,7 +1,7 @@
 ---
 name: Reddit 自动化
 description: >-
-  在 Reddit 上找真正需要你产品 / 能帮上忙的帖子，起草诚实、有用的回复（诚实披露身份，不 spam）：先找可帮的帖子，再写值得发的回复。适用：用户说 Reddit / reddit 发帖 / reddit 回复 / reddit 营销 / reddit 找客户 时。不适用：其他社交平台、代码评审（代码评审）。触发词：Reddit、reddit 发帖、reddit 回复、reddit 营销、reddit 找客户、reddit 自动化、reddit 帖子、reddit 评论、海外推广、reddit 推广。
+  在 Reddit 上找真正需要你产品 / 能帮上忙的帖子，起草诚实、有用的回复（诚实披露身份，不 spam）：先找可帮的帖子，再写值得发的回复。适用：用户说 Reddit / reddit 发帖 / reddit 回复 / reddit 营销 / reddit 找客户 时。不适用：其他社交平台、代码评审（代码评审）。触发词：Reddit、reddit 发帖、reddit 回复、reddit 营销、reddit 找客户、reddit 自动化、reddit 帖子、reddit 评论、海外推广、reddit 推广、国外发帖。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

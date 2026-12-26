@@ -1,7 +1,7 @@
 ---
 name: 错误排查
 description: >-
-  读报错信息 / stack trace / 日志，定位根因，给出最小修复方案并跑相关测试验证。适用：Python/FastAPI（meter_kb/、ai-service）或 Spring Boot / React 前端抛出的异常、stack trace、报错日志、启动失败、接口 500/超时，需要「为什么报错 / 排查一下 / debug / troubleshoot / 这个错怎么回事」的场景。不适用：入库链路排障（入库排障）、代码评审（代码评审）、单元测试编写（单元测试）。触发词：报错、异常、stack trace、日志、为什么报错、排查、debug、troubleshoot、这个错怎么回事、启动失败、接口 500、报错了、帮我看看这个错。
+  读报错信息 / stack trace / 日志，定位根因，给出最小修复方案并跑相关测试验证。适用：Python/FastAPI（meter_kb/、ai-service）或 Spring Boot / React 前端抛出的异常、stack trace、报错日志、启动失败、接口 500/超时，需要「为什么报错 / 排查一下 / debug / troubleshoot / 这个错怎么回事」的场景。不适用：入库链路排障（入库排障）、代码评审（代码评审）、单元测试编写（单元测试）。触发词：报错、异常、stack trace、日志、为什么报错、排查、debug、troubleshoot、这个错怎么回事、启动失败、接口 500、报错了、帮我看看这个错、咋回事、咋报错、啥错、崩了、挂了、跑不起来。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

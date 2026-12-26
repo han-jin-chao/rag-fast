@@ -1,7 +1,7 @@
 ---
 name: 提交信息
 description: >-
-  根据当前改动生成 conventional commit message，可选执行提交：先取 git status/diff，按文件类型推断 type 与 scope，生成「type(scope): 中文摘要」+ body（动机/改动点）+ footer（BREAKING CHANGE 如有），再用 git add 指定文件后 commit。适用：用户说 提交信息 / commit message / 帮我提交 / 生成 commit / 提交代码 / 写提交信息 时。不适用：提交前门禁（提交前自检）、代码评审（代码评审）。触发词：提交信息、commit message、帮我提交、生成 commit、提交代码、写提交信息、怎么提交、提交一下。
+  根据当前改动生成 conventional commit message，可选执行提交：先取 git status/diff，按文件类型推断 type 与 scope，生成「type(scope): 中文摘要」+ body（动机/改动点）+ footer（BREAKING CHANGE 如有），再用 git add 指定文件后 commit。适用：用户说 提交信息 / commit message / 帮我提交 / 生成 commit / 提交代码 / 写提交信息 时。不适用：提交前门禁（提交前自检）、代码评审（代码评审）。触发词：提交信息、commit message、帮我提交、生成 commit、提交代码、写提交信息、怎么提交、提交一下、传git、传一下git、推送、push、上传、git push、同步到git、提交下。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

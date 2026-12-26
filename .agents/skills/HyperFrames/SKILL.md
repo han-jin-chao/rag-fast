@@ -1,7 +1,7 @@
 ---
 name: HyperFrames
 description: >-
-  用 HyperFrames 把 HTML 组合创作成 MP4 视频：写 composition HTML、用 data-* 属性声明时序、预览确认、渲染导出。适用：用户说 做视频 / HTML 转视频 / MP4 / 视频创作 / hyperframes / 视频生成 时。不适用：Remotion（Remotion 最佳实践）、HyperFrames 命令行（HyperFrames 命令行）、媒体素材（媒体素材）。触发词：HyperFrames、做视频、HTML 转视频、MP4、视频创作、视频生成、渲染视频、hyperframes 视频、做个视频、产品视频。
+  用 HyperFrames 把 HTML 组合创作成 MP4 视频：写 composition HTML、用 data-* 属性声明时序、预览确认、渲染导出。适用：用户说 做视频 / HTML 转视频 / MP4 / 视频创作 / hyperframes / 视频生成 时。不适用：Remotion（Remotion 最佳实践）、HyperFrames 命令行（HyperFrames 命令行）、媒体素材（媒体素材）。触发词：HyperFrames、做视频、HTML 转视频、MP4、视频创作、视频生成、渲染视频、hyperframes 视频、做个视频、产品视频、弄个视频、生成视频、HTML 变视频。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

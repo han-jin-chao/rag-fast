@@ -1,7 +1,7 @@
 ---
 name: 提交前自检
 description: >-
-  提交 / 提 PR 前跑最小校验集：先枚举已改动与未跟踪文件，再按改动后缀挑选校验范围（ruff、pytest、容器内 mvn、容器内 npm build），最后输出 PASS/FAIL 报告，附首条错误与 文件:行号。适用：用户说 提交前检查 / 自检 / 跑门禁 / 准备 commit / pre-commit check / 改动过不过门禁 时。不适用：生成提交信息（提交信息）、RAG 评测（评测执行）、全仓扫描（全仓扫描）。触发词：提交前检查、自检、跑门禁、准备 commit、pre-commit check、改动过不过门禁、提交前帮我跑一遍校验、能不能提交、跑下门禁。
+  提交 / 提 PR 前跑最小校验集：先枚举已改动与未跟踪文件，再按改动后缀挑选校验范围（ruff、pytest、容器内 mvn、容器内 npm build），最后输出 PASS/FAIL 报告，附首条错误与 文件:行号。适用：用户说 提交前检查 / 自检 / 跑门禁 / 准备 commit / pre-commit check / 改动过不过门禁 时。不适用：生成提交信息（提交信息）、RAG 评测（评测执行）、全仓扫描（全仓扫描）。触发词：提交前检查、自检、跑门禁、准备 commit、pre-commit check、改动过不过门禁、提交前帮我跑一遍校验、能不能提交、跑下门禁、能不能提交、检查下改动。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

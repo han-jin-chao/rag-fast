@@ -1,7 +1,7 @@
 ---
 name: React 最佳实践
 description: >-
-  按 Vercel 工程团队的 40+ 条规则（组件架构、数据获取、Bundle 优化、服务端组件、性能、可访问性、TypeScript、渲染）评审或重构 React/Next.js 代码，确保性能模式最优。适用：写 / 评审 / 重构 React 或 Next.js 组件、页面、数据获取、bundle 优化、性能改进时。不适用：组件组合与 API 设计（React 组合模式）、React Native 移动端（React Native 技能）、通用代码评审（代码评审）。触发词：React 最佳实践、react best practices、React 性能、Next.js 优化、bundle 优化、服务端组件、React 组件规范、useMemo、代码分割、React 渲染优化。
+  按 Vercel 工程团队的 40+ 条规则（组件架构、数据获取、Bundle 优化、服务端组件、性能、可访问性、TypeScript、渲染）评审或重构 React/Next.js 代码，确保性能模式最优。适用：写 / 评审 / 重构 React 或 Next.js 组件、页面、数据获取、bundle 优化、性能改进时。不适用：组件组合与 API 设计（React 组合模式）、React Native 移动端（React Native 技能）、通用代码评审（代码评审）。触发词：React 最佳实践、react best practices、React 性能、Next.js 优化、bundle 优化、服务端组件、React 组件规范、useMemo、代码分割、React 渲染优化、React 慢、组件性能、打包大。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

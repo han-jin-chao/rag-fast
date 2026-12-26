@@ -1,7 +1,7 @@
 ---
 name: SEO 审计
 description: >-
-  对网站做 SEO 审计，按优先级诊断爬取性、索引、Core Web Vitals、hreflang、schema 结构化数据、内容质量（E-E-A-T）、图片优化、sitemap，每条问题带影响 + 证据 + 修复 + 优先级（P0/P1/P2）。适用：用户说 SEO 审计 / seo audit / 搜索优化 / 爬虫 / 索引 / Core Web Vitals / 结构化数据 / sitemap 时。不适用：安全审查（安全审查）、代码评审（代码评审）。触发词：SEO 审计、seo audit、搜索优化、爬虫、索引、Core Web Vitals、结构化数据、schema、sitemap、SEO 检查、网站排名、收录。
+  对网站做 SEO 审计，按优先级诊断爬取性、索引、Core Web Vitals、hreflang、schema 结构化数据、内容质量（E-E-A-T）、图片优化、sitemap，每条问题带影响 + 证据 + 修复 + 优先级（P0/P1/P2）。适用：用户说 SEO 审计 / seo audit / 搜索优化 / 爬虫 / 索引 / Core Web Vitals / 结构化数据 / sitemap 时。不适用：安全审查（安全审查）、代码评审（代码评审）。触发词：SEO 审计、seo audit、搜索优化、爬虫、索引、Core Web Vitals、结构化数据、schema、sitemap、SEO 检查、网站排名、收录、搜不到、排名低、查下 SEO。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

@@ -1,7 +1,7 @@
 ---
 name: 环境体检
 description: >-
-  探测 rag-fast 本地技术栈（Docker 引擎、端口占用、SQL Server、Milvus、Redis、SearXNG、ai-service、backend、front，以及可选的 8099 向量服务与 8899 webhook-echo），按依赖顺序启动服务并等待健康，失败时收集日志。适用：用户说「起服务」「环境自检」「起不来」「连不上」「卡在 Creating」「镜像拉不动」「新机器环境搭建」等场景。不适用：改应用代码、RAG 评测（评测执行）、提交前门禁（提交前自检）、错误排查（错误排查）。触发词：环境自检、服务起不来、连不上数据库、镜像拉不动、换机器了帮我搞下环境、新机器环境怎么搭、端口被占了帮我处理下、帮我把整个栈拉起来、启动顺序帮我理一下。
+  探测 rag-fast 本地技术栈（Docker 引擎、端口占用、SQL Server、Milvus、Redis、SearXNG、ai-service、backend、front，以及可选的 8099 向量服务与 8899 webhook-echo），按依赖顺序启动服务并等待健康，失败时收集日志。适用：用户说「起服务」「环境自检」「起不来」「连不上」「卡在 Creating」「镜像拉不动」「新机器环境搭建」等场景。不适用：改应用代码、RAG 评测（评测执行）、提交前门禁（提交前自检）、错误排查（错误排查）。触发词：环境自检、服务起不来、连不上数据库、镜像拉不动、换机器了帮我搞下环境、新机器环境怎么搭、端口被占了帮我处理下、帮我把整个栈拉起来、启动顺序帮我理一下、环境搞下、跑不起来、栈拉起来。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false

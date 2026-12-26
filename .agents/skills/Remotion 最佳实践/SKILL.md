@@ -1,7 +1,7 @@
 ---
 name: Remotion 最佳实践
 description: >-
-  用 Remotion（React 程序化视频）编写 / 评审视频代码：Composition 配置、Sequence 时序、springs 动画、素材管理、预览与渲染性能。适用：用户说 Remotion / 程序化视频 / React 视频 / 动画视频 / Composition / 视频渲染 时。不适用：HTML 转视频（HyperFrames）、通用 React（React 最佳实践）、通用代码评审（代码评审）。触发词：Remotion、程序化视频、React 视频、动画视频、Composition、Sequence、springs 动画、视频渲染、Remotion 视频、做视频。
+  用 Remotion（React 程序化视频）编写 / 评审视频代码：Composition 配置、Sequence 时序、springs 动画、素材管理、预览与渲染性能。适用：用户说 Remotion / 程序化视频 / React 视频 / 动画视频 / Composition / 视频渲染 时。不适用：HTML 转视频（HyperFrames）、通用 React（React 最佳实践）、通用代码评审（代码评审）。触发词：Remotion、程序化视频、React 视频、动画视频、Composition、Sequence、springs 动画、视频渲染、Remotion 视频、做视频、用 React 做视频。
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: false
