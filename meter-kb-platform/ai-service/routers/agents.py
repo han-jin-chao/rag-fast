@@ -122,6 +122,7 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str):
     initial = new_run_state(req.task, req.mode, thread_id, state.index)
     trace: list[dict] = []
     answer, status = "", "ok"
+    final_state: dict = {}
     import time as _time
 
     t0 = _time.time()
@@ -130,7 +131,12 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str):
                           scene="multiagent", mode=req.mode, thread_id=thread_id,
                           run_id=run_id):
             try:
-                async for _ in graph.astream(initial, config=config, stream_mode="updates"):
+                async for update in graph.astream(initial, config=config, stream_mode="updates"):
+                    # 收集节点产出：定稿节点带 total_cost / cost_breakdown，用于成本看板
+                    if isinstance(update, dict):
+                        for node_out in update.values():
+                            if isinstance(node_out, dict) and "total_cost" in node_out:
+                                final_state.update(node_out)
                     while events:
                         ev = events.pop(0)
                         trace.append(ev)
@@ -152,12 +158,20 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str):
             drain()
             usage = store.summary_by_run(run_id)
             quota = consume(store, user_id, usage["totalTokens"], username)
+        # 成本：优先用 token 中台按真实 usage 累计的金额，其次用图内账本
+        cost = float(usage.get("cost") or final_state.get("total_cost") or 0.0)
+        cost_calls = int(final_state.get("cost_calls") or usage.get("calls") or 0)
         yield _sse({"type": "done", "runId": run_id, "answer": answer,
-                    "tokens": usage, "quota": quota, "durationMs": duration})
+                    "tokens": usage, "quota": quota, "durationMs": duration,
+                    "cost": round(cost, 6), "costCalls": cost_calls,
+                    "costBreakdown": final_state.get("cost_breakdown") or []})
         _save_run({
             "runId": run_id, "task": req.task, "mode": req.mode, "thread_id": thread_id,
             "user_id": user_id, "status": status, "answer": answer, "trace": trace,
-            "tokens": usage, "durationMs": duration, "createdAt": _now_iso(),
+            "tokens": usage, "durationMs": duration,
+            "cost": round(cost, 6), "costCalls": cost_calls,
+            "costBreakdown": final_state.get("cost_breakdown") or [],
+            "createdAt": _now_iso(),
         })
     finally:
         set_event_sink(None)

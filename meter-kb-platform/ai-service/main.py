@@ -23,6 +23,8 @@ os.chdir(PROJECT_ROOT)
 from fastapi import Depends, FastAPI  # noqa: E402  须先设置 sys.path 再导入
 
 from app_state import state  # noqa: E402
+from meter_kb.concurrency import ConcurrencyLimitMiddleware  # noqa: E402
+from meter_kb.config import AGENT_CONCURRENCY  # noqa: E402
 from meter_kb.observability import PrometheusMiddleware  # noqa: E402
 from meter_kb.resilience import RateLimitMiddleware  # noqa: E402
 from security import InternalTokenMiddleware, require_internal  # noqa: E402
@@ -63,16 +65,35 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="meter-kb AI service", lifespan=lifespan)
-# 可观测性：请求总数 / 错误数埋点（纯 ASGI，兼容 SSE 流式）
-app.add_middleware(PrometheusMiddleware)
-# 全局限流：按客户端 IP 令牌桶（默认 20 req/s），超限返回 429；健康 / 指标端点豁免
+
+# 中间件顺序（Starlette：后 add 的在外层）：
+#   Prometheus（最外，统计 429/503）→ 全局限流 + 按用户限流 → 并发舱壁 → 内部鉴权（最内）
+#
+# ① 内部鉴权：AI_INTERNAL_TOKEN 非空时，除白名单外所有请求必须携带令牌
+app.add_middleware(InternalTokenMiddleware)
+# ② 并发舱壁：重接口（/chat、/agents、/benchmark…）最多 N 个同时执行，排队超时返回 503；
+#    轻接口单独一个池，避免被慢请求拖死。健康检查 / 指标不占槽位。
+app.add_middleware(
+    ConcurrencyLimitMiddleware,
+    heavy_limit=AGENT_CONCURRENCY["heavy_limit"],
+    light_limit=AGENT_CONCURRENCY["light_limit"],
+    heavy_queue_timeout=AGENT_CONCURRENCY["heavy_queue_timeout"],
+    light_queue_timeout=AGENT_CONCURRENCY["light_queue_timeout"],
+    per_key_limit=AGENT_CONCURRENCY["per_user_heavy"],
+    exempt=("/health", "/metrics", "/metrics/summary", "/docs", "/openapi.json"),
+)
+# ③ 限流：按用户（X-User-Id）令牌桶 + 全局兜底。
+#    只按 IP 限流时，反向代理后面所有用户共用一个桶（等于全站 20 req/s），这里改为按身份。
 app.add_middleware(
     RateLimitMiddleware,
-    max_per_second=20.0,
-    exempt=("/health", "/metrics", "/metrics/summary"),
+    max_per_second=AGENT_CONCURRENCY["rate_per_user"],
+    capacity=AGENT_CONCURRENCY["rate_burst"],
+    key_header="x-user-id",
+    global_max_per_second=AGENT_CONCURRENCY["global_rate"],
+    exempt=("/health", "/metrics", "/metrics/summary", "/docs", "/openapi.json"),
 )
-# 内部鉴权：AI_INTERNAL_TOKEN 非空时，除白名单外所有请求必须携带令牌
-app.add_middleware(InternalTokenMiddleware)
+# ④ 可观测性放最外层：429 / 503 也要计入请求数与错误数
+app.add_middleware(PrometheusMiddleware)
 app.include_router(attachment.router)
 app.include_router(chat.router)
 app.include_router(session.router)

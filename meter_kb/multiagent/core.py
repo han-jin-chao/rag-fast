@@ -26,10 +26,17 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
-from ..config import AGENT_FAILURE, LOOP_GUARD, LOOP_GUARD_PROFILE, RETRIEVE_MODES
-from ..llm import make_chat_llm
+from ..config import (
+    AGENT_FAILURE,
+    AGENT_TIERING,
+    LOOP_GUARD,
+    LOOP_GUARD_PROFILE,
+    RETRIEVE_MODES,
+)
+from ..llm import make_chat_llm, make_lite_llm
 from ..loop_guard import LoopGuard, alert, recover_strategy
 from ..retriever import build_retriever, rerank_documents
+from ..usage import CostLedger, extract_usage
 
 # --------------------------------------------------------------------------- #
 # 三层错误处理依赖：优先用 failure.py（由另一 agent 实现）；未落盘时用同签名最小占位，
@@ -234,6 +241,11 @@ class AgentState(TypedDict):
     termination_reason: str  # terminate 时写入
     handled_errors: int  # 已决策过的错误条数（避免同一错误反复决策）
     degraded: bool  # skip 降级标记：报告须标注「信息有限」
+    # —— 成本控制 ——
+    total_cost: float  # 本次运行累计成本（元，真实用量优先、估算兜底）
+    cost_calls: int  # 本次运行 LLM 调用次数
+    cost_breakdown: list  # 按模型拆分的成本明细
+    cost_ledger: Any  # CostLedger 实例（不进消息流）
 
 
 # 协作事件出口：路由层用 set_event_sink() 绑定到当次运行的队列，SSE 逐条消费；
@@ -258,32 +270,82 @@ def _emit(state: AgentState, kind: str, agent: str, text: str, **extra) -> None:
         sink.append(row)
 
 
-def _track_cost(state: AgentState, prompt_chars: int = 0, completion_chars: int = 0) -> None:
-    """按字符数/3 估算 token 并累加成本到 cost_tracker；取不到就跳过，不崩。"""
-    tracker = state.get("cost_tracker")
-    if tracker is None or not hasattr(tracker, "add"):
+def _track_cost(state: AgentState, message=None, prompt_chars: int = 0,
+                completion_chars: int = 0, model: str = "") -> None:
+    """记一笔 LLM 成本：优先用真实 usage，拿不到才按字符数/3 估算。
+
+    · 账本（CostLedger）按模型拆分，写回 state["total_cost"] / cost_calls / cost_breakdown；
+    · 同时累加到三层容错的 CostTracker，让 cost_limit 兜底用的是真实成本；
+    · 任何异常都吞掉：成本核算失败绝不能让回答失败。
+    """
+    if state is None:
         return
     try:
-        from ..config import CHAT
-        from ..cost import estimate_cost
-
-        prompt_tokens = max(int(prompt_chars or 0), 0) // 3
-        completion_tokens = max(int(completion_chars or 0), 0) // 3
-        tracker.add(estimate_cost(CHAT["model"], prompt_tokens, completion_tokens))
-    except Exception:  # noqa: BLE001 成本估算失败不影响主流程
+        ledger = state.get("cost_ledger")
+        if ledger is None:
+            ledger = CostLedger()
+            state["cost_ledger"] = ledger
+        usage = extract_usage(message) if message is not None else None
+        record = ledger.add(
+            usage,
+            fallback_prompt=prompt_chars,
+            fallback_completion=completion_chars,
+            model=model or (usage.model if usage is not None else ""),
+        )
+        state["total_cost"] = ledger.total
+        state["cost_calls"] = ledger.calls
+        state["cost_breakdown"] = ledger.breakdown()
+        tracker = state.get("cost_tracker")
+        if tracker is not None and hasattr(tracker, "add"):
+            tracker.add(record["cost"])
+    except Exception:  # noqa: BLE001 成本核算失败不影响主流程
         pass
+
+
+# --------------------------------------------------------------------------- #
+# 模型分级：强推理环节用主模型，写作 / 评审 / 返工用轻量模型（可回退）
+# --------------------------------------------------------------------------- #
+def role_uses_lite(role: str) -> bool:
+    """该角色是否走轻量模型：分级开启 且 角色在 lite_roles 里 且 配了 lite_model。"""
+    if not AGENT_TIERING.get("enabled", True):
+        return False
+    if role not in (AGENT_TIERING.get("lite_roles") or []):
+        return False
+    from ..config import TOKEN_METER
+
+    return bool((TOKEN_METER.get("lite_model") or "").strip())
+
+
+def role_model_name(role: str) -> str:
+    """该角色实际使用的模型名（用于记账，不发起调用）。"""
+    from ..config import CHAT, TOKEN_METER
+
+    if role_uses_lite(role):
+        return str(TOKEN_METER.get("lite_model") or CHAT["model"])
+    return str(CHAT["model"])
+
+
+def make_role_llm(role: str, temperature: float | None = None):
+    """按角色取模型：supervisor 等强推理角色用主模型，write/review/revise 用轻量模型。"""
+    temp = 0.0 if temperature is None else float(temperature)
+    if role_uses_lite(role):
+        llm = make_lite_llm(temperature=temp)
+    else:
+        llm = make_chat_llm(temperature=temp)
+    model = getattr(llm, "model_name", "") or getattr(llm, "model", "") or ""
+    return llm, str(model)
 
 
 # --------------------------------------------------------------------------- #
 # 各角色节点
 # --------------------------------------------------------------------------- #
 def make_supervisor():
-    llm = make_chat_llm()
+    llm, _ = make_role_llm("supervisor", temperature=0.1)
     return llm.with_structured_output(SupervisorDecision)
 
 
 def make_critic():
-    llm = make_chat_llm(temperature=0.0)
+    llm, _ = make_role_llm("review", temperature=0.0)
     return llm.with_structured_output(Critique)
 
 
@@ -362,9 +424,9 @@ _WRITER_PROMPT = (
 
 
 async def writer_node(state: AgentState) -> dict:
-    """撰写 Agent：基于证据生成结构化答案草稿。"""
+    """撰写 Agent：基于证据生成结构化答案草稿（默认走轻量模型）。"""
     _emit(state, "agent_start", "writer", "基于证据包生成草稿")
-    llm = make_chat_llm()
+    llm, model = make_role_llm("write", temperature=0.1)
     prompt = _WRITER_PROMPT.format(task=state["task"], research=state["research"])
     if state.get("degraded"):
         prompt += (
@@ -372,9 +434,10 @@ async def writer_node(state: AgentState) -> dict:
             "必须在开头用一行标注「> ⚠️ 信息有限：检索阶段失败，以下结论仅基于已有资料」，"
             "并在「依据」末尾列出缺失的证据类别，不得用推测填补。"
         )
-    draft = (await llm.ainvoke(prompt)).content
-    _track_cost(state, len(state["task"]) + len(state["research"]), len(draft))
-    _emit(state, "agent_end", "writer", draft[:300], chars=len(draft))
+    msg = await llm.ainvoke(prompt)
+    draft = msg.content
+    _track_cost(state, msg, prompt_chars=len(prompt), completion_chars=len(draft), model=model)
+    _emit(state, "agent_end", "writer", draft[:300], chars=len(draft), model=model)
     return {"draft": draft, "messages": [{"role": "assistant", "content": draft}]}
 
 
@@ -386,16 +449,20 @@ _REVIEW_PROMPT = (
 
 
 async def reviewer_node(state: AgentState) -> dict:
-    """评审 Agent：事实核查，输出通过 / 返工结论。"""
+    """评审 Agent：事实核查，输出通过 / 返工结论（默认走轻量模型）。"""
     _emit(state, "agent_start", "reviewer", "对草稿做事实核查")
     critic = make_critic()
-    result: Critique = await critic.ainvoke(
-        _REVIEW_PROMPT.format(task=state["task"], research=state["research"], draft=state["draft"])
+    prompt = _REVIEW_PROMPT.format(
+        task=state["task"], research=state["research"], draft=state["draft"]
     )
+    result: Critique = await critic.ainvoke(prompt)
     issues = "；".join(result.issues) if result.issues else "无"
     critique = f"评分 {result.score:.2f}｜{'通过' if result.passed else '需返工'}｜问题：{issues}"
     if result.suggestions:
         critique += "｜建议：" + "；".join(result.suggestions)
+    # 结构化输出拿不到 usage，按字符估算（真实用量由 token 中台的 callback 记录）
+    _track_cost(state, prompt_chars=len(prompt), completion_chars=len(critique),
+                model=role_model_name("review"))
     _emit(state, "agent_end", "reviewer", critique, passed=bool(result.passed), score=result.score)
     return {"critique": critique, "messages": [{"role": "system", "content": f"[评审]{critique}"}]}
 
@@ -478,6 +545,9 @@ async def supervisor_node(state: AgentState) -> dict:
         raise
     _emit(state, "dispatch", "supervisor", f"决策 → {decision.next}：{decision.reason}",
            next=decision.next)
+    # 结构化输出不返回 usage：按字符估算记账（真实用量仍由 token 中台 callback 采集）
+    _track_cost(state, prompt_chars=len(prompt), completion_chars=len(decision.reason),
+                model=role_model_name("supervisor"))
 
     # 感知 error 决策：出现新错误时优先按失败策略处置（重试 / 跳过 / 终止）
     handled = int(state.get("handled_errors", 0) or 0)
@@ -561,16 +631,17 @@ async def supervisor_node(state: AgentState) -> dict:
 
 
 async def revise_node(state: AgentState) -> dict:
-    """返工：携带评审意见重新撰写。"""
-    llm = make_chat_llm()
+    """返工：携带评审意见重新撰写（默认走轻量模型）。"""
+    llm, model = make_role_llm("revise", temperature=0.1)
     prompt = (
         "根据评审意见修订下面的草稿，只依据证据，修复指出的问题后输出完整 Markdown 答案。\n\n"
         f"任务：{state['task']}\n\n【证据】\n{state['research']}\n\n"
         f"【原草稿】\n{state['draft']}\n\n【评审意见】\n{state['critique']}"
     )
-    draft = (await llm.ainvoke(prompt)).content
-    _track_cost(state, len(prompt), len(draft))
-    _emit(state, "agent_end", "writer", f"返工完成（{len(draft)} 字）")
+    msg = await llm.ainvoke(prompt)
+    draft = msg.content
+    _track_cost(state, msg, prompt_chars=len(prompt), completion_chars=len(draft), model=model)
+    _emit(state, "agent_end", "writer", f"返工完成（{len(draft)} 字）", model=model)
     return {"draft": draft, "messages": [{"role": "assistant", "content": draft}]}
 
 
@@ -597,7 +668,13 @@ async def finalize_node(state: AgentState) -> dict:
             "缺失部分见「依据」与失败摘要。\n\n" + answer
         )
     _emit(state, "agent_end", "supervisor", f"定稿完成（{len(answer)} 字）", answer=answer)
-    return {"answer": answer, "messages": [{"role": "assistant", "content": answer}]}
+    return {
+        "answer": answer,
+        "total_cost": float(state.get("total_cost") or 0.0),
+        "cost_calls": int(state.get("cost_calls") or 0),
+        "cost_breakdown": list(state.get("cost_breakdown") or []),
+        "messages": [{"role": "assistant", "content": answer}],
+    }
 
 
 def _route_after_supervisor(state: AgentState) -> str:
@@ -907,4 +984,9 @@ def new_run_state(task: str, mode: str, thread_id: str, index,
         "termination_reason": "",
         "failure_summary": "",
         "degraded": False,
+        # —— 成本控制 ——
+        "total_cost": 0.0,
+        "cost_calls": 0,
+        "cost_breakdown": [],
+        "cost_ledger": CostLedger(),
     }

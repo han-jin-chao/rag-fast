@@ -24,6 +24,9 @@ import re
 PRICES: dict[str, tuple[float, float]] = {
     # 对话模型（硅基流动 Qwen2.5-72B-Instruct）
     "qwen2.5-72b": (0.60, 1.20),
+    # 分级用的轻量对话模型（写作 / 评审 / 返工）；单价为配置值，可用
+    # COST_PRICE_QWEN2_5_7B="输入价,输出价" 按实际账单覆盖
+    "qwen2.5-7b": (0.30, 0.60),
     # 向量模型（bge-m3，硅基流动按输入计费、无输出）
     "bge-m3": (0.10, 0.0),
     # 重排模型（bge-reranker-v2-m3，按输入计费、无输出）

@@ -1,0 +1,51 @@
+[
+  {
+    "path": "/chat",
+    "concurrency": 50,
+    "requests": 200,
+    "elapsed_s": 19.967,
+    "rps": 10.0,
+    "success": 65,
+    "rejected503": 135,
+    "rejectedByBulkhead": 135,
+    "rejectedByUpstream": 0,
+    "successRate": 0.325,
+    "p50_ms": 3011.8,
+    "p95_ms": 5997.9,
+    "p99_ms": 6265.5,
+    "max_ms": 6288.2,
+    "mean_ms": 4061.8,
+    "codes": {
+      "200": 65,
+      "503": 135
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 16,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 101,
+        "rejected": 99,
+        "totalWaitMs": 517616.0,
+        "maxWaitMs": 3016.0,
+        "avgWaitMs": 2813.13,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 128,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 135
+    },
+    "limit": "16"
+  }
+]

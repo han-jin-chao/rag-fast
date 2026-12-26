@@ -256,12 +256,23 @@ class RateLimitMiddleware:
         capacity: int | None = None,
         exempt: tuple[str, ...] = (),
         max_ips: int = 4096,
+        key_header: str = "",
+        global_max_per_second: float = 0.0,
     ):
         self.app = app
         self._rate = max_per_second
         self._capacity = capacity
         self._exempt = tuple(exempt)
         self._max_ips = max(1, int(max_ips))
+        # 按用户限流：从请求头取身份（如 x-user-id），缺失时才退回 IP。
+        # 反向代理后面所有用户共用一个 IP，只按 IP 限流等于给全站设了一个总上限。
+        self._key_header = (key_header or "").strip().lower()
+        # 全局限流：防止单用户伪造多个身份或身份缺失时把服务打满；<=0 表示不启用
+        self._global = (
+            RateLimiter(global_max_per_second, capacity=max(1, int(global_max_per_second)))
+            if global_max_per_second and global_max_per_second > 0
+            else None
+        )
         self._limiters: dict[str, RateLimiter] = {}
         self._default = RateLimiter(max_per_second, capacity)
         self._lock = threading.Lock()
@@ -274,6 +285,17 @@ class RateLimitMiddleware:
             return forwarded.split(b",")[0].strip().decode("latin-1", "ignore")
         client = scope.get("client")
         return client[0] if client else "unknown"
+
+    def _client_key(self, scope) -> str:
+        """限流键：优先用户身份头，其次 IP。"""
+        if self._key_header:
+            headers = {k.lower(): v for k, v in scope.get("headers", [])}
+            raw = headers.get(self._key_header.encode("latin-1"))
+            if raw:
+                value = raw.decode("latin-1", "ignore").strip()
+                if value:
+                    return "u:" + value
+        return "ip:" + self._client_ip(scope)
 
     def _limiter_for(self, ip: str) -> RateLimiter:
         with self._lock:
@@ -295,7 +317,9 @@ class RateLimitMiddleware:
             await self.app(scope, receive, send)
             return
         try:
-            self._limiter_for(self._client_ip(scope)).check()
+            if self._global is not None:
+                self._global.check()
+            self._limiter_for(self._client_key(scope)).check()
         except RateLimitExceeded as exc:
             body = ('{"detail":"' + str(exc) + '"}').encode("utf-8")
             await send(

@@ -206,3 +206,29 @@ python -c "from pymilvus import MilvusClient; c=MilvusClient(uri='http://localho
 python -m py_compile meter_kb/interview_kit/*.py scripts/interview_demo.py
 python scripts/interview_demo.py
 ```
+
+---
+
+## 五、追加两题（成本 / 并发）
+
+### Q7 如何控制成本
+
+- **L1 钱是怎么算出来的？**
+  - 应答：LangChain callback 在每次调用结束时读真实 token 用量，按模型单价折算落库；多 Agent 图里另有一个 `CostLedger`，按模型拆分写回 `state.total_cost`，结构化输出拿不到 usage 时才用字符 ÷3 兜底并标记估算。落点 `token_meter/`、`usage.py`。
+- **L2 上限怎么设？**
+  - 应答：两道闸门——`max_iterations=10` 限调度轮次，单任务 `cost_limit=0.5 元` 兜底；每轮调度都检查，超了 terminate 并返回已完成部分。
+- **L3 模型怎么分级？**
+  - 应答：supervisor 用 72B 做路由/终止决策，write/review/revise 用 7B；实测单次运行 ¥0.0170 → ¥0.0111（-34.8%）。落点 `AGENT_TIERING` + `make_role_llm`。
+- **L4 实测数字？**
+  - 应答：正常一轮 7 次调用 / 26130 token / ¥0.0111；最坏 10 轮 ¥0.0828；字符估算会低估 44.5%。复现：`python scripts/demo_cost_control.py`，详见 `COST_CONTROL.md`。
+
+### Q8 太多人同时访问 Agent 怎么办
+
+- **L1 之前出过什么问题？**
+  - 应答：只按 IP 限流，反向代理后全站共用一个 20 req/s 的桶，40 并发压测只有 8.25% 成功；且没有并发上限，200 个 Agent 会全撞向只有 8 个并发能力的下游。
+- **L2 怎么改？**
+  - 应答：限流改按 `X-User-Id`（每人 10 req/s、突发 20）+ 全局 300 req/s；重接口单独舱壁池（同时 8 个，排队 3 秒，超时 503 + Retry-After）；单用户最多 2 个并发；轻接口 64 的池；健康检查豁免。
+- **L3 压测结果？**
+  - 应答：装舱壁后下游 503 从 128/160/176 降到 0，c=50 时 100% 成功、p99 2.13 秒；真实服务 40 用户 400 请求 100% 成功、402 rps。
+- **L4 怎么调参 / 扩容？**
+  - 应答：排队超时试过 1/3/5 秒（32% / 81.5% / 100% 成功，p99 1.26/3.28/4.04 秒），取 3 秒；单用户并发 1/2/4 取 2；多副本需要 Redis 分布式限流，现在先做对单进程。详见 `CONCURRENCY.md`，复现 `python benchmark/bench_concurrency.py`。

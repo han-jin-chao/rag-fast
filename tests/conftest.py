@@ -28,7 +28,10 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.resolve()
 PKG_DIR = PROJECT_ROOT / "meter_kb"
 
-_CONFIG_DICTS = ("CHAT", "EMBEDDING", "RERANK", "PARENT_CHILD", "TOKEN_METER", "RAGAS")
+_CONFIG_DICTS = (
+    "CHAT", "EMBEDDING", "RERANK", "PARENT_CHILD", "TOKEN_METER", "RAGAS",
+    "AGENT_FAILURE", "AGENT_TIERING", "AGENT_CONCURRENCY",
+)
 _CONFIG_SCALARS = (
     "MAX_TOOL_CALLS",
     "AGENT_RECURSION_LIMIT",
@@ -110,6 +113,7 @@ def _bootstrap_meter_kb() -> None:
             llm_stub = _install_module(
                 "meter_kb.llm",
                 make_chat_llm=_make_chat_llm,
+                make_lite_llm=_make_chat_llm,
                 get_siliconflow_key=_get_siliconflow_key,
                 setup_embed=lambda *args, **kwargs: None,
                 setup_llm=_make_chat_llm,

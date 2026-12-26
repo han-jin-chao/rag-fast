@@ -391,6 +391,31 @@ AGENT_FAILURE = {
 }
 
 
+# ============================ 13.8 Agent 成本分级（模型分层） ============================
+# 强推理环节（调度决策）用主模型；写作 / 评审 / 返工这类"按证据改写"的环节用轻量模型。
+# 轻量模型由 TOKEN_METER.lite_model 指定；留空时自动回退主模型（行为不变，成本不降）。
+AGENT_TIERING = {
+    "enabled": _env("AGENT_TIERING_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"),
+    "strong_roles": ["supervisor"],           # 必须强推理：路由 / 终止决策
+    "lite_roles": ["write", "review", "revise"],  # 够用就行：按证据改写 / 事实核查
+}
+
+# ============================ 13.9 并发与限流（舱壁隔离） ============================
+# heavy：多 Agent / 流式问答等长耗时接口，限制同时执行数，排队超时返回 503；
+# light：检索 / 查询等短接口，放宽但仍有上限，避免被慢请求拖死事件循环。
+AGENT_CONCURRENCY = {
+    "heavy_limit": int(_env("AGENT_CONCURRENCY_HEAVY", "8")),
+    "light_limit": int(_env("AGENT_CONCURRENCY_LIGHT", "64")),
+    "heavy_queue_timeout": float(_env("AGENT_CONCURRENCY_HEAVY_QUEUE_TIMEOUT", "3.0")),
+    "light_queue_timeout": float(_env("AGENT_CONCURRENCY_LIGHT_QUEUE_TIMEOUT", "0.5")),
+    "per_user_heavy": int(_env("AGENT_CONCURRENCY_PER_USER", "2")),
+    # 限流：按用户（X-User-Id）令牌桶 + 全局兜底；全局值 <=0 表示不启用全局限流
+    "rate_per_user": float(_env("AGENT_RATE_PER_USER", "10")),
+    "rate_burst": int(_env("AGENT_RATE_BURST", "20")),
+    "global_rate": float(_env("AGENT_RATE_GLOBAL", "300")),
+}
+
+
 # ============================ 14. 运行时配置中心 ============================
 # 让管理员在页面上调整所有参数（模型 / Token / RAG / Agent），无需改代码或重启容器。
 # 覆盖文件 data/runtime_config.json（./data 已挂载进容器，可写），启动时与修改后即时生效；
@@ -525,10 +550,32 @@ CONFIG_SCHEMA: dict[str, dict] = {
             {"key": "cost_limit", "label": "成本上限(元,0=不限)", "type": "number", "min": 0, "max": 100, "step": 0.1},
         ],
     },
+    "agent_tiering": {
+        "label": "模型分级",
+        "fields": [
+            {"key": "enabled", "label": "启用分级", "type": "boolean"},
+        ],
+    },
+    "agent_concurrency": {
+        "label": "并发与限流",
+        "fields": [
+            {"key": "heavy_limit", "label": "重接口并发上限", "type": "number", "min": 1, "max": 128},
+            {"key": "light_limit", "label": "轻接口并发上限", "type": "number", "min": 1, "max": 512},
+            {"key": "heavy_queue_timeout", "label": "重接口排队超时(秒)", "type": "number", "min": 0, "max": 60, "step": 0.5},
+            {"key": "light_queue_timeout", "label": "轻接口排队超时(秒)", "type": "number", "min": 0, "max": 60, "step": 0.5},
+            {"key": "per_user_heavy", "label": "单用户重接口并发", "type": "number", "min": 0, "max": 20},
+            {"key": "rate_per_user", "label": "单用户速率(req/s)", "type": "number", "min": 0, "max": 120, "step": 0.5},
+            {"key": "rate_burst", "label": "单用户突发上限", "type": "number", "min": 1, "max": 500},
+            {"key": "global_rate", "label": "全局速率(req/s,0=不限)", "type": "number", "min": 0, "max": 5000, "step": 10},
+        ],
+    },
 }
 
 # 允许通过页面修改的顶层段（白名单，防止越权改写无关常量）
-_RUNTIME_SECTIONS = ("chat", "embedding", "rerank", "rag", "parent_child", "token", "ragas", "agent", "agent_failure", "web")
+_RUNTIME_SECTIONS = (
+    "chat", "embedding", "rerank", "rag", "parent_child", "token", "ragas",
+    "agent", "agent_failure", "agent_tiering", "agent_concurrency", "web",
+)
 
 
 def _deep_merge(base: dict, patch: dict) -> None:

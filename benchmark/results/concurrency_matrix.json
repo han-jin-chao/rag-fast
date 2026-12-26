@@ -1,0 +1,507 @@
+[
+  {
+    "path": "/chat",
+    "concurrency": 50,
+    "requests": 200,
+    "elapsed_s": 2.8,
+    "rps": 71.4,
+    "success": 72,
+    "rejected503": 128,
+    "rejectedByBulkhead": 0,
+    "rejectedByUpstream": 128,
+    "successRate": 0.36,
+    "p50_ms": 507.1,
+    "p95_ms": 786.4,
+    "p99_ms": 797.8,
+    "max_ms": 814.1,
+    "mean_ms": 562.0,
+    "codes": {
+      "200": 72,
+      "503": 128
+    },
+    "limit": "off"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 100,
+    "requests": 200,
+    "elapsed_s": 1.836,
+    "rps": 109.0,
+    "success": 40,
+    "rejected503": 160,
+    "rejectedByBulkhead": 0,
+    "rejectedByUpstream": 160,
+    "successRate": 0.2,
+    "p50_ms": 507.2,
+    "p95_ms": 792.0,
+    "p99_ms": 835.5,
+    "max_ms": 846.7,
+    "mean_ms": 550.6,
+    "codes": {
+      "200": 40,
+      "503": 160
+    },
+    "limit": "off"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 200,
+    "requests": 200,
+    "elapsed_s": 1.736,
+    "rps": 115.2,
+    "success": 24,
+    "rejected503": 176,
+    "rejectedByBulkhead": 0,
+    "rejectedByUpstream": 176,
+    "successRate": 0.12,
+    "p50_ms": 663.1,
+    "p95_ms": 1071.3,
+    "p99_ms": 1115.6,
+    "max_ms": 1127.2,
+    "mean_ms": 699.7,
+    "codes": {
+      "200": 24,
+      "503": 176
+    },
+    "limit": "off"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 50,
+    "requests": 200,
+    "elapsed_s": 12.684,
+    "rps": 15.8,
+    "success": 161,
+    "rejected503": 39,
+    "rejectedByBulkhead": 39,
+    "rejectedByUpstream": 0,
+    "successRate": 0.805,
+    "p50_ms": 3109.3,
+    "p95_ms": 3194.4,
+    "p99_ms": 3316.8,
+    "max_ms": 3326.6,
+    "mean_ms": 2816.6,
+    "codes": {
+      "200": 161,
+      "503": 39
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 4,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 161,
+        "rejected": 39,
+        "totalWaitMs": 513178.0,
+        "maxWaitMs": 3016.0,
+        "avgWaitMs": 2618.255,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 64,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 39
+    },
+    "limit": "4"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 100,
+    "requests": 200,
+    "elapsed_s": 6.463,
+    "rps": 30.9,
+    "success": 82,
+    "rejected503": 118,
+    "rejectedByBulkhead": 118,
+    "rejectedByUpstream": 0,
+    "successRate": 0.41,
+    "p50_ms": 2996.3,
+    "p95_ms": 3105.2,
+    "p99_ms": 3170.6,
+    "max_ms": 3310.6,
+    "mean_ms": 2751.6,
+    "codes": {
+      "200": 82,
+      "503": 118
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 4,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 82,
+        "rejected": 118,
+        "totalWaitMs": 525298.0,
+        "maxWaitMs": 3016.0,
+        "avgWaitMs": 2680.092,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 64,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 118
+    },
+    "limit": "4"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 200,
+    "requests": 200,
+    "elapsed_s": 3.446,
+    "rps": 58.0,
+    "success": 43,
+    "rejected503": 157,
+    "rejectedByBulkhead": 157,
+    "rejectedByUpstream": 0,
+    "successRate": 0.215,
+    "p50_ms": 2997.1,
+    "p95_ms": 3008.3,
+    "p99_ms": 3275.7,
+    "max_ms": 3342.2,
+    "mean_ms": 2739.7,
+    "codes": {
+      "200": 43,
+      "503": 157
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 4,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 43,
+        "rejected": 157,
+        "totalWaitMs": 534636.0,
+        "maxWaitMs": 3016.0,
+        "avgWaitMs": 2727.735,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 64,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 157
+    },
+    "limit": "4"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 50,
+    "requests": 200,
+    "elapsed_s": 7.853,
+    "rps": 25.5,
+    "success": 200,
+    "rejected503": 0,
+    "rejectedByBulkhead": 0,
+    "rejectedByUpstream": 0,
+    "successRate": 1.0,
+    "p50_ms": 1888.3,
+    "p95_ms": 2125.5,
+    "p99_ms": 2131.3,
+    "max_ms": 2152.4,
+    "mean_ms": 1727.7,
+    "codes": {
+      "200": 200
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 8,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 200,
+        "rejected": 0,
+        "totalWaitMs": 283422.0,
+        "maxWaitMs": 1844.0,
+        "avgWaitMs": 1476.156,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 64,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 0
+    },
+    "limit": "8"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 100,
+    "requests": 200,
+    "elapsed_s": 6.527,
+    "rps": 30.6,
+    "success": 164,
+    "rejected503": 36,
+    "rejectedByBulkhead": 36,
+    "rejectedByUpstream": 0,
+    "successRate": 0.82,
+    "p50_ms": 3003.7,
+    "p95_ms": 3150.3,
+    "p99_ms": 3300.2,
+    "max_ms": 3319.0,
+    "mean_ms": 2512.5,
+    "codes": {
+      "200": 164,
+      "503": 36
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 8,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 164,
+        "rejected": 36,
+        "totalWaitMs": 451837.0,
+        "maxWaitMs": 3015.0,
+        "avgWaitMs": 2353.318,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 64,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 36
+    },
+    "limit": "8"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 200,
+    "requests": 200,
+    "elapsed_s": 3.416,
+    "rps": 58.5,
+    "success": 88,
+    "rejected503": 112,
+    "rejectedByBulkhead": 112,
+    "rejectedByUpstream": 0,
+    "successRate": 0.44,
+    "p50_ms": 2995.2,
+    "p95_ms": 3018.4,
+    "p99_ms": 3307.2,
+    "max_ms": 3311.1,
+    "mean_ms": 2471.5,
+    "codes": {
+      "200": 88,
+      "503": 112
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 8,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 88,
+        "rejected": 112,
+        "totalWaitMs": 467285.0,
+        "maxWaitMs": 3015.0,
+        "avgWaitMs": 2433.776,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 64,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 112
+    },
+    "limit": "8"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 50,
+    "requests": 200,
+    "elapsed_s": 7.636,
+    "rps": 26.2,
+    "success": 200,
+    "rejected503": 0,
+    "rejectedByBulkhead": 0,
+    "rejectedByUpstream": 0,
+    "successRate": 1.0,
+    "p50_ms": 1834.3,
+    "p95_ms": 2064.4,
+    "p99_ms": 2076.4,
+    "max_ms": 2078.5,
+    "mean_ms": 1678.9,
+    "codes": {
+      "200": 200
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 16,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 200,
+        "rejected": 0,
+        "totalWaitMs": 217359.0,
+        "maxWaitMs": 1469.0,
+        "avgWaitMs": 1181.299,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 128,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 0
+    },
+    "limit": "16"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 100,
+    "requests": 200,
+    "elapsed_s": 7.264,
+    "rps": 27.5,
+    "success": 185,
+    "rejected503": 15,
+    "rejectedByBulkhead": 15,
+    "rejectedByUpstream": 0,
+    "successRate": 0.925,
+    "p50_ms": 3230.3,
+    "p95_ms": 3592.1,
+    "p99_ms": 3605.8,
+    "max_ms": 3613.1,
+    "mean_ms": 2657.0,
+    "codes": {
+      "200": 185,
+      "503": 15
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 16,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 185,
+        "rejected": 15,
+        "totalWaitMs": 422492.0,
+        "maxWaitMs": 3000.0,
+        "avgWaitMs": 2296.152,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 128,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 15
+    },
+    "limit": "16"
+  },
+  {
+    "path": "/chat",
+    "concurrency": 200,
+    "requests": 200,
+    "elapsed_s": 3.658,
+    "rps": 54.7,
+    "success": 96,
+    "rejected503": 104,
+    "rejectedByBulkhead": 104,
+    "rejectedByUpstream": 0,
+    "successRate": 0.48,
+    "p50_ms": 2996.5,
+    "p95_ms": 3231.4,
+    "p99_ms": 3535.2,
+    "max_ms": 3536.5,
+    "mean_ms": 2464.8,
+    "codes": {
+      "200": 96,
+      "503": 104
+    },
+    "bulkhead": {
+      "heavy": {
+        "name": "heavy",
+        "limit": 16,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 96,
+        "rejected": 104,
+        "totalWaitMs": 438095.0,
+        "maxWaitMs": 3015.0,
+        "avgWaitMs": 2380.951,
+        "doubleRelease": 0
+      },
+      "light": {
+        "name": "light",
+        "limit": 128,
+        "active": 0,
+        "waiting": 0,
+        "acquired": 0,
+        "rejected": 0,
+        "totalWaitMs": 0.0,
+        "maxWaitMs": 0.0,
+        "avgWaitMs": 0.0,
+        "doubleRelease": 0
+      },
+      "rejectedTotal": 104
+    },
+    "limit": "16"
+  }
+]

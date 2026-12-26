@@ -101,6 +101,20 @@ def ingest_progress() -> dict:
     return {"running": False, "stage": "idle", "stageText": "空闲", "files": [], "parsed": 0, "total": 0}
 
 
+@router.get("/concurrency")
+def concurrency_status() -> dict:
+    """并发舱壁实时状态：heavy / light 两池的活跃数、排队数、累计拒绝与等待分位。
+
+    运维页 / 告警可据此判断"是当前真的忙，还是被限流误伤"。
+    """
+    from meter_kb.concurrency import concurrency_snapshot
+    from meter_kb.config import AGENT_CONCURRENCY
+
+    snap = concurrency_snapshot()
+    snap["config"] = dict(AGENT_CONCURRENCY)
+    return snap
+
+
 @router.get("/overview")
 def overview() -> dict:
     """平台总览：文档/向量规模、Token 消耗、MCP 状态、评测与中间件健康。"""
