@@ -7,6 +7,8 @@ import type {
   Conversation,
   DocumentChunks,
   EvalCase,
+  EvalCaseImportResult,
+  EvalCaseStats,
   EvalGroupPreset,
   EvalPlan,
   EvalResultItem,
@@ -138,9 +140,19 @@ export const evalApi = {
   groups: () => http.get<string[]>('/api/eval/groups'),
   /** 分组预设：业务分组用途说明 + 用例数 */
   groupPresets: () => http.get<EvalGroupPreset[]>('/api/eval/group-presets'),
-  cases: (params: { group?: string; keyword?: string; source?: string; page: number; size: number }) =>
-    http.get<PageData<EvalCase>>('/api/eval/cases', params),
+  cases: (params: {
+    group?: string;
+    keyword?: string;
+    source?: string;
+    category?: string;
+    priority?: string;
+    page: number;
+    size: number;
+  }) => http.get<PageData<EvalCase>>('/api/eval/cases', params),
   createCase: (data: Partial<EvalCase>) => http.post<EvalCase>('/api/eval/cases', data),
+  importCases: (cases: Partial<EvalCase>[]) =>
+    http.post<EvalCaseImportResult>('/api/eval/cases/import', { cases }),
+  caseStats: () => http.get<EvalCaseStats>('/api/eval/case-stats'),
   updateCase: (id: number, data: Partial<EvalCase>) =>
     http.put<EvalCase>(`/api/eval/cases/${id}`, data),
   deleteCase: (id: number) => http.delete<null>(`/api/eval/cases/${id}`),

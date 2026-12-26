@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import math
+import logging
 import re
 import threading
 import time
@@ -292,22 +293,53 @@ def _retrieve(index, query: str, mode: str, k: int) -> tuple[list[str], str, str
 # LLM 调用（延迟导入 + 探测 + 容错）
 # --------------------------------------------------------------------------- #
 _LLM_LOCK = threading.Lock()
+_LLM_READY = False
+_LLM_INIT_ERROR: str | None = None
+_LLM_LAST_ERROR: str | None = None
+_WARNED = False
+
+_logger = logging.getLogger("ecom_kb.eval.runner")
+
+
+def _warn_llm_unavailable(reason: str) -> None:
+    """LLM 不可用时打印一次 warning（含异常类型与摘要），避免完全静默。"""
+    global _WARNED
+    if _WARNED:
+        return
+    _WARNED = True
+    msg = f"LLM-as-judge 不可用，降级为离线口径：{reason}"
+    _logger.warning(msg)
+    print(f"[Eval][WARN] {msg}", flush=True)
 
 
 def _ensure_llm() -> bool:
-    """确保全局 LLM 已配置（幂等）。返回是否可用。"""
-    try:
-        from llama_index.core import Settings
+    """确保全局 LLM 已配置（幂等，仅初始化一次）。返回是否可用。
 
-        if getattr(Settings, "llm", None) is None:
+    注意：不要用 ``getattr(Settings, "llm", None)`` 做探测——llama-index-core
+    0.12.30 下该 getter 在 LLM 未显式设置时会尝试用 OPENAI_API_KEY 构造默认
+    OpenAI 并抛异常（"No API key found for OpenAI"），旧实现把它吞掉导致
+    ``_ensure_llm()`` 恒 False。改为：直接调用幂等的 ``setup_llm()``，再用
+    ``Settings.llm`` 读取并捕获异常；用 ``_LLM_READY`` + 锁保证只初始化一次。
+    """
+    global _LLM_READY, _LLM_INIT_ERROR
+    if _LLM_READY:
+        return True
+    with _LLM_LOCK:
+        if _LLM_READY:
+            return True
+        try:
+            from llama_index.core import Settings
+
             from ..llm import setup_llm
 
-            with _LLM_LOCK:
-                if getattr(Settings, "llm", None) is None:
-                    setup_llm()
-        return getattr(Settings, "llm", None) is not None
-    except Exception:  # noqa: BLE001 缺依赖 / 配置失败
-        return False
+            setup_llm()
+            _ = Settings.llm  # 触发读取：失败则由下方 except 捕获
+            _LLM_READY = True
+            _LLM_INIT_ERROR = None
+            return True
+        except Exception as exc:  # noqa: BLE001 缺依赖 / 配置失败
+            _LLM_INIT_ERROR = f"{type(exc).__name__}: {exc}"
+            return False
 
 
 def _llm_complete(prompt: str) -> str:
@@ -318,13 +350,19 @@ def _llm_complete(prompt: str) -> str:
 
 
 def _probe_llm() -> bool:
-    """探测外部 LLM 是否真正可用（发一个极短请求）。"""
+    """探测外部 LLM 是否真正可用（发一个极短请求）；失败打印一次 warning。"""
+    global _LLM_LAST_ERROR
     if not _ensure_llm():
+        _LLM_LAST_ERROR = _LLM_INIT_ERROR or "LLM 初始化失败"
+        _warn_llm_unavailable(_LLM_LAST_ERROR)
         return False
     try:
         _llm_complete("回复：OK")
+        _LLM_LAST_ERROR = None
         return True
-    except Exception:  # noqa: BLE001 402/超时/网络异常均视为不可用
+    except Exception as exc:  # noqa: BLE001 402/超时/网络异常均视为不可用
+        _LLM_LAST_ERROR = f"{type(exc).__name__}: {exc}"
+        _warn_llm_unavailable(_LLM_LAST_ERROR)
         return False
 
 
@@ -412,6 +450,7 @@ class EvalRunner:
         self.offline_pass_threshold = offline_pass_threshold
         self.llm_available = False
         self.judge_failures = 0
+        self.judge_degraded_reason: str | None = None
 
     # ---- 单用例 ----
     def _run_case(self, case: EvalCase) -> dict:
@@ -468,6 +507,8 @@ class EvalRunner:
     def run(self) -> dict:
         t0 = time.time()
         self.llm_available = _probe_llm() if self.use_judge else False
+        if self.use_judge and not self.llm_available:
+            self.judge_degraded_reason = _LLM_LAST_ERROR or "LLM 不可用"
 
         results: list[dict] = []
         with ThreadPoolExecutor(max_workers=max(1, self.workers)) as pool:
@@ -556,6 +597,9 @@ class EvalRunner:
             "passMetric": pass_metric,
             "passThreshold": pass_threshold,
             "judgeEnabled": self.llm_available,
+            "judgeRequested": self.use_judge,
+            "judgeDegraded": bool(self.use_judge and not self.llm_available),
+            "judgeDegradedReason": self.judge_degraded_reason,
             "judgeFailures": self.judge_failures,
             "retrievalBackends": dict(backends),
             "metrics": metrics,

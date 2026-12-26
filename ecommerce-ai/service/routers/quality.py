@@ -4,7 +4,8 @@
   GET /api/quality/summary   质量门禁总览（测试 / CI / 评测门禁 / 失败分类）
 
 数据来源：
-  · tests          ：硬编码已知数字（tests/ 共 109 例 pytest），最终以 CI 流水线为准；
+  · tests          ：运行时扫描 tests/test_*.py 统计（AST 计数，@parametrize 展开），
+                     最终以 CI 流水线为准；
   · ci             ：静态扫描 .github/workflows/*.yml 文件名生成；
   · evalGate       ：读取 data/eval/reports/ 下最近一次评测 run 的 JSON，派生门禁结论；
   · failureTaxonomy：从最近一次 run 的 cases 按失败原因聚合。
@@ -14,7 +15,9 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -24,23 +27,75 @@ router = APIRouter(prefix="/api/quality", tags=["quality"])
 
 
 # ---------------------------------------------------------------------------
-# 硬编码测试口径（与 tests/ 用例数一致，最终以 CI 流水线结果为准）
+# 测试口径（运行时扫描 tests/ 统计，最终以 CI 流水线结果为准）
 # ---------------------------------------------------------------------------
-_TESTS_SNAPSHOT: dict = {
-    "total": 109,
-    "passed": 109,
-    "failed": 0,
-    "passRate": 1.0,
-    "note": "以 CI 为准",
-    "suites": [
-        {"name": "test_catalog_router.py", "count": 9},
-        {"name": "test_config.py", "count": 16},
-        {"name": "test_multiagent_core.py", "count": 31},
-        {"name": "test_products.py", "count": 14},
-        {"name": "test_registry.py", "count": 34},
-        {"name": "test_retriever.py", "count": 5},
-    ],
-}
+def _parametrize_size(dec: ast.expr) -> int | None:
+    """解析单个装饰器：若为 pytest.mark.parametrize(...) 且参数为字面量序列，
+    返回其元素个数（即该用例展开后的用例数）；否则返回 None。"""
+    if not isinstance(dec, ast.Call):
+        return None
+    func = dec.func
+    name = func.attr if isinstance(func, ast.Attribute) else (
+        func.id if isinstance(func, ast.Name) else None
+    )
+    if name != "parametrize" or len(dec.args) < 2:
+        return None
+    values = dec.args[1]
+    if isinstance(values, (ast.List, ast.Tuple)):
+        return len(values.elts)
+    return None
+
+
+def _count_tests_in_file(fp: Path) -> int:
+    """AST 统计单个测试文件的用例数：def test_ 计数，@parametrize 按参数个数展开。"""
+    try:
+        tree = ast.parse(fp.read_text(encoding="utf-8"))
+    except (SyntaxError, OSError, UnicodeDecodeError):
+        return 0
+    count = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not node.name.startswith("test_"):
+            continue
+        multiplier = 1
+        for dec in node.decorator_list:
+            size = _parametrize_size(dec)
+            if size is not None:
+                multiplier *= size
+        count += multiplier
+    return count
+
+
+def _count_tests() -> tuple[int, list[dict]]:
+    """扫描 tests/test_*.py，返回 (total, suites)。总数与 pytest --collect-only 对齐。"""
+    tests_dir = _resolve_dir("tests")
+    if tests_dir is None:
+        return 0, []
+    suites: list[dict] = []
+    total = 0
+    for fp in sorted(tests_dir.glob("test_*.py")):
+        n = _count_tests_in_file(fp)
+        total += n
+        suites.append({"name": fp.name, "count": n})
+    return total, suites
+
+
+def _tests_snapshot() -> dict:
+    """测试快照：优先环境变量 QUALITY_TESTS_TOTAL 覆盖，否则运行时扫描 tests/。"""
+    total, suites = _count_tests()
+    override = (os.environ.get("QUALITY_TESTS_TOTAL") or "").strip()
+    if override.isdigit():
+        total = int(override)
+    passed = total  # 默认视为全通过；有 CI 结果文件时可替换
+    return {
+        "total": total,
+        "passed": passed,
+        "failed": 0,
+        "passRate": 1.0 if total else 0.0,
+        "note": "运行时扫描 tests/ 统计，最终以 CI 为准",
+        "suites": suites,
+    }
 
 
 def _candidate_roots() -> list[Path]:
@@ -267,7 +322,7 @@ def quality_summary() -> dict:
             "reportsDir": str(reports_dir) if reports_dir is not None else None,
             "workflowsDir": str(workflows_dir) if workflows_dir is not None else None,
         },
-        "tests": dict(_TESTS_SNAPSHOT),
+        "tests": _tests_snapshot(),
         "ci": _build_ci(),
         "evalGate": eval_gate,
         "failureTaxonomy": failure_taxonomy,

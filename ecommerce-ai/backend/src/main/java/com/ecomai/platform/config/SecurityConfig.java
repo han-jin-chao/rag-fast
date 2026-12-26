@@ -31,7 +31,7 @@ public class SecurityConfig {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** 允许的跨域来源（逗号分隔），默认仅本地前端；可通过 APP_CORS_ALLOWED_ORIGINS 覆盖。 */
-    @Value("${app.cors-allowed-origins:http://localhost:5174}")
+    @Value("${app.cors-allowed-origins:http://localhost:5174,http://127.0.0.1:5174}")
     private String corsAllowedOrigins;
 
     @Bean

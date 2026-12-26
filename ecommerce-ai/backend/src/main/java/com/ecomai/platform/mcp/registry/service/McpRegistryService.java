@@ -302,18 +302,40 @@ public class McpRegistryService {
         return value == null || value.isBlank() ? def : value;
     }
 
-    private static Number num(Object o) {
+    /** 数值解析：布尔 true/false 视为 1/0，无法解析（空串、非数字等）时回退默认值，避免抛 NumberFormatException。 */
+    private static double numVal(Object o, double def) {
+        if (o instanceof Boolean b) {
+            return b ? 1d : 0d;
+        }
         if (o == null) {
-            return 0;
+            return def;
         }
-        if (o instanceof Number n) {
-            return n;
+        String s = String.valueOf(o).trim();
+        if (s.isEmpty()) {
+            return def;
         }
-        return Double.parseDouble(o.toString());
+        if ("true".equalsIgnoreCase(s)) {
+            return 1d;
+        }
+        if ("false".equalsIgnoreCase(s)) {
+            return 0d;
+        }
+        try {
+            return Double.parseDouble(s);
+        } catch (Exception e) {
+            // 无法解析时回退默认值，避免 500
+            return def;
+        }
     }
 
+    /** 兼容旧签名的数值解析，无法解析返回 0。 */
+    private static Number num(Object o) {
+        return numVal(o, 0d);
+    }
+
+    /** 整数解析：兼容布尔与字符串 true/false，失败回退默认值。 */
     private static int intVal(Object o, int def) {
-        return o == null ? def : (int) num(o).doubleValue();
+        return (int) numVal(o, def);
     }
 
     private String toJson(Object o) {

@@ -14,6 +14,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { authApi } from '../api';
+import { loginErrorMessage } from '../api/request';
 import { useAuth } from '../context/AuthContext';
 
 interface LoginForm {
@@ -54,6 +55,9 @@ export default function LoginPage() {
       login(data.token, data.user);
       message.success('登录成功');
       navigate('/chat', { replace: true });
+    } catch (err) {
+      // 登录失败统一提示（拦截器对登录接口不再重复 toast）
+      message.error(loginErrorMessage(err));
     } finally {
       setLoading(false);
     }

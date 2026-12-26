@@ -41,13 +41,89 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _state_payload(state: dict) -> dict:
+# building 状态超过该秒数仍无数据，视为重建中断遗留的脏状态
+_BUILDING_STALE_SECONDS = 10 * 60
+
+
+def _safe_version_chunks(version: str) -> int:
+    """查询该版本在向量库中的真实 chunk 数；查询失败返回 -1（未知，不做校正）。"""
+    if not version:
+        return 0
+    try:
+        from meter_kb.index import _count_version_chunks
+
+        return int(_count_version_chunks(version))
+    except Exception:  # noqa: BLE001 向量库不可用时不做状态校正，避免误判
+        return -1
+
+
+def _stale_building(entry: dict, now: datetime) -> bool:
+    """判断 building 是否已超过 10 分钟；created_at 缺失或无法解析时按超时处理。"""
+    created = entry.get("created_at")
+    if not created:
+        return True
+    try:
+        t = datetime.fromisoformat(str(created))
+    except ValueError:
+        return True
+    if t.tzinfo is not None:
+        t = t.replace(tzinfo=None)
+    return (now - t).total_seconds() > _BUILDING_STALE_SECONDS
+
+
+def _correct_state(versioning, state: dict) -> tuple[dict, str | None]:
+    """校正重建中断遗留的 building 脏状态（不重建、不删数据，仅订正状态）。
+
+    - building 且向量库中确有该版本数据（>0）：说明构建已完成但切换未落盘，
+      补成可用状态（无 active 版本时置为 active，否则置为 retired）；
+    - building 且无数据且超过 10 分钟：标记为 failed，并在 hint 中提示可清理后重建。
+    """
+    building = [
+        v for v in (state.get("versions") or [])
+        if v.get("status") == versioning.STATUS_BUILDING
+    ]
+    if not building:
+        return state, None
+
+    changed = False
+    hint = None
+    now = datetime.now()
+    for entry in building:
+        version = entry.get("version")
+        actual = _safe_version_chunks(version)
+        if actual > 0:
+            # 索引里确有数据：视为构建完成，补上可用状态
+            if not state.get("active_version"):
+                entry["status"] = versioning.STATUS_ACTIVE
+                entry["activated_at"] = entry.get("activated_at") or _now()
+                state["active_version"] = version
+            else:
+                entry["status"] = versioning.STATUS_RETIRED
+            entry["chunk_count"] = actual
+            changed = True
+        elif actual == 0 and _stale_building(entry, now):
+            entry["status"] = "failed"
+            hint = "存在构建中断的历史版本（status=failed），可手动「清理」后重新「重建」"
+            changed = True
+
+    if changed:
+        try:
+            versioning.save_state(state)
+        except Exception as exc:  # noqa: BLE001 写回失败仅内存生效，不影响本次响应
+            print(f"[版本] 状态校正写回失败（{exc}），本次仅内存生效", flush=True)
+    return state, hint
+
+
+def _state_payload(state: dict, hint: str | None = None) -> dict:
     """把 versioning.load_state() 的原始结构转成前端字段名。"""
-    return {
+    payload = {
         "activeVersion": state.get("active_version"),
         "versions": state.get("versions", []),
         "enabled": True,
     }
+    if hint:
+        payload["hint"] = hint
+    return payload
 
 
 def _run_rebuild(version: str | None) -> None:
@@ -82,12 +158,18 @@ class ActivateRequest(BaseModel):
 
 @router.get("/status")
 def version_status() -> dict:
-    """当前版本状态：激活版本 + 全部版本列表；版本模块未就绪时 enabled=false。"""
+    """当前版本状态：激活版本 + 全部版本列表；版本模块未就绪时 enabled=false。
+
+    读取时做一次「状态校正」：修复重建中断遗留的 building 脏状态（见 _correct_state），
+    不触发重建、不删除数据；校正为 failed 时在响应中给出 hint。
+    """
     try:
-        state = _versioning().load_state()
+        versioning = _versioning()
+        state = versioning.load_state()
     except Exception:  # noqa: BLE001 模块未就绪 / 状态文件缺失都视为未启用
         return {"activeVersion": None, "versions": [], "enabled": False}
-    return _state_payload(state)
+    state, hint = _correct_state(versioning, state)
+    return _state_payload(state, hint)
 
 
 @router.post("/rebuild", dependencies=[Depends(require_internal)])

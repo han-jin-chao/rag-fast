@@ -37,7 +37,7 @@ from fastapi import FastAPI
 from ecom_kb.observability import install_metrics_middleware, setup_tracing
 
 from .app_state import state
-from .routers import benchmark, catalog, chat, eval, metrics, ops, quality, registry
+from .routers import benchmark, catalog, chat, eval, mcp, metrics, ops, quality, registry
 from .security import InternalAuthMiddleware
 
 
@@ -66,6 +66,7 @@ app.include_router(eval.router)
 app.include_router(metrics.router)
 app.include_router(benchmark.router)
 app.include_router(quality.router)
+app.include_router(mcp.router)
 
 # 内部鉴权：AI_INTERNAL_TOKEN 非空时，非白名单请求需带 X-Internal-Token / Bearer（纯 ASGI，兼容 SSE）
 app.add_middleware(InternalAuthMiddleware)
@@ -82,3 +83,9 @@ def root() -> dict:
         "graph": "/api/graph",
         "health": "/api/health",
     }
+
+
+@app.get("/health")
+def health() -> dict:
+    """标准健康检查（容器 / 探针）：免鉴权，风格与 /api/health 一致。"""
+    return {"status": "ok", "version": app.version}

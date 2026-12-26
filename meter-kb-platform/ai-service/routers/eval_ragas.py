@@ -264,6 +264,35 @@ def run_metrics(run_id: str) -> dict:
     }
 
 
+def _to_trend_run(row: dict) -> dict:
+    """把 list_runs 的扁平行映射成 report.render_trend 期望的 camelCase 嵌套结构。
+
+    list_runs 返回 runs 表的原始行（dataset_name / pass_rate / created_at / metrics_json），
+    而渲染契约读取 dataset.name / summary.passRate / summary.avg / createdAt；
+    metrics_json 里存的就是 summary 整体，取出 avg 即可。
+    """
+    try:
+        metrics = json.loads(row.get("metrics_json") or "{}")
+    except (TypeError, ValueError):
+        metrics = {}
+    if not isinstance(metrics, dict):
+        metrics = {}
+    return {
+        "runId": row.get("id"),
+        "createdAt": row.get("created_at"),
+        "mode": row.get("mode"),
+        "dataset": {
+            "id": row.get("dataset_id"),
+            "name": row.get("dataset_name"),
+            "version": row.get("dataset_version"),
+        },
+        "summary": {
+            "passRate": row.get("pass_rate"),
+            "avg": metrics.get("avg") or {},
+        },
+    }
+
+
 @router.get("/trend")
 def trend(
     dataset_id: str | None = Query(None),
@@ -273,8 +302,12 @@ def trend(
     from meter_kb.ragas_eval import report as _report
 
     rows = runner.list_runs(dataset_id, limit)
-    rows = sorted(rows, key=lambda r: r.get("createdAt") or "")
-    return {"markdown": _report.render_trend(rows), "runs": rows}
+    # render_trend 按时间正序渲染并读取嵌套字段，这里先升序再映射成嵌套结构；
+    # 响应中的 runs 仍保留原始行，避免改变对外契约。
+    trend_rows = sorted(
+        (_to_trend_run(r) for r in rows), key=lambda r: r.get("createdAt") or ""
+    )
+    return {"markdown": _report.render_trend(trend_rows), "runs": rows}
 
 
 @router.get("/compare")

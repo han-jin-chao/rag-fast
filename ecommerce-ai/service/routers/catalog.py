@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from ecom_kb.products import db_status, list_sales_logs, reload, search_material
+from ecom_kb.products import db_status, list_sales_logs, query_product, reload, search_material
 from ecom_kb.tools import query_product_tool
 from ..schemas import MaterialQuery, ProductQuery
 
@@ -13,7 +13,12 @@ router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
 @router.post("/product")
 def get_product(req: ProductQuery) -> dict:
-    return {"ok": True, "text": query_product_tool(req.model)}
+    """按型号查商品：保留 text（兼容旧前端），并附加结构化 product 字段。"""
+    return {
+        "ok": True,
+        "text": query_product_tool(req.model),
+        "product": query_product(req.model),
+    }
 
 
 @router.post("/materials")

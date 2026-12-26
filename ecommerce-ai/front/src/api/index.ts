@@ -10,6 +10,8 @@ import type {
   AssessScore,
   AssessTarget,
   AuditLog,
+  CatalogMaterialsResult,
+  CatalogSalesResult,
   ClusterDispatchResult,
   ClusterNode,
   ClusterRoute,
@@ -46,6 +48,7 @@ import type {
   Message,
   MyQuota,
   PageData,
+  ProductQueryResult,
   SalesLog,
   TokenDailyPoint,
   TokenQuota,
@@ -155,13 +158,14 @@ export const materialApi = {
 
 /** 商品中心（商品 / 素材 / 销售记录） */
 export const catalogApi = {
-  product: (data: { model: string }) => http.post<string>('/api/catalog/product', data),
+  product: (data: { model: string }) =>
+    http.post<ProductQueryResult>('/api/catalog/product', data),
   materials: (params?: Record<string, unknown>) =>
-    http.get<MaterialItem[]>('/api/catalog/materials', params),
+    http.get<MaterialItem[] | CatalogMaterialsResult>('/api/catalog/materials', params),
   searchMaterials: (keyword: string) =>
-    http.post<MaterialItem[]>('/api/catalog/materials', { keyword }),
+    http.post<MaterialItem[] | CatalogMaterialsResult>('/api/catalog/materials', { keyword }),
   salesLogs: (params?: Record<string, unknown>) =>
-    http.get<PageData<SalesLog>>('/api/catalog/sales-logs', params),
+    http.get<PageData<SalesLog> | CatalogSalesResult>('/api/catalog/sales-logs', params),
 };
 
 /** 多 Agent 协作 */

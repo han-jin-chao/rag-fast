@@ -108,6 +108,16 @@ def _build_judge():
         base_url=RAGAS["judge_base_url"],
         timeout=RAGAS["judge_timeout"],
     )
+    # LongCat 等模型默认开启 thinking，推理 token 会挤占 max_tokens，导致 ragas
+    # 结构化输出被截断（IncompleteOutputException）。关闭 thinking 后再交给 ragas。
+    if not CHAT.get("thinking", False):
+        _orig_create = chat_client.chat.completions.create
+
+        def _create_without_thinking(*args, **kwargs):
+            kwargs.setdefault("extra_body", {"thinking": {"type": "disabled"}})
+            return _orig_create(*args, **kwargs)
+
+        chat_client.chat.completions.create = _create_without_thinking  # type: ignore[method-assign]
     llm = llm_factory(
         RAGAS["judge_model"],
         provider="openai",

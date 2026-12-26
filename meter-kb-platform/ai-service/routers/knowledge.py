@@ -1,15 +1,21 @@
 """知识库运维：增量入库 / 入库状态 / 直接检索 / 文档删除。"""
 
 import json
+import logging
 import threading
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Response
 
 from meter_kb.config import DOCS_DIR, MILVUS_COLLECTION, RETRIEVE_MODES
 from meter_kb.readers.doc import read_document_text
-from meter_kb.index import add_new_documents, get_indexed_file_names, make_milvus_client
+from meter_kb.index import (
+    add_new_documents,
+    get_indexed_file_names,
+    make_milvus_client,
+    resolve_doc_file,
+)
 from meter_kb.retriever import build_retriever, rerank_documents
 
 from app_state import state
@@ -17,6 +23,8 @@ from identity import current_principal
 from schemas import DocumentDeleteRequest, SearchRequest, VectorDeleteRequest
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 # 单页捞取上限：Milvus 不支持 GROUP BY，循环分页查全量后在 Python 端聚合
 _PAGE_SIZE = 16384
@@ -196,13 +204,16 @@ def ingest_progress():
 
 
 @router.post("/search")
-def search(req: SearchRequest):
+def search(req: SearchRequest, response: Response):
     """不经 agent 的直接检索。
 
     scope=content：向量+BM25 检索切块，按文件聚合（每个文件取最高分块作代表），
                    fast 不精排 / deep 粗召回+精排。
     scope=title  ：对已入库文件名做子串模糊匹配，返回命中的文件列表。
     返回统一为文件级结果：{fileName, score, snippet, matchType}。
+
+    上游 embedding / rerank 服务异常（如额度 402）时降级：返回空数组（保持 list 契约，
+    前端仍按数组解析），并通过响应头 X-Degraded=1 区分「检索失败」与「真的无结果」。
     """
     if req.scope == "title":
         kw = req.query.strip().lower()
@@ -212,11 +223,19 @@ def search(req: SearchRequest):
             for n in matched
         ]
 
-    cfg = RETRIEVE_MODES[req.mode]
-    retriever = build_retriever(state.index, req.mode)
-    nodes = retriever.retrieve(req.query)
-    if cfg.use_rerank and nodes:
-        nodes = rerank_documents(req.query, nodes, cfg.rerank_top_k)
+    try:
+        cfg = RETRIEVE_MODES[req.mode]
+        retriever = build_retriever(state.index, req.mode)
+        nodes = retriever.retrieve(req.query)
+        if cfg.use_rerank and nodes:
+            nodes = rerank_documents(req.query, nodes, cfg.rerank_top_k)
+    except Exception as exc:  # noqa: BLE001 上游异常降级，避免抛成纯文本 500
+        logger.warning(
+            "知识库检索失败（降级返回空结果）：%s: %s", type(exc).__name__, exc
+        )
+        response.headers["X-Degraded"] = "1"
+        response.headers["X-Degraded-Reason"] = "检索服务暂时不可用，请稍后重试"
+        return []
 
     # 按文件聚合：同一文件可能命中多块，只保留相关性最高的一块作为代表
     best: dict[str, tuple[float, str, dict]] = {}
@@ -241,9 +260,14 @@ def search(req: SearchRequest):
 
 @router.get("/document/content")
 def document_content(file_name: str = Query(min_length=1, max_length=255)):
-    """读取已入库文件的全文纯文本，供前端预览。"""
+    """读取已入库文件的全文纯文本，供前端预览。
+
+    file_name 兼容完整相对路径（`分类/xxx.md`）、basename（`xxx.md`）与
+    Windows 反斜杠路径，统一由 resolve_doc_file 解析（跨目录重名返回 400）。
+    """
     try:
-        result = read_document_text(file_name)
+        resolved_name, _ = resolve_doc_file(file_name)
+        result = read_document_text(resolved_name)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="文件不存在或尚未入库")
     except ValueError as exc:
@@ -336,20 +360,31 @@ def purge_documents(req: DocumentDeleteRequest, p=Depends(current_principal)):
     return {"ok": True}
 
 
-@router.get("/documents/{file_name}/chunks")
+@router.get("/documents/{file_name:path}/chunks")
 def document_chunks(file_name: str):
     """子母索引结构：返回该文件的母块列表及每个母块下的子块。
 
     供前端可视化「母块 → 子块」层级与检索命中位置。
+    `{file_name:path}` 允许路径参数含 `/`（分类目录前缀）；file_name 兼容
+    完整相对路径 / basename / Windows 反斜杠路径，由 resolve_doc_file 统一解析。
     """
+    try:
+        resolved_name, resolved_rel = resolve_doc_file(file_name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="文件不存在或尚未入库")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
     client = make_milvus_client()
     try:
         if not client.has_collection(MILVUS_COLLECTION):
             return {"fileName": file_name, "parents": [], "childCount": 0}
-        safe = file_name.replace('"', '\\"')
+        # 精确命中 rel_path 时按 rel_path 过滤（跨目录重名不串档），否则按 file_name
+        field, value = ("rel_path", resolved_rel) if resolved_rel else ("file_name", resolved_name)
+        safe = value.replace('"', '\\"')
         rows = client.query(
             collection_name=MILVUS_COLLECTION,
-            filter=f'file_name == "{safe}" or rel_path == "{safe}"',
+            filter=f'{field} == "{safe}"',
             output_fields=["id", "text", "parent_id", "parent_text", "parent_index"],
             limit=16384,
         )

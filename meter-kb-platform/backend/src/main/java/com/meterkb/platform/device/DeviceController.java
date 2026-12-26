@@ -140,6 +140,11 @@ public class DeviceController {
         return Result.ok(channelService.list(keyword));
     }
 
+    @GetMapping("/channels/{id}")
+    public Result<DeviceChannel> channel(@PathVariable Long id) {
+        return Result.ok(channelService.get(id));
+    }
+
     @OperationLog("新增设备通道")
     @PostMapping("/channels")
     public Result<DeviceChannel> createChannel(@RequestBody ChannelSave body) {
@@ -192,6 +197,11 @@ public class DeviceController {
     @GetMapping("/plans")
     public Result<List<DeviceTestPlan>> plans(@RequestParam(required = false) String keyword) {
         return Result.ok(planService.list(keyword));
+    }
+
+    @GetMapping("/plans/{id}")
+    public Result<DeviceTestPlan> plan(@PathVariable Long id) {
+        return Result.ok(planService.get(id));
     }
 
     @OperationLog("保存设备测试方案")

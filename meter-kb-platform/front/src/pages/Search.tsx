@@ -46,14 +46,25 @@ export default function SearchPage() {
   const handleSearch = async () => {
     const trimmed = query.trim();
     if (!trimmed) return;
+    // 标题检索不返回 chunk 级来源：先清空，避免残留上一次「按内容」的来源卡片
+    const withSources = scope === 'content';
     setLoading(true);
-    setSourcesLoading(true);
+    setSourcesLoading(withSources);
+    if (!withSources) setSources([]);
     try {
       const data = await searchApi.search({ query: trimmed, mode, scope });
       setResults(data);
       setSearched(true);
+    } catch {
+      // 检索失败（后端降级或异常）：清空结果并保留已搜状态，提示由拦截器给出
+      setResults([]);
+      setSearched(true);
     } finally {
       setLoading(false);
+    }
+    if (!withSources) {
+      setSourcesLoading(false);
+      return;
     }
     // 结构化来源（chunk 级）：供来源卡片渲染，失败不阻塞主检索结果
     try {
@@ -62,7 +73,12 @@ export default function SearchPage() {
         mode: mode as 'fast' | 'deep',
         k: 5,
       });
-      setSources(res.sources || []);
+      if (res.degraded) {
+        setSources([]);
+        message.warning(res.error || '检索服务暂时不可用，来源不可信');
+      } else {
+        setSources(res.sources || []);
+      }
     } catch {
       setSources([]);
     } finally {
@@ -250,13 +266,17 @@ export default function SearchPage() {
         <Card
           title="来源卡片"
           extra={
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              命中片段 {sources.length} 条（chunk 级结构化来源）
-            </Typography.Text>
+            scope === 'content' ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                命中片段 {sources.length} 条（chunk 级结构化来源）
+              </Typography.Text>
+            ) : null
           }
           style={{ marginTop: 16 }}
         >
-          {sourcesLoading ? (
+          {scope === 'title' ? (
+            <Empty description="按标题检索不返回 chunk 级来源卡片，请切换到「按内容」查看结构化来源" />
+          ) : sourcesLoading ? (
             <div style={{ textAlign: 'center', padding: 24 }}>加载来源中...</div>
           ) : sources.length === 0 ? (
             <Empty description="无结构化来源" />

@@ -92,6 +92,17 @@ CREATE TABLE eval_case (
     expected_answer NVARCHAR(MAX) NULL,                      -- 预期标准答案（算 BLEU/ROUGE）
     expected_docs  NVARCHAR(1000) NULL,                      -- 期望召回文档，逗号分隔（算 Recall@k/MRR）
     enabled        INT           NOT NULL DEFAULT 1,         -- 1 参与评测 / 0 停用
+    case_code            VARCHAR(32)    NULL,                -- 用例编号，如 EVT-ERR-0001
+    category             NVARCHAR(32)   NULL,                -- 分类：功能/性能/安全/边界/回归/合规
+    priority             VARCHAR(8)     NULL,                -- 优先级：P0/P1/P2
+    precondition         NVARCHAR(500)  NULL,                -- 前置条件
+    acceptance_criteria  NVARCHAR(1000) NULL,                -- 验收标准
+    owner                NVARCHAR(50)   NULL,                -- 负责人
+    tags                 NVARCHAR(500)  NULL,                -- 标签，逗号分隔
+    difficulty           VARCHAR(16)    NULL,                -- easy/medium/hard
+    test_type            NVARCHAR(32)   NULL,                -- 单元/集成/E2E/评测
+    version              VARCHAR(32)    NULL,                -- 用例版本
+    status               VARCHAR(16)    NOT NULL DEFAULT 'active',  -- active/deprecated
     deleted        INT           NOT NULL DEFAULT 0,
     create_time    DATETIME2     NULL,
     update_time    DATETIME2     NULL
@@ -331,3 +342,38 @@ CREATE TABLE [saas_message_log] (
     create_time       DATETIME2     NULL,
     update_time       DATETIME2     NULL
 );
+
+-- ==================== 评测中心：企业级用例字段（编号/分类/优先级/验收标准/负责人/版本/状态） ====================
+IF COL_LENGTH('eval_case','case_code') IS NULL
+ALTER TABLE eval_case ADD case_code VARCHAR(32) NULL;
+IF COL_LENGTH('eval_case','category') IS NULL
+ALTER TABLE eval_case ADD category NVARCHAR(32) NULL;
+-- category 仅存放 ASCII 分类码（knowledge/calc/fault/protocol...），无需做 VARCHAR→NVARCHAR 修正；
+-- 历史库若已建 idx_eval_case_category，保持索引即可。
+IF COL_LENGTH('eval_case','priority') IS NULL
+ALTER TABLE eval_case ADD priority VARCHAR(8) NULL;
+IF COL_LENGTH('eval_case','precondition') IS NULL
+ALTER TABLE eval_case ADD precondition NVARCHAR(500) NULL;
+IF COL_LENGTH('eval_case','acceptance_criteria') IS NULL
+ALTER TABLE eval_case ADD acceptance_criteria NVARCHAR(1000) NULL;
+IF COL_LENGTH('eval_case','owner') IS NULL
+ALTER TABLE eval_case ADD owner NVARCHAR(50) NULL;
+IF COL_LENGTH('eval_case','tags') IS NULL
+ALTER TABLE eval_case ADD tags NVARCHAR(500) NULL;
+IF COL_LENGTH('eval_case','difficulty') IS NULL
+ALTER TABLE eval_case ADD difficulty VARCHAR(16) NULL;
+IF COL_LENGTH('eval_case','test_type') IS NULL
+ALTER TABLE eval_case ADD test_type NVARCHAR(32) NULL;
+IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('eval_case') AND name = 'test_type' AND system_type_id = 167)
+ALTER TABLE eval_case ALTER COLUMN test_type NVARCHAR(32) NULL;
+IF COL_LENGTH('eval_case','version') IS NULL
+ALTER TABLE eval_case ADD version VARCHAR(32) NULL;
+IF COL_LENGTH('eval_case','status') IS NULL
+ALTER TABLE eval_case ADD status VARCHAR(16) NOT NULL DEFAULT 'active';
+
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_eval_case_code' AND object_id = OBJECT_ID('eval_case'))
+CREATE INDEX idx_eval_case_code ON eval_case (case_code);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_eval_case_category' AND object_id = OBJECT_ID('eval_case'))
+CREATE INDEX idx_eval_case_category ON eval_case (category);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_eval_case_priority' AND object_id = OBJECT_ID('eval_case'))
+CREATE INDEX idx_eval_case_priority ON eval_case (priority);

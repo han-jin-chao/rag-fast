@@ -40,7 +40,9 @@
 | 工具协议 | FastMCP（stdio / streamable_http 双模式；HTTP 强制 Bearer Token，工具级角色权限 + 二次确认 + 注入拦截 + 脱敏审计） |
 | 评测 | RAGAS 0.4.x + BLEU/ROUGE/citation + 规则引擎优化建议 |
 | 向量库 | Milvus 2.6（宿主机 `localhost:19530`，collection=`meter_docs`） |
-| 检索/联网 | bge-m3 Embedding、bge-reranker-v2-m3、SearXNG |
+| 知识库规模 | `data/docs/` 下 **300 篇 Markdown**（**745,888 字符**、**14 个业务目录**）；Milvus `meter_docs` **946 个子块** |
+| 模型 | LLM：**LongCat-2.5**（`thinking=disabled`）；Embedding / Rerank：本地 `meter-local-embedding` 容器的 **BGE-small-zh-v1.5**（int8 ONNX、**512 维**、端口 8099，OpenAI 兼容 `/v1/embeddings` 与 `/rerank`） |
+| 检索/联网 | SearXNG |
 
 ## 二、快速开始（Docker Compose）
 
@@ -114,18 +116,25 @@ cd meter-kb-platform/front && npm install && npm run dev
 | 能力 | 项目A | 项目B | 入口 / 命令 |
 | --- | --- | --- | --- |
 | 评测 | RAGAS + 离线指标 + 质量门禁 + 报告 | LLM-as-judge + 检索指标 + 报告 | 评测中心 / `POST /eval/ragas/run` |
-| 黄金数据集 | 24 条（6 领域） | 20 条（7 分组） | `data/eval/datasets/` |
-| 单元测试 | **441 passed** | **189 passed** | `pytest tests/` |
+| 黄金数据集 | **1004 条 / 10 个分组**（`meter_golden_v2` v1.0；旧 24 条 v1 仅作历史对照） | 20 条（7 分组） | `data/eval/datasets/` |
+| 单元测试 | **589 passed, 3 skipped** | **189 passed** | `python -m pytest tests/ -q` |
 | 可观测 | 9 类 Prometheus 指标 + OpenTelemetry | 11 类指标 + OpenTelemetry | `/metrics`、`/api/metrics` |
-| 压测 | 112 QPS @20 并发，P99 299ms | 1163 RPS，P99 11.8ms | `benchmark/` |
+| 压测 | 112 QPS @20 模拟并发，P99 299ms | 1163 RPS，P99 11.8ms | `benchmark/` |
 | CI | 3 条流水线（Python/前端/Java） | 3 条流水线 | `.github/workflows/` |
 
-**实测评测结果**（外部 LLM 额度耗尽时自动走本地 BM25 + 抽取式回答降级，指标口径见报告）：
+> 压测为**模拟并发**（本地压测客户端，不含真实 LongCat 调用），不用于衡量 LLM 吞吐。
 
-- 项目A：**24/24 通过**，Recall@5=1.0、MRR=0.969、Precision@5=0.20、ROUGE-L=0.348、引用准确率 1.0、幻觉率 0。
+**实测评测结果**（真实 Milvus 检索 + 真实 LongCat-2.5 生成，`degraded=false`、`llm=true`、`extractive=false`，指标口径见报告）：
+
+- 项目A（Harness 真实批次，24 条 v2 黄金子集，`data/harness/runs/`）：
+  - retrieval fast k=5：**recall@5=0.3333、MRR=0.2396**（nDCG@5=0.2635、Precision@5=0.0667，45.8 ms）；
+  - retrieval deep k=15：**recall@15=0.5833、MRR=0.2259**（nDCG@15=0.3060，含本地 rerank，2035.2 ms）；
+  - rag deep k=15：**citationAccuracy=0.9053、hallucinationRate=0.0947、ROUGE-L=0.1492、BLEU=0.0504**，端到端延迟 **≈6.4 s**。
+- 项目A（后端评测中心真实批次，10 个分组各 8 条，共 88 条）：整体通过率 **77.27%**（68/88）；计量检定/培训与售后/数据与行业应用/通信与采集 100%，标准与合规 87.5%，产品与硬件/故障运维/选型参数 75%，质量与供应链 25%，项目管理 12.5%（低分主要是 expectedDocs 未进 top-k 的召回问题）。
+- 项目A（RAGAS 分层抽样 24 条，runId `1292ca66542f4c8798523b8f4f38c284`）：通过率 **75.0%**，faithfulness **0.9025**、answer_relevancy **0.8282**、context_precision **0.6097**、context_recall **0.9495**、answer_correctness **0.6791**、引用准确率 **0.958**、幻觉率 **0.042**，门禁 **通过**（score=1.0）。
 - 项目B：Recall@5=0.975、Hit@5=1.0、MRR=0.892、Precision@5=0.52、ROUGE-L=0.346。
 
-接入可用 LLM Key 后，评测自动切回 bge-m3 稠密检索 + RAGAS LLM-as-judge（忠实度 / 答案相关性 / 上下文精确率 / 召回率 / 答案正确性）。
+口径说明：检索指标低于旧版 7 篇语料的 recall@5=1.0 属正常——语料从 7 篇扩到 300 篇、评测集从 24 条扩到 1004 条，且 Embedding 为本地 512 维 int8 ONNX 模型（精度低于 bge-m3）；**本次未触发降级路径**，本地 BM25 + 抽取式回答仅作为外部 API 不可用时的设计特性保留，不参与本次指标。RAGAS 指标（忠实度 / 答案相关性 / 上下文精确率 / 召回率 / 答案正确性）使用 LongCat-2.5 作 judge，全量结果以 `data/eval/reports/` 最新 run 为准。
 
 **可视化看板**（两项目均已上线，登录后左侧「评测与质控」分组）：
 
@@ -147,7 +156,7 @@ cd meter-kb-platform/front && npm install && npm run dev
 **评测 Harness**（`meter_kb/harness/`，声明式实验配置 `harness.example.yaml`，前端页面 `/harness`）：
 
 - 把「数据集 → 目标 → 指标 → 结果 → 报告 / 门禁」收敛为一条可复现流水线，替代一次性评测脚本。
-- 插件注册中心：`metric`（Recall@K / MRR / nDCG@K / Hit@K / BLEU / ROUGE-L / 引用准确率 / 幻觉率 + Agent 的 toolCallAccuracy / toolSuccessRate / trajectorySuccess）、`target`（retrieval / rag / agent / agent-scripted，外部 API 不可用自动降级本地 BM25）、`dataset`（`meter_golden_v1` 24 条、`agent_golden_v1` 12~16 条）。
+- 插件注册中心：`metric`（Recall@K / MRR / nDCG@K / Hit@K / BLEU / ROUGE-L / 引用准确率 / 幻觉率 + Agent 的 toolCallAccuracy / toolSuccessRate / trajectorySuccess）、`target`（retrieval / rag / agent / agent-scripted，外部 API 不可用自动降级本地 BM25）、`dataset`（`meter_golden_v2` 1004 条 / 10 个分组，平台用例表 `eval_case` 已写入 1004 条；旧 `meter_golden_v1` 24 条仅作历史对照、`agent_golden_v1` 12~16 条）。
 - 并发执行结果落盘 `data/harness/runs/`，支持 `compare` 对比、`gate` 回归门禁（`min / max_drop` 规则）、Markdown / JSON 报告；API `/harness/*`（写接口需 `X-Internal-Token`），CI 含 harness 冒烟步骤。
 - 详见 [评测体系与报告](docs/04-评测与微调/评测体系与报告.md)（架构、内置指标/目标/数据集、CLI、扩展方式、门禁与面试可讲点）。
 

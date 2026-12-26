@@ -24,6 +24,30 @@ const FEATURES = [
   { icon: <ThunderboltOutlined />, title: '多 Agent 协作', desc: '售前 / 素材 / 考核 / 商品多角色编排' },
 ];
 
+/** 登录失败文案：区分账号/跨域、网络错误与后端返回，避免暴露英文原始报错 */
+function loginErrorMessage(err: unknown): string {
+  const status = (err as { response?: { status?: number } } | null)?.response?.status;
+  if (status === 401 || status === 403) {
+    return '登录失败：账号或密码错误，或当前访问地址不在允许的跨域白名单内';
+  }
+  if (status) {
+    const backendMsg = (err as { response?: { data?: { message?: unknown } } } | null)?.response?.data
+      ?.message;
+    return typeof backendMsg === 'string' && backendMsg ? backendMsg : '登录失败，请稍后重试';
+  }
+  // 无 HTTP 状态：可能是拦截器包装后的业务错误（保留后端文案），也可能是网络层失败
+  const raw = (err as Error | null)?.message;
+  if (
+    raw &&
+    raw !== 'Network Error' &&
+    !raw.startsWith('Request failed with status code') &&
+    !raw.startsWith('timeout of')
+  ) {
+    return raw;
+  }
+  return '网络错误，请检查服务是否启动';
+}
+
 /** 登录页：左侧品牌区 + 右侧登录表单 */
 export default function Login() {
   const navigate = useNavigate();
@@ -38,6 +62,8 @@ export default function Login() {
       login(data.token, data.user);
       message.success('登录成功');
       navigate('/dashboard', { replace: true });
+    } catch (err) {
+      message.error(loginErrorMessage(err));
     } finally {
       setLoading(false);
     }

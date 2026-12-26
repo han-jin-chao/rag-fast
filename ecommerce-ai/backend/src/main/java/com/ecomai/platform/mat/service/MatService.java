@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
@@ -242,12 +243,14 @@ public class MatService extends ServiceImpl<MatTagMapper, MatTag> {
         try {
             resultText = callAi(buildPrompt(prompt, genType, asset), user);
             if (resultText.isBlank()) {
-                resultText = "已提交生成任务";
+                resultText = "AI 未返回内容";
             }
             status = "SUCCESS";
         } catch (Exception e) {
             log.warn("素材生成失败：{}", e.getMessage());
-            resultText = "AI 生成失败：" + e.getMessage();
+            String msg = e.getMessage() == null ? "" : e.getMessage().trim();
+            // 避免「AI 生成失败：AI 生成失败：…」重复前缀
+            resultText = msg.startsWith("AI 生成失败：") ? msg : "AI 生成失败：" + msg;
             status = "FAILED";
         }
 
@@ -267,7 +270,7 @@ public class MatService extends ServiceImpl<MatTagMapper, MatTag> {
         return data;
     }
 
-    /** 同步调用 AiClient.streamChat（SSE），收集 done/token 事件拼出完整文案。 */
+    /** 同步调用 AiClient.streamChat（SSE），收集 done/token 事件拼出完整文案；error 事件记录到 errorRef。 */
     private String callAi(String question, LoginUser user) {
         Map<String, Object> body = new HashMap<>();
         body.put("question", question);
@@ -276,11 +279,31 @@ public class MatService extends ServiceImpl<MatTagMapper, MatTag> {
         body.put("multi", false);
         StringBuilder tokens = new StringBuilder();
         AtomicReference<String> done = new AtomicReference<>();
+        AtomicReference<String> errorRef = new AtomicReference<>();
+        AtomicBoolean errorEvent = new AtomicBoolean(false);
         aiClient.streamChat(body,
                         event -> {
+                            // SSE 事件名：error 表示 AI 侧失败（如 402 余额不足）
+                            if ("error".equalsIgnoreCase(event)) {
+                                errorEvent.set(true);
+                                errorRef.set("AI 服务返回错误事件");
+                            } else {
+                                errorEvent.set(false);
+                            }
                         },
                         data -> {
                             if (data == null) {
+                                return;
+                            }
+                            if (errorEvent.get()) {
+                                Object msg = data.get("message");
+                                if (msg == null) {
+                                    msg = data.get("error");
+                                }
+                                if (msg == null) {
+                                    msg = data.get("detail");
+                                }
+                                errorRef.set(msg == null ? String.valueOf(data) : String.valueOf(msg));
                                 return;
                             }
                             Object content = data.get("content");
@@ -294,7 +317,23 @@ public class MatService extends ServiceImpl<MatTagMapper, MatTag> {
                         })
                 .blockLast(Duration.ofMinutes(2));
         String text = done.get() != null ? done.get() : tokens.toString();
-        return text == null ? "" : text.trim();
+        text = text == null ? "" : text.trim();
+        String error = errorRef.get();
+        // 只要收到 error 事件就判定失败（即使已有部分文本），避免把截断内容当成成功结果
+        if (error != null) {
+            String partial = text.isBlank() ? ""
+                : "（已生成部分内容：" + text.substring(0, Math.min(200, text.length())) + "…）";
+            throw new BusinessException(502, "AI 生成失败：" + sanitize(error) + partial);
+        }
+        return text;
+    }
+
+    /** 脱敏：去除内部 URL / 主机信息，避免向前端泄露服务地址。 */
+    private static String sanitize(String s) {
+        if (s == null) {
+            return "";
+        }
+        return s.replaceAll("https?://\\S+", "***").trim();
     }
 
     private String buildPrompt(String prompt, String genType, MaterialAsset asset) {

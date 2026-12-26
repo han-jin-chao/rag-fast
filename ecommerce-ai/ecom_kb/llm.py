@@ -33,9 +33,45 @@ from .config import (
 from .observability import make_llm_callbacks
 
 
+class _OpenAICompatLLM(OpenAI):
+    """OpenAI 兼容 LLM：绕过 llama-index 的模型名白名单校验。
+
+    背景：``llama_index.llms.openai.OpenAI.metadata`` 会调用
+    ``openai_modelname_to_contextsize()``，对 Qwen 等非 OpenAI 型号抛
+    ``ValueError: Unknown model '...'``，导致 ``complete()`` 在
+    ``_use_chat_completions`` 阶段即失败。官方 ``OpenAILike``
+    （llama-index-llms-openai-like）正是为此而生，但本项目 requirements
+    未引入该包；此处以最小子类等价实现（仅覆盖 ``metadata`` / ``_tokenizer``，
+    复用 OpenAI 的 chat/complete 客户端逻辑），不新增依赖。
+    """
+
+    @property
+    def metadata(self):
+        # 延迟导入：宿主机测试环境用 stub 替代 llama_index.core 时，顶层导入子模块会失败，
+        # 只有真正读取 metadata（容器内真实运行）才需要该类型。
+        from llama_index.core.base.llms.types import LLMMetadata
+
+        return LLMMetadata(
+            context_window=int(CHAT.get("context_window") or 128000),
+            num_output=self.max_tokens or int(CHAT.get("num_output") or 4096),
+            is_chat_model=True,
+            is_function_calling_model=True,
+            model_name=self.model,
+        )
+
+    @property
+    def _tokenizer(self):
+        # 未知型号无 tiktoken 编码：返回 None 使 _update_max_tokens 提前返回
+        # （本配置显式设置 max_tokens，不会走到按 tokenizer 推断的分支）。
+        return None
+
+
 def setup_llm() -> None:
-    """配置全局对话模型（LlamaIndex Settings）。"""
-    Settings.llm = OpenAI(
+    """配置全局对话模型（LlamaIndex Settings）。
+
+    幂等：重复调用仅覆盖 ``Settings.llm`` 为等价实例，可安全多次调用。
+    """
+    Settings.llm = _OpenAICompatLLM(
         model=MODEL,
         api_base=BASE_URL,
         api_key=API_KEY,

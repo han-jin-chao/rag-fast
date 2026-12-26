@@ -176,6 +176,12 @@ public class SerialPortService {
         try {
             FrameCodec.Spec spec = FrameCodec.parseSpec(protocol.getSpec());
             Map<String, Object> req = toMap(FrameCodec.parse(spec, "request", FrameCodec.hex(request)));
+            // Modbus RTU 异常响应：非法请求返回异常帧（功能码最高位置 1），不再按正常帧应答。
+            // 仅对 Modbus 协议生效，避免 DL/T645 等其它规约被误判成 Modbus 异常帧。
+            String exception = isModbusProtocol(protocol) ? modbusException(req) : null;
+            if (exception != null) {
+                return exception;
+            }
             Map<String, Object> params = new LinkedHashMap<>();
             for (FrameCodec.Field f : spec.response) {
                 if (f.name != null && req.containsKey(f.name)) {
@@ -226,6 +232,74 @@ public class SerialPortService {
             }
         }
         return map;
+    }
+
+    /** 判断协议是否为 Modbus（按名称或帧结构定义中的 modbus 关键字） */
+    private boolean isModbusProtocol(DeviceProtocol protocol) {
+        if (protocol == null) {
+            return false;
+        }
+        String name = protocol.getName() == null ? "" : protocol.getName().toLowerCase();
+        String spec = protocol.getSpec() == null ? "" : protocol.getSpec().toLowerCase();
+        return name.contains("modbus") || spec.contains("modbus");
+    }
+
+    /**
+     * 依据 Modbus 规范判定请求是否非法，非法时构造异常响应帧并返回其十六进制；合法返回 null。
+     *
+     * <p>异常帧格式：{@code slave | (func | 0x80) | exceptionCode} + CRC16-MODBUS。
+     * 异常码：0x01 非法功能码、0x02 非法数据地址、0x03 非法数据值。
+     */
+    private String modbusException(Map<String, Object> req) {
+        int slave = intValue(first(req, "slave", "slaveId", "unitId"), 1);
+        int func = intValue(first(req, "func", "function", "functionCode"), 3);
+        int startAddr = intValue(first(req, "startAddr", "startAddress", "address", "regAddr"), 0);
+        int count = intValue(first(req, "count", "quantity", "registerCount"), 1);
+        int code = 0;
+        boolean knownFunc = func == 1 || func == 2 || func == 3 || func == 4
+                || func == 5 || func == 6 || func == 15 || func == 16;
+        if (!knownFunc) {
+            code = 0x01;
+        } else if (func == 3 || func == 4) {
+            if (count < 1 || count > 125) {
+                code = 0x03;
+            } else if (startAddr + count >= 65536) {
+                // 起始地址 + 寄存器数量触及 16 位地址空间上界，真实设备通常直接拒绝
+                code = 0x02;
+            }
+        } else if (func == 1 || func == 2) {
+            if (count < 1 || count > 2000) {
+                code = 0x03;
+            }
+        } else if (func == 5 || func == 6) {
+            if (startAddr < 0 || startAddr > 65535) {
+                code = 0x02;
+            }
+        }
+        if (code == 0) {
+            return null;
+        }
+        byte[] pdu = new byte[]{(byte) slave, (byte) (func | 0x80), (byte) code};
+        int crc = FrameCodec.crc16Modbus(pdu);
+        byte[] frame = new byte[]{pdu[0], pdu[1], pdu[2],
+                (byte) (crc & 0xFF), (byte) ((crc >> 8) & 0xFF)};
+        return FrameCodec.hex(frame);
+    }
+
+    /** 取第一个存在的键值（用于兼容不同命名的请求字段） */
+    private Object first(Map<String, Object> map, String... keys) {
+        for (String k : keys) {
+            if (map.containsKey(k) && map.get(k) != null) {
+                return map.get(k);
+            }
+        }
+        return null;
+    }
+
+    /** 将值转 int，无法解析时返回兜底值 */
+    private int intValue(Object value, int fallback) {
+        Number n = asNumber(value);
+        return n == null ? fallback : n.intValue();
     }
 
     /** 解析结果中的数值字段在 valueText 里是字符串，这里转回数值供长度/数量计算使用 */

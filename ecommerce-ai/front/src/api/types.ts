@@ -128,6 +128,43 @@ export interface SalesLog {
   turns: { role: string; content: string }[];
 }
 
+/** 商品查询返回的结构化商品信息（对应后端 Product.to_dict()） */
+export interface ProductInfo {
+  model?: string;
+  category?: string;
+  specs?: Record<string, unknown>;
+  price?: number | string | null;
+  stock?: number | string | null;
+  /** 后端为下划线命名，兼容可能的驼峰字段 */
+  lead_time?: string;
+  leadTime?: string;
+  certs?: string[];
+  [key: string]: unknown;
+}
+
+/** 商品查询接口返回（/api/catalog/product 的 data） */
+export interface ProductQueryResult {
+  ok?: boolean;
+  /** 文本兜底：型号未命中时为提示语 */
+  text?: string;
+  /** 结构化商品，可能为 null */
+  product?: ProductInfo | null;
+}
+
+/** 素材列表接口返回（/api/catalog/materials 的 data） */
+export interface CatalogMaterialsResult {
+  ok?: boolean;
+  count?: number;
+  items?: MaterialItem[];
+}
+
+/** 销售记录接口返回（/api/catalog/sales-logs 的 data，后端未分页，只有 items / count） */
+export interface CatalogSalesResult {
+  ok?: boolean;
+  count?: number;
+  items?: SalesLog[];
+}
+
 // --------------------------- 多 Agent 协作 --------------------------- //
 
 /** 图节点 */

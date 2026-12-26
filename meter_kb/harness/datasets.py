@@ -119,24 +119,52 @@ def load_meter_golden_v1(
 
 def get_dataset_version(name: str) -> str:
     """返回数据集版本号（读 JSON 的 version 字段）；无法解析时返回空串。"""
-    if name != "meter_golden_v1":
-        return ""
-    try:
-        p = resolve_dataset_path(METER_GOLDEN_V1_FILE)
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return str(data.get("version") or "") if isinstance(data, dict) else ""
-    except Exception:  # noqa: BLE001 版本号只用于展示，失败不影响评测
-        return ""
+    candidates = [METER_GOLDEN_V1_FILE] if name == "meter_golden_v1" else []
+    candidates.append(f"{name}.v1.0.json")
+    for filename in candidates:
+        try:
+            p = resolve_dataset_path(filename)
+            data = json.loads(p.read_text(encoding="utf-8"))
+            return str(data.get("version") or "") if isinstance(data, dict) else ""
+        except Exception:  # noqa: BLE001 版本号只用于展示，失败不影响评测
+            continue
+    return ""
+
+
+def _make_loader(filename: str):
+    """为同目录下自动发现的数据集生成 loader（闭包捕获文件名）。"""
+
+    def _loader(path: str | Path | None = None, k: int | None = None, **_: Any):
+        p = Path(path) if path else resolve_dataset_path(filename)
+        return _load_json_dataset(p, k=k)
+
+    return _loader
 
 
 def register_builtin_datasets() -> list[str]:
-    """注册内置数据集 loader。"""
+    """注册内置数据集 loader：v1 显式注册，其余 *_golden_v*.json 自动发现。"""
+    registered = ["meter_golden_v1"]
     registry.register_dataset(
         "meter_golden_v1",
         load_meter_golden_v1,
         "电表知识库黄金评测集 v1（data/eval/datasets/meter_golden_v1.v1.0.json）",
     )
-    return ["meter_golden_v1"]
+    seen: set[str] = set()
+    for d in _candidate_dirs():
+        try:
+            key = str(d.resolve())
+        except Exception:  # noqa: BLE001
+            key = str(d)
+        if key in seen or not d.exists():
+            continue
+        seen.add(key)
+        for p in sorted(d.glob("*_golden_v*.json")):
+            name = p.name.split(".v", 1)[0]
+            if name in registered:
+                continue
+            registry.register_dataset(name, _make_loader(p.name), f"自动注册：{p.name}")
+            registered.append(name)
+    return registered
 
 
 # 模块导入时自动注册

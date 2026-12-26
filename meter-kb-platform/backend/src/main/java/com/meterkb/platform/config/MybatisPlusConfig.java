@@ -37,7 +37,10 @@ public class MybatisPlusConfig {
 
         @Override
         public void updateFill(MetaObject metaObject) {
-            strictUpdateFill(metaObject, "updateTime", LocalDateTime.class, LocalDateTime.now());
+            // 非 strict 填充：实体通常是从库里 select 出来的（updateTime 已有值），
+            // strict 模式有值不覆盖，导致更新后 updateTime 仍等于 createTime；
+            // 这里用 setFieldValByName 无条件覆盖，保证每次更新都把 updateTime 刷成当前时间
+            setFieldValByName("updateTime", LocalDateTime.now(), metaObject);
         }
     }
 }

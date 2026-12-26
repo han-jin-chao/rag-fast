@@ -144,6 +144,46 @@ public class Requests {
 
         /** 来源：manual 人工创建 / chat 对话沉淀，留空视为 manual */
         public String source;
+
+        /** 用例编码 */
+        public String caseCode;
+
+        /** 分类 */
+        public String category;
+
+        /** 优先级 */
+        public String priority;
+
+        /** 前置条件 */
+        public String precondition;
+
+        /** 验收标准 */
+        public String acceptanceCriteria;
+
+        /** 负责人 */
+        public String owner;
+
+        /** 标签 */
+        public String tags;
+
+        /** 难度 */
+        public String difficulty;
+
+        /** 测试类型 */
+        public String testType;
+
+        /** 版本 */
+        public String version;
+
+        /** 状态 */
+        public String status;
+    }
+
+    /** 批量导入：一次提交多条用例 */
+    @Data
+    public static class EvalCaseImport {
+        @NotNull(message = "cases 不能为空")
+        public java.util.List<EvalCaseSave> cases;
     }
 
     /** 评测方案：保存一组可复用的评测参数 */

@@ -50,9 +50,23 @@ public class EvalController {
             @RequestParam(required = false) String group,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String source,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String priority,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return Result.ok(evalService.pageCases(group, keyword, source, page, size));
+        return Result.ok(evalService.pageCases(group, keyword, source, category, priority, page, size));
+    }
+
+    /** 批量导入用例 */
+    @PostMapping("/cases/import")
+    public Result<Map<String, Object>> importCases(@Valid @RequestBody Requests.EvalCaseImport req) {
+        return Result.ok(evalService.importCases(req.cases));
+    }
+
+    /** 用例统计（用 /case-stats 而非 /cases/stats，避免与 /cases/{id} 的 Long 路径变量冲突） */
+    @GetMapping("/case-stats")
+    public Result<Map<String, Object>> caseStats() {
+        return Result.ok(evalService.caseStats());
     }
 
     @PostMapping("/cases")

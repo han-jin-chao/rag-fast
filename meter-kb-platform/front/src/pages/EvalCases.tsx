@@ -3,12 +3,15 @@ import {
   Alert,
   Button,
   Card,
+  Col,
   Form,
   Input,
   Modal,
   Popconfirm,
+  Row,
   Select,
   Space,
+  Statistic,
   Switch,
   Table,
   Tag,
@@ -16,18 +19,34 @@ import {
   Typography,
   message,
 } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { evalApi } from '../api';
-import type { EvalCase, EvalGroupPreset } from '../api/types';
+import type { EvalCase, EvalCaseStats, EvalGroupPreset } from '../api/types';
+import CaseImportModal from '../components/eval/CaseImportModal';
+import CaseDetailDrawer from '../components/eval/CaseDetailDrawer';
 
 interface CaseForm {
   groupName: string;
+  caseCode?: string;
+  category?: string;
+  priority?: 'P0' | 'P1' | 'P2';
   question: string;
   expectedAnswer?: string;
   expectedDocs?: string;
   enabled: boolean;
 }
+
+const CATEGORY_OPTIONS = ['功能', '性能', '安全', '边界', '回归', '合规'].map((c) => ({
+  label: c,
+  value: c,
+}));
+
+const PRIORITY_OPTIONS = ['P0', 'P1', 'P2'].map((p) => ({ label: p, value: p }));
+
+/** 优先级 Tag 颜色：P0 红 / P1 橙 / P2 蓝 */
+const priorityColor = (v?: string) =>
+  v === 'P0' ? 'red' : v === 'P1' ? 'orange' : v === 'P2' ? 'blue' : 'default';
 
 /** 评测用例管理（仅 ADMIN）：维护「问题 + 预期答案 + 期望召回文档」 */
 export default function EvalCasesPage() {
@@ -38,30 +57,43 @@ export default function EvalCasesPage() {
   const [loading, setLoading] = useState(false);
   const [group, setGroup] = useState<string | undefined>();
   const [source, setSource] = useState<string | undefined>();
+  const [category, setCategory] = useState<string | undefined>();
+  const [priority, setPriority] = useState<'P0' | 'P1' | 'P2' | undefined>();
   const [keyword, setKeyword] = useState('');
   const [groups, setGroups] = useState<string[]>([]);
   const [presets, setPresets] = useState<EvalGroupPreset[]>([]);
+  const [stats, setStats] = useState<EvalCaseStats | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<EvalCase | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [detailRecord, setDetailRecord] = useState<EvalCase | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [form] = Form.useForm<CaseForm>();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await evalApi.cases({
-        group,
-        source,
-        keyword: keyword || undefined,
-        page,
-        size,
-      });
+      // 列表与统计并行加载；统计失败不影响列表展示
+      const [data, statData] = await Promise.all([
+        evalApi.cases({
+          group,
+          source,
+          category,
+          priority,
+          keyword: keyword || undefined,
+          page,
+          size,
+        }),
+        evalApi.caseStats().catch(() => null),
+      ]);
       setRecords(data.records);
       setTotal(data.total);
+      setStats(statData);
     } finally {
       setLoading(false);
     }
-  }, [group, source, keyword, page, size]);
+  }, [group, source, category, priority, keyword, page, size]);
 
   const loadGroups = useCallback(async () => {
     try {
@@ -93,6 +125,9 @@ export default function EvalCasesPage() {
     setEditing(null);
     form.setFieldsValue({
       groupName: group ?? '通用',
+      caseCode: '',
+      category: undefined,
+      priority: undefined,
       question: '',
       expectedAnswer: '',
       expectedDocs: '',
@@ -106,6 +141,9 @@ export default function EvalCasesPage() {
     setEditing(record);
     form.setFieldsValue({
       groupName: record.groupName,
+      caseCode: record.caseCode ?? '',
+      category: record.category,
+      priority: record.priority,
       question: record.question,
       expectedAnswer: record.expectedAnswer ?? '',
       expectedDocs: record.expectedDocs ?? '',
@@ -114,11 +152,20 @@ export default function EvalCasesPage() {
     setModalOpen(true);
   };
 
+  // 打开详情抽屉
+  const openDetail = (record: EvalCase) => {
+    setDetailRecord(record);
+    setDetailOpen(true);
+  };
+
   // 提交保存
   const handleSave = async () => {
     const values = await form.validateFields();
-    const payload = {
+    const payload: Partial<EvalCase> = {
       groupName: values.groupName,
+      caseCode: values.caseCode || undefined,
+      category: values.category || undefined,
+      priority: values.priority,
       question: values.question,
       expectedAnswer: values.expectedAnswer,
       expectedDocs: values.expectedDocs,
@@ -145,36 +192,71 @@ export default function EvalCasesPage() {
     loadPresets();
   };
 
+  // 批量导入完成后刷新列表与统计
+  const handleImported = () => {
+    setImportOpen(false);
+    load();
+    loadPresets();
+  };
+
+  const priorityCount = (name: string): number | '-' =>
+    stats ? (stats.byPriority.find((p) => p.name === name)?.count ?? 0) : '-';
+
   const columns: ColumnsType<EvalCase> = [
+    {
+      title: '用例编号',
+      dataIndex: 'caseCode',
+      width: 120,
+      render: (v?: string) => v ?? '-',
+    },
     {
       title: '分组',
       dataIndex: 'groupName',
       width: 110,
       render: (v: string) => <Tag color="blue">{v}</Tag>,
     },
-    { title: '问题', dataIndex: 'question', ellipsis: true },
     {
-      title: '来源',
-      dataIndex: 'source',
-      width: 110,
-      render: (v: string) =>
-        v === 'chat' ? <Tag color="purple">对话沉淀</Tag> : <Tag color="blue">人工录入</Tag>,
-    },
-    { title: '预期答案', dataIndex: 'expectedAnswer', ellipsis: true, width: 260 },
-    { title: '期望召回文档', dataIndex: 'expectedDocs', ellipsis: true, width: 220 },
-    {
-      title: '参与评测',
-      dataIndex: 'enabled',
+      title: '分类',
+      dataIndex: 'category',
       width: 90,
-      render: (v: number) =>
-        v === 1 ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>,
+      render: (v?: string) => v ?? '-',
     },
-    { title: '创建时间', dataIndex: 'createTime', width: 180 },
+    {
+      title: '优先级',
+      dataIndex: 'priority',
+      width: 90,
+      render: (v?: string) => (v ? <Tag color={priorityColor(v)}>{v}</Tag> : '-'),
+    },
+    { title: '问题', dataIndex: 'question', ellipsis: true },
+    { title: '预期答案', dataIndex: 'expectedAnswer', ellipsis: true, width: 240 },
+    { title: '期望召回文档', dataIndex: 'expectedDocs', ellipsis: true, width: 200 },
+    {
+      title: '负责人',
+      dataIndex: 'owner',
+      width: 100,
+      render: (v?: string) => v ?? '-',
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 90,
+      render: (v?: string) =>
+        v === 'active' ? (
+          <Tag color="green">启用</Tag>
+        ) : v === 'deprecated' ? (
+          <Tag>停用</Tag>
+        ) : (
+          '-'
+        ),
+    },
     {
       title: '操作',
-      width: 140,
+      width: 180,
       render: (_, record) => (
         <Space>
+          <Button size="small" onClick={() => openDetail(record)}>
+            详情
+          </Button>
           <Button size="small" onClick={() => openEdit(record)}>
             编辑
           </Button>
@@ -218,6 +300,28 @@ export default function EvalCasesPage() {
               { label: '对话沉淀', value: 'chat' },
             ]}
           />
+          <Select
+            style={{ width: 130 }}
+            placeholder="全部分类"
+            allowClear
+            value={category}
+            onChange={(v) => {
+              setCategory(v);
+              setPage(1);
+            }}
+            options={CATEGORY_OPTIONS}
+          />
+          <Select
+            style={{ width: 120 }}
+            placeholder="全部优先级"
+            allowClear
+            value={priority}
+            onChange={(v) => {
+              setPriority(v);
+              setPage(1);
+            }}
+            options={PRIORITY_OPTIONS}
+          />
           <Input.Search
             placeholder="搜索问题关键词"
             allowClear
@@ -226,12 +330,43 @@ export default function EvalCasesPage() {
               setPage(1);
             }}
           />
+          <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>
+            批量导入
+          </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
             新增用例
           </Button>
         </Space>
       }
     >
+      <Row gutter={16} style={{ marginBottom: 16 }}>
+        <Col flex="auto">
+          <Card size="small">
+            <Statistic title="总用例数" value={stats ? stats.total : '-'} />
+          </Card>
+        </Col>
+        <Col flex="auto">
+          <Card size="small">
+            <Statistic title="P0 用例" value={priorityCount('P0')} valueStyle={{ color: '#cf1322' }} />
+          </Card>
+        </Col>
+        <Col flex="auto">
+          <Card size="small">
+            <Statistic title="P1 用例" value={priorityCount('P1')} valueStyle={{ color: '#d46b08' }} />
+          </Card>
+        </Col>
+        <Col flex="auto">
+          <Card size="small">
+            <Statistic title="P2 用例" value={priorityCount('P2')} valueStyle={{ color: '#1677ff' }} />
+          </Card>
+        </Col>
+        <Col flex="auto">
+          <Card size="small">
+            <Statistic title="分组数" value={stats ? stats.byGroup.length : '-'} />
+          </Card>
+        </Col>
+      </Row>
+
       <Alert
         type="info"
         showIcon
@@ -244,17 +379,17 @@ export default function EvalCasesPage() {
               点击下方分组可直接筛选用例。
             </Typography.Text>
             <Space wrap size={[8, 8]}>
-              {presets.map((p) => (
-                <Tooltip key={p.name} title={p.description}>
+              {groups.map((g) => (
+                <Tooltip key={g} title={presets.find((p) => p.name === g)?.description || '按分组筛选用例'}>
                   <Tag
                     color="blue"
                     style={{ cursor: 'pointer', marginInlineEnd: 0 }}
                     onClick={() => {
-                      setGroup(p.name);
+                      setGroup(g);
                       setPage(1);
                     }}
                   >
-                    {p.name} · {p.caseCount} 条
+                    {g}
                   </Tag>
                 </Tooltip>
               ))}
@@ -267,6 +402,7 @@ export default function EvalCasesPage() {
         loading={loading}
         columns={columns}
         dataSource={records}
+        scroll={{ x: 1400 }}
         pagination={{
           current: page,
           pageSize: size,
@@ -297,6 +433,15 @@ export default function EvalCasesPage() {
               maxCount={1}
             />
           </Form.Item>
+          <Form.Item name="caseCode" label="用例编号">
+            <Input placeholder="如：EC-FUNC-001，留空由系统生成" />
+          </Form.Item>
+          <Form.Item name="category" label="分类">
+            <Select placeholder="选择分类" allowClear options={CATEGORY_OPTIONS} />
+          </Form.Item>
+          <Form.Item name="priority" label="优先级">
+            <Select placeholder="选择优先级" allowClear options={PRIORITY_OPTIONS} />
+          </Form.Item>
           <Form.Item
             name="question"
             label="问题"
@@ -319,6 +464,10 @@ export default function EvalCasesPage() {
           </Form.Item>
         </Form>
       </Modal>
+
+      <CaseImportModal open={importOpen} onClose={() => setImportOpen(false)} onImported={handleImported} />
+
+      <CaseDetailDrawer record={detailRecord} open={detailOpen} onClose={() => setDetailOpen(false)} />
     </Card>
   );
 }

@@ -4,6 +4,7 @@
 """
 
 import json
+import logging
 import socket
 import time
 import urllib.request
@@ -12,9 +13,11 @@ from pathlib import Path
 from fastapi import APIRouter
 
 from app_state import state
-from meter_kb.config import MILVUS_URI, MSSQL, SEARXNG_BASE_URL
+from meter_kb.config import MILVUS_URI, MSSQL, SEARXNG_BASE_URL, TOKEN_METER
 
 router = APIRouter(prefix="/ops", tags=["运维监控"])
+
+logger = logging.getLogger(__name__)
 
 _PROGRESS_PATH = Path(__file__).resolve().parent.parent.parent.parent / "data" / "ingest_progress.json"
 
@@ -82,23 +85,44 @@ def health() -> dict:
     })
     components.append({"name": "AI Service", "status": "up", "latencyMs": 0, "detail": "进程内自检正常"})
 
+    # 入库健康：读取最近一次入库进度，stage=error 时整体降级（不判 unhealthy，避免容器健康检查失败）
+    progress = _read_ingest_progress()
+    ingest_stage = str(progress.get("stage") or "idle")
+    ingest = {
+        "stage": ingest_stage,
+        "running": bool(progress.get("running")),
+        "lastError": (progress.get("message") or None) if ingest_stage == "error" else None,
+    }
+
     down = [c["name"] for c in components if c["status"] == "down"]
     degraded = [c["name"] for c in components if c["status"] == "degraded"]
     overall = "down" if down else ("degraded" if degraded else "healthy")
     alerts = [f"{n} 不可用" for n in down] + [f"{n} 降级运行" for n in degraded]
-    return {"overall": overall, "components": components, "alerts": alerts,
+    issues = list(alerts)
+    if ingest_stage == "error":
+        if overall == "healthy":
+            overall = "degraded"
+        issues.append("最近一次知识入库失败")
+    return {"overall": overall, "components": components, "ingest": ingest,
+            "alerts": alerts, "issues": issues,
             "checkedAt": time.strftime("%Y-%m-%d %H:%M:%S")}
+
+
+def _read_ingest_progress() -> dict:
+    """读入库进度文件；缺失返回 idle 兜底，损坏时返回 unknown（供 /health 与 /ingest/progress 共用）。"""
+    try:
+        if _PROGRESS_PATH.exists():
+            return json.loads(_PROGRESS_PATH.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        return {"stage": "unknown", "running": False, "message": str(exc)}
+    return {"running": False, "stage": "idle", "stageText": "空闲", "files": [],
+            "parsed": 0, "total": 0}
 
 
 @router.get("/ingest/progress")
 def ingest_progress() -> dict:
     """读取入库全链路进度文件（由 knowledge 路由在解析/索引阶段实时写入）。"""
-    try:
-        if _PROGRESS_PATH.exists():
-            return json.loads(_PROGRESS_PATH.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001
-        return {"stage": "unknown", "message": str(exc)}
-    return {"running": False, "stage": "idle", "stageText": "空闲", "files": [], "parsed": 0, "total": 0}
+    return _read_ingest_progress()
 
 
 @router.get("/concurrency")
@@ -161,7 +185,7 @@ def overview() -> dict:
     try:
         from meter_kb.token_meter.store import TokenStore
 
-        store = TokenStore()
+        store = TokenStore(TOKEN_METER["db_path"])
         s1 = store.summary(days=1)
         s7 = store.summary(days=7)
         s30 = store.summary(days=30)
@@ -177,8 +201,8 @@ def overview() -> dict:
             "prompt": int(s30.get("promptTokens") or 0),
             "completion": int(s30.get("completionTokens") or 0),
         }
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001 统计失败降级为 0，不阻断监控页
+        logger.warning("读取 Token 统计失败（降级为 0）：%s: %s", type(exc).__name__, exc)
 
     mcp = state.mcp.status() if state.mcp else {
         "connected": False, "tools": [], "error": "MCP 未初始化"

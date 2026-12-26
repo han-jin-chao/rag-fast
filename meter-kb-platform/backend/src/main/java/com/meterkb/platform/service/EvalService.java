@@ -39,7 +39,7 @@ public class EvalService {
     // 用例管理
     // ------------------------------------------------------------------ //
     public PageResult<Map<String, Object>> pageCases(
-            String group, String keyword, String source, int page, int size) {
+            String group, String keyword, String source, String category, String priority, int page, int size) {
         LoginUser.requireAdmin();
         LambdaQueryWrapper<EvalCase> wrapper = new LambdaQueryWrapper<>();
         if (group != null && !group.isBlank()) {
@@ -50,6 +50,12 @@ public class EvalService {
         }
         if (source != null && !source.isBlank()) {
             wrapper.eq(EvalCase::getSource, source);
+        }
+        if (category != null && !category.isBlank()) {
+            wrapper.eq(EvalCase::getCategory, category);
+        }
+        if (priority != null && !priority.isBlank()) {
+            wrapper.eq(EvalCase::getPriority, priority);
         }
         wrapper.orderByDesc(EvalCase::getCreateTime);
         Page<EvalCase> result = caseMapper.selectPage(new Page<>(page, size), wrapper);
@@ -131,6 +137,91 @@ public class EvalService {
         c.setEnabled(req.enabled == null || req.enabled ? 1 : 0);
         // 来源：默认人工创建；由对话评测轨迹沉淀时为 chat
         c.setSource(req.source == null || req.source.isBlank() ? "manual" : req.source.trim());
+        // 扩展字段：null 安全，空白归一为 null；部分字段给默认值
+        c.setCaseCode(trimToNull(req.caseCode));
+        c.setCategory(trimToNull(req.category));
+        c.setPriority(trimToNull(req.priority));
+        c.setPrecondition(trimToNull(req.precondition));
+        c.setAcceptanceCriteria(trimToNull(req.acceptanceCriteria));
+        String owner = trimToNull(req.owner);
+        c.setOwner(owner == null ? "评测组" : owner);
+        c.setTags(trimToNull(req.tags));
+        c.setDifficulty(trimToNull(req.difficulty));
+        String testType = trimToNull(req.testType);
+        c.setTestType(testType == null ? "评测" : testType);
+        String version = trimToNull(req.version);
+        c.setVersion(version == null ? "1.0" : version);
+        String status = trimToNull(req.status);
+        c.setStatus(status == null ? "active" : status);
+    }
+
+    /** 去空白：null / 空白返回 null，否则返回 trim 后的值 */
+    private String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** 批量导入用例：跳过空问题，逐条落库并收集单条异常 */
+    public Map<String, Object> importCases(List<Requests.EvalCaseSave> cases) {
+        LoginUser.requireAdmin();
+        int total = cases == null ? 0 : cases.size();
+        int imported = 0;
+        int skipped = 0;
+        List<String> errors = new java.util.ArrayList<>();
+        if (cases != null) {
+            for (int i = 0; i < cases.size(); i++) {
+                Requests.EvalCaseSave req = cases.get(i);
+                if (req == null || req.question == null || req.question.isBlank()) {
+                    skipped++;
+                    continue;
+                }
+                try {
+                    EvalCase c = new EvalCase();
+                    apply(c, req);
+                    caseMapper.insert(c);
+                    imported++;
+                } catch (Exception ex) {
+                    errors.add("第 " + (i + 1) + " 条导入失败：" + ex.getMessage());
+                }
+            }
+        }
+        Map<String, Object> result = new HashMap<>();
+        result.put("imported", imported);
+        result.put("skipped", skipped);
+        result.put("errors", errors);
+        result.put("total", total);
+        return result;
+    }
+
+    /** 用例统计：按分组 / 分类 / 优先级 / 状态分组计数，count 降序，空值归入「未分类」 */
+    public Map<String, Object> caseStats() {
+        LoginUser.requireAdmin();
+        List<EvalCase> cases = caseMapper.selectList(new LambdaQueryWrapper<EvalCase>()
+                .select(EvalCase::getGroupName, EvalCase::getCategory, EvalCase::getPriority, EvalCase::getStatus));
+        Map<String, Object> result = new HashMap<>();
+        result.put("total", cases.size());
+        result.put("byGroup", countBy(cases, EvalCase::getGroupName));
+        result.put("byCategory", countBy(cases, EvalCase::getCategory));
+        result.put("byPriority", countBy(cases, EvalCase::getPriority));
+        result.put("byStatus", countBy(cases, EvalCase::getStatus));
+        return result;
+    }
+
+    /** 按给定字段分组计数，count 降序；null / 空白归入「未分类」 */
+    private List<Map<String, Object>> countBy(
+            List<EvalCase> cases, java.util.function.Function<EvalCase, String> getter) {
+        Map<String, Long> counts = cases.stream()
+                .map(getter)
+                .map(v -> v == null || v.isBlank() ? "未分类" : v)
+                .collect(java.util.stream.Collectors.groupingBy(v -> v, java.util.stream.Collectors.counting()));
+        return counts.entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))
+                .map(e -> {
+                    Map<String, Object> m = new HashMap<>();
+                    m.put("name", e.getKey());
+                    m.put("count", e.getValue());
+                    return m;
+                })
+                .toList();
     }
 
     public EvalCase caseNotNull(Long id) {
@@ -150,6 +241,17 @@ public class EvalService {
         vo.put("expectedDocs", c.getExpectedDocs());
         vo.put("enabled", c.getEnabled());
         vo.put("source", c.getSource() == null ? "manual" : c.getSource());
+        vo.put("caseCode", c.getCaseCode());
+        vo.put("category", c.getCategory());
+        vo.put("priority", c.getPriority());
+        vo.put("precondition", c.getPrecondition());
+        vo.put("acceptanceCriteria", c.getAcceptanceCriteria());
+        vo.put("owner", c.getOwner());
+        vo.put("tags", c.getTags());
+        vo.put("difficulty", c.getDifficulty());
+        vo.put("testType", c.getTestType());
+        vo.put("version", c.getVersion());
+        vo.put("status", c.getStatus());
         vo.put("createTime", c.getCreateTime());
         return vo;
     }

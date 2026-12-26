@@ -13,16 +13,40 @@ versionClient.interceptors.request.use((config) => {
   return config;
 });
 
-/** 版本状态：构建中 / 活跃 / 已归档 */
-export type VersionState = 'building' | 'active' | 'retired';
+/** 版本状态：构建中 / 活跃 / 已归档 / 构建失败 */
+export type VersionState = 'building' | 'active' | 'retired' | 'failed';
 
-/** 单个索引版本 */
+/**
+ * 单个索引版本。
+ * 后端 /version/status 返回 snake_case（chunk_count / created_at / activated_at），
+ * 早期前端用 camelCase（chunks / createdAt / activatedAt），此处同时声明以兼容两种字段名。
+ */
 export interface VersionItem {
   version: string;
   status: VersionState;
+  /** 新字段（后端实际返回） */
+  chunk_count?: number | null;
+  created_at?: string | null;
+  activated_at?: string | null;
+  /** 旧字段（保留兼容） */
   chunks?: number | null;
   createdAt?: string | null;
   activatedAt?: string | null;
+}
+
+/** Chunk 数：优先 chunk_count，回退旧字段 chunks */
+export function versionChunkCount(item: VersionItem): number | null {
+  return item.chunk_count ?? item.chunks ?? null;
+}
+
+/** 创建时间：优先 created_at，回退旧字段 createdAt */
+export function versionCreatedAt(item: VersionItem): string | null {
+  return item.created_at ?? item.createdAt ?? null;
+}
+
+/** 激活时间：优先 activated_at，回退旧字段 activatedAt */
+export function versionActivatedAt(item: VersionItem): string | null {
+  return item.activated_at ?? item.activatedAt ?? null;
 }
 
 /** GET /version/status 返回结构 */

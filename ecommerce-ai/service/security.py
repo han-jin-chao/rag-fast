@@ -24,7 +24,12 @@ import warnings
 from fastapi import Header, HTTPException
 
 # 免鉴权白名单（精确匹配，或作为前缀匹配子路径）
+# 注意：_whitelist 使用「精确 == 或前缀 + '/'」匹配，因此 /health 不会误匹配 /healthz；
+# 容器 / K8s 探针常用标准 /health、/healthz、/ready，需一并放行，避免被误判为不可用。
 WHITELIST_PATHS: tuple[str, ...] = (
+    "/health",
+    "/healthz",
+    "/ready",
     "/api/health",
     "/api/metrics",
     "/docs",

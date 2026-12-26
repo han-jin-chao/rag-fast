@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -15,6 +17,8 @@ from meter_kb.retriever import build_retriever, rerank_documents, structured_sou
 from app_state import state
 
 router = APIRouter(prefix="/search", tags=["结构化检索"])
+
+logger = logging.getLogger(__name__)
 
 
 class StructuredSearchRequest(BaseModel):
@@ -29,14 +33,30 @@ def search_structured(req: StructuredSearchRequest):
 
     fast：粗召回不精排；deep：粗召回 + rerank 精排。
     返回 {question, mode, answer, sources}，answer 留空，来源供前端卡片渲染。
-    """
-    cfg = RETRIEVE_MODES[req.mode]
-    retriever = build_retriever(state.index, req.mode)
-    nodes = retriever.retrieve(req.question)
-    if cfg.use_rerank and nodes:
-        nodes = rerank_documents(req.question, nodes, cfg.rerank_top_k)
 
-    sources = structured_sources(nodes, top_k=req.k)
+    上游 embedding / rerank 服务异常（如额度 402）时降级：sources 置空并附带 error /
+    degraded 字段（与正常响应同为对象结构，前端 `res.sources || []` 仍可用），
+    以便区分「真的无结果」与「检索失败」。
+    """
+    try:
+        cfg = RETRIEVE_MODES[req.mode]
+        retriever = build_retriever(state.index, req.mode)
+        nodes = retriever.retrieve(req.question)
+        if cfg.use_rerank and nodes:
+            nodes = rerank_documents(req.question, nodes, cfg.rerank_top_k)
+        sources = structured_sources(nodes, top_k=req.k)
+    except Exception as exc:  # noqa: BLE001 上游异常降级，避免抛成纯文本 500
+        logger.warning(
+            "结构化检索失败（降级返回空来源）：%s: %s", type(exc).__name__, exc
+        )
+        return {
+            "question": req.question,
+            "mode": req.mode,
+            "answer": "",
+            "sources": [],
+            "error": "检索服务暂时不可用，请稍后重试",
+            "degraded": True,
+        }
     return {
         "question": req.question,
         "mode": req.mode,

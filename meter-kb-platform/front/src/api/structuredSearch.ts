@@ -26,6 +26,10 @@ export interface StructuredSearchResponse {
   mode: string;
   answer: string;
   sources: StructuredSource[];
+  /** 检索降级（上游 embedding / 精排不可用）时的错误说明 */
+  error?: string;
+  /** 是否为降级结果：true 表示 sources 为空且不可信 */
+  degraded?: boolean;
 }
 
 /** 结构化检索：返回带来源元数据的命中片段（不做生成） */

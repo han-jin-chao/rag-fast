@@ -370,12 +370,34 @@ public final class FrameCodec {
     public static List<FieldView> fieldViews(Spec spec, String section) {
         List<Field> fields = "response".equalsIgnoreCase(section) ? spec.response : spec.request;
         List<FieldView> views = new ArrayList<>();
+        // 累积前面字段的默认值，供 lengthFrom 推导动态长度（如 data 长度取自 byteCount）
+        Map<String, Object> values = new HashMap<>();
         int pos = 0;
         for (Field f : fields) {
-            int len = isChecksum(f.type) ? checksumLength(f.type)
-                    : Boolean.TRUE.equals(f.toEnd) ? -1
-                    : (f.length == null ? -1 : f.length);
-            if (f.offset != null) {
+            int len;
+            if (isChecksum(f.type)) {
+                len = checksumLength(f.type);
+            } else if (Boolean.TRUE.equals(f.toEnd)) {
+                len = -1;
+            } else if (f.lengthFrom != null && !f.lengthFrom.isBlank()) {
+                Object ref = values.get(f.lengthFrom.trim());
+                if (ref instanceof Number n) {
+                    len = n.intValue();
+                } else if (ref != null) {
+                    try {
+                        len = Integer.parseInt(String.valueOf(ref).trim());
+                    } catch (NumberFormatException e) {
+                        len = 0;
+                    }
+                } else {
+                    len = 0;
+                }
+            } else {
+                len = f.length == null ? -1 : f.length;
+            }
+            // 校验字段与 toEnd 字段必须落在累积位置末尾：历史协议数据里 crc 常写死 offset:0，
+            // 直接采用会让字段视图的偏移整体归零，故这两类字段忽略显式 offset。
+            if (f.offset != null && !isChecksum(f.type) && !Boolean.TRUE.equals(f.toEnd)) {
                 pos = f.offset;
             }
             FieldView v = baseView(f, pos, len);
@@ -383,6 +405,9 @@ public final class FrameCodec {
             views.add(v);
             if (len > 0) {
                 pos += len;
+            }
+            if (f.defaultValue != null) {
+                values.put(f.name, f.defaultValue);
             }
         }
         return views;
@@ -635,7 +660,7 @@ public final class FrameCodec {
         }
     }
 
-    private static int crc16Modbus(byte[] data) {
+    static int crc16Modbus(byte[] data) {
         int crc = 0xFFFF;
         for (byte b : data) {
             crc ^= (b & 0xFF);

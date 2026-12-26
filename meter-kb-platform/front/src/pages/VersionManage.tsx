@@ -25,6 +25,9 @@ import {
   getStatus,
   rebuild,
   rollback,
+  versionActivatedAt,
+  versionChunkCount,
+  versionCreatedAt,
   type RebuildStatus,
   type VersionItem,
   type VersionState,
@@ -36,6 +39,7 @@ const STATUS_META: Record<VersionState, { color: string; label: string }> = {
   building: { color: 'processing', label: '构建中' },
   active: { color: 'success', label: '活跃' },
   retired: { color: 'default', label: '已归档' },
+  failed: { color: 'error', label: '构建失败' },
 };
 
 /** 索引版本管理：版本总览 KPI、版本列表、重建/切换/回滚/清理 */
@@ -153,21 +157,21 @@ export default function VersionManagePage() {
     },
     {
       title: 'Chunk 数',
-      dataIndex: 'chunks',
+      key: 'chunks',
       width: 110,
-      render: (value: number | null) => value ?? '—',
+      render: (_, record) => versionChunkCount(record) ?? '—',
     },
     {
       title: '创建时间',
-      dataIndex: 'createdAt',
+      key: 'createdAt',
       width: 190,
-      render: (value: string | null) => value || '—',
+      render: (_, record) => versionCreatedAt(record) || '—',
     },
     {
       title: '激活时间',
-      dataIndex: 'activatedAt',
+      key: 'activatedAt',
       width: 190,
-      render: (value: string | null) => value || '—',
+      render: (_, record) => versionActivatedAt(record) || '—',
     },
     {
       title: '操作',

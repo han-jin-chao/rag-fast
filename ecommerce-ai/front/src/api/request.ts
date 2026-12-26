@@ -37,8 +37,15 @@ request.interceptors.response.use(
     }
     const res = response.data as ApiResponse;
     if (res.code === 401) {
-      clearAuthAndRedirect();
-      return Promise.reject(new Error('登录已过期，请重新登录'));
+      const isLogin = (response.config.url ?? '').includes('/api/auth/login');
+      // 登录失败属于业务错误（后端 HTTP 200 + code 401），把后端文案交给登录页提示，
+      // 不要跳登录页、也不要用「登录已过期」覆盖真实原因。
+      if (!isLogin) {
+        clearAuthAndRedirect();
+      }
+      return Promise.reject(
+        new Error(isLogin ? res.message || '用户名或密码错误' : '登录已过期，请重新登录'),
+      );
     }
     if (res.code !== 0) {
       message.error(res.message || '请求失败');
@@ -48,6 +55,11 @@ request.interceptors.response.use(
     return res.data as never;
   },
   (error) => {
+    // 登录接口的错误文案由登录页统一提示，这里跳过，避免英文原始报错与重复提示
+    const isLoginRequest = (error.config?.url ?? '').includes('/api/auth/login');
+    if (isLoginRequest) {
+      return Promise.reject(error);
+    }
     if (error.response?.status === 401) {
       clearAuthAndRedirect();
     } else {

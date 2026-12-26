@@ -10,11 +10,18 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.multipart.MultipartFile;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * AI 服务客户端：把 HTTP 细节收敛在这里，业务层只拿到普通对象 / SSE 流。
@@ -164,7 +171,9 @@ public class AiClient {
             .block();
     }
 
-    /** 直接检索知识库；scope=content 按内容 / title 按标题 */
+    /** 直接检索知识库；scope=content 按内容 / title 按标题。
+     *  AI 服务降级时会返回空数组并带 X-Degraded 头，这里转为明确的业务错误，
+     *  避免前端把「检索失败」误当成「没有结果」。 */
     public List<Map<String, Object>> search(String query, String mode, String scope) {
         Map<String, Object> body = new HashMap<>();
         body.put("query", query);
@@ -173,8 +182,17 @@ public class AiClient {
         return webClient.post().uri("/search")
             .contentType(MediaType.APPLICATION_JSON)
             .bodyValue(body)
-            .retrieve()
-            .bodyToMono(new ParameterizedTypeReference<List<Map<String, Object>>>() {})
+            .exchangeToMono(response -> {
+                // AI 侧降级标记为 "1"（不是 "true"），这里按非空且非 "0" 判定
+                String degraded = response.headers().asHttpHeaders().getFirst("X-Degraded");
+                boolean isDegraded = degraded != null && !"0".equalsIgnoreCase(degraded.trim());
+                return response
+                    .bodyToMono(new ParameterizedTypeReference<List<Map<String, Object>>>() {})
+                    .defaultIfEmpty(new ArrayList<>())
+                    .flatMap(list -> isDegraded
+                        ? Mono.error(new BusinessException(503, "检索服务暂时不可用，请稍后重试"))
+                        : Mono.just(list));
+            })
             .block(Duration.ofSeconds(60));
     }
 
@@ -405,24 +423,186 @@ public class AiClient {
 
     // ==================== 运行时配置中心（管理员） ====================
 
-    /** 读取当前生效配置 + 前端 schema */
+    /** 敏感配置键（大小写不敏感）：这些键的值返回前端前一律脱敏；持久化文件仍存真实值 */
+    private static final Set<String> SENSITIVE_KEYS = Set.of(
+        "api_key", "apikey", "api_secret", "apisecret", "api_token", "apitoken",
+        "token", "access_token", "refresh_token", "id_token",
+        "password", "passwd", "pwd",
+        "secret", "secret_key", "app_secret", "client_secret");
+
+    /** 读取当前生效配置 + 前端 schema（敏感字段脱敏后返回） */
     @SuppressWarnings("unchecked")
     public Map<String, Object> getConfig() {
-        return withIdentity(webClient.get().uri("/config"))
-            .retrieve()
-            .bodyToMono(Map.class)
-            .block(Duration.ofSeconds(30));
+        return (Map<String, Object>) maskSensitive(readRawConfig());
     }
 
-    /** 部分更新配置（只提交需要修改的段与键），AI 服务写入覆盖文件并热更新 */
+    /**
+     * 部分更新配置（只提交需要修改的段与键）：
+     * <p>1) 前端回传的脱敏值（含 ****）视为「不修改」，剔除后保留原值；
+     * <p>2) changed 由「更新前的持久化配置」与「合并后的配置」深度比较得出，只含真正变化的点号路径；
+     * <p>3) 响应中的敏感字段脱敏后再返回。
+     */
     @SuppressWarnings("unchecked")
     public Map<String, Object> updateConfig(Map<String, Object> patch) {
-        return withIdentity(webClient.put().uri("/config")
+        Map<String, Object> before = readRawConfig();
+        Map<String, Object> cleaned = stripMaskedValues(patch);
+        if (cleaned.isEmpty()) {
+            // 提交的全是脱敏值：无需调用下游，直接按「无变化」返回
+            Map<String, Object> empty = new LinkedHashMap<>();
+            empty.put("saved", List.of());
+            empty.put("changed", List.of());
+            empty.put("config", maskSensitive(before));
+            return empty;
+        }
+        Map<String, Object> raw = withIdentity(webClient.put().uri("/config")
             .contentType(MediaType.APPLICATION_JSON)
-            .bodyValue(patch))
+            .bodyValue(cleaned))
             .retrieve()
             .bodyToMono(Map.class)
             .block(Duration.ofSeconds(30));
+
+        Map<String, Object> resp = raw == null ? new LinkedHashMap<>() : new LinkedHashMap<>(raw);
+        Object afterConfig = resp.get("config");
+        Map<String, Object> after = afterConfig instanceof Map<?, ?> m
+            ? castMap(m) : readRawConfig();
+        resp.put("changed", diffChanged(before, after));
+        return (Map<String, Object>) maskSensitive(resp);
+    }
+
+    /** 读取未脱敏的生效配置（内部使用：用于更新前快照与回填比较） */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> readRawConfig() {
+        Map<String, Object> raw = withIdentity(webClient.get().uri("/config"))
+            .retrieve()
+            .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {})
+            .block(Duration.ofSeconds(30));
+        return raw == null ? new LinkedHashMap<>() : raw;
+    }
+
+    /** 递归剔除前端回传的脱敏值（敏感键且值含 ****），这些键保持原值不被覆盖 */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> stripMaskedValues(Map<String, Object> patch) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (patch == null) {
+            return out;
+        }
+        for (Map.Entry<String, Object> e : patch.entrySet()) {
+            String key = e.getKey();
+            Object value = e.getValue();
+            if (value instanceof Map<?, ?> child) {
+                Map<String, Object> cleanedChild = stripMaskedValues(castMap(child));
+                // 整段都是脱敏值时直接丢弃该段，避免写入空段
+                if (!cleanedChild.isEmpty()) {
+                    out.put(key, cleanedChild);
+                }
+            } else if (isSensitiveKey(key) && isMaskedValue(value)) {
+                // 脱敏值代表「用户没改」，跳过该键
+                continue;
+            } else {
+                out.put(key, value);
+            }
+        }
+        return out;
+    }
+
+    /** 深度比较两份配置，返回值发生变化的点号路径（如 chat.temperature），按字典序排序 */
+    private static List<String> diffChanged(Map<String, Object> before, Map<String, Object> after) {
+        Map<String, Object> flatBefore = new LinkedHashMap<>();
+        Map<String, Object> flatAfter = new LinkedHashMap<>();
+        flattenConfig("", before, flatBefore);
+        flattenConfig("", after, flatAfter);
+        Set<String> keys = new TreeSet<>();
+        keys.addAll(flatBefore.keySet());
+        keys.addAll(flatAfter.keySet());
+        List<String> changed = new ArrayList<>();
+        for (String key : keys) {
+            if (!Objects.equals(flatBefore.get(key), flatAfter.get(key))) {
+                changed.add(key);
+            }
+        }
+        return changed;
+    }
+
+    /** 把配置拍平成「点号路径 → 叶子值」，排除 schema / path 等元数据 */
+    private static void flattenConfig(String prefix, Object node, Map<String, Object> out) {
+        if (!(node instanceof Map<?, ?> map)) {
+            return;
+        }
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            String key = String.valueOf(entry.getKey());
+            if (prefix.isEmpty() && ("schema".equals(key) || "path".equals(key))) {
+                continue;
+            }
+            String path = prefix.isEmpty() ? key : prefix + "." + key;
+            Object value = entry.getValue();
+            if (value instanceof Map<?, ?>) {
+                flattenConfig(path, value, out);
+            } else {
+                out.put(path, value);
+            }
+        }
+    }
+
+    /** 递归脱敏：Map 中命中敏感键的字符串值做掩码，其余结构原样保留 */
+    private static Object maskSensitive(Object node) {
+        if (node instanceof Map<?, ?> map) {
+            Map<String, Object> out = new LinkedHashMap<>(map.size());
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                String key = String.valueOf(e.getKey());
+                Object value = e.getValue();
+                if (isSensitiveKey(key) && value instanceof String s) {
+                    out.put(key, maskSecret(s));
+                } else {
+                    out.put(key, maskSensitive(value));
+                }
+            }
+            return out;
+        }
+        if (node instanceof List<?> list) {
+            List<Object> out = new ArrayList<>(list.size());
+            for (Object item : list) {
+                out.add(maskSensitive(item));
+            }
+            return out;
+        }
+        return node;
+    }
+
+    /** 掩码单个密钥：保留前 3 位 + **** + 末 4 位；长度不足 8 位整体替换为 **** */
+    private static String maskSecret(String value) {
+        if (value == null || value.length() < 8) {
+            return "****";
+        }
+        return value.substring(0, 3) + "****" + value.substring(value.length() - 4);
+    }
+
+    /** 判断键名是否为敏感键（大小写不敏感，兼容 llm.api_key、token.lite_api_key 这类点号/后缀形式） */
+    private static boolean isSensitiveKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        String k = key.trim().toLowerCase(Locale.ROOT);
+        int dot = k.lastIndexOf('.');
+        if (dot >= 0) {
+            k = k.substring(dot + 1);
+        }
+        if (SENSITIVE_KEYS.contains(k)) {
+            return true;
+        }
+        // 前缀/后缀变体：lite_api_key、judge_api_key、openai_api_key、jwt_secret 等
+        return k.endsWith("_api_key") || k.endsWith("api_key")
+            || k.endsWith("_secret") || k.endsWith("_token")
+            || k.endsWith("_password") || k.startsWith("api_key");
+    }
+
+    /** 值是否为前端回传的脱敏占位（含 ****） */
+    private static boolean isMaskedValue(Object value) {
+        return value instanceof String s && s.contains("****");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castMap(Map<?, ?> map) {
+        return (Map<String, Object>) map;
     }
 
     /** 清空覆盖文件，恢复代码默认值 */
@@ -455,13 +635,18 @@ public class AiClient {
             .block(Duration.ofSeconds(15));
     }
 
-    /** 单条协作完整轨迹 */
+    /** 单条协作完整轨迹；记录不存在时抛 404，与其他详情接口风格一致 */
     @SuppressWarnings("unchecked")
     public Map<String, Object> agentRunDetail(String runId) {
-        return withIdentity(webClient.get().uri("/agents/runs/{runId}", runId))
+        Map<String, Object> detail = withIdentity(webClient.get().uri("/agents/runs/{runId}", runId))
             .retrieve()
             .bodyToMono(Map.class)
             .block(Duration.ofSeconds(15));
+        // AI 服务对不存在的 runId 返回 200 + {"error":"not found"}，这里转成业务 404
+        if (detail == null || detail.isEmpty() || detail.containsKey("error")) {
+            throw new BusinessException(404, "运行记录不存在");
+        }
+        return detail;
     }
 
     /** 发起多 Agent 协作任务（SSE），事件为 JSON 字符串 */

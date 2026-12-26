@@ -332,6 +332,10 @@ export default function EvalCenter() {
       { name: 'Precision@K', value: avg.precisionAtK ?? null },
       { name: 'ROUGE-L', value: avg.rougeL ?? null },
       { name: '引用准确率', value: avg.citationAccuracy ?? null },
+      { name: '忠实度', value: avg.faithfulness ?? null },
+      { name: '答案相关性', value: avg.answer_relevancy ?? null },
+      { name: '上下文精确率', value: avg.context_precision ?? null },
+      { name: '答案正确性', value: avg.answer_correctness ?? null },
       { name: '通过率', value: vizData?.summary?.passRate ?? null },
     ];
     const clamp = (v: number | null) => (v == null ? 0 : Math.max(0, Math.min(1, Number(v))));

@@ -179,6 +179,28 @@ export interface Stats {
 export interface EvalCase {
   id: number;
   groupName: string;
+  /** 用例编号 */
+  caseCode?: string;
+  /** 用例分类 */
+  category?: string;
+  /** 优先级 */
+  priority?: 'P0' | 'P1' | 'P2';
+  /** 前置条件 */
+  precondition?: string;
+  /** 验收标准 */
+  acceptanceCriteria?: string;
+  /** 负责人 */
+  owner?: string;
+  /** 标签 */
+  tags?: string;
+  /** 难度 */
+  difficulty?: 'easy' | 'medium' | 'hard';
+  /** 测试类型 */
+  testType?: string;
+  /** 版本 */
+  version?: string;
+  /** 用例状态 */
+  status?: 'active' | 'deprecated';
   question: string;
   expectedAnswer?: string;
   /** 期望召回文档，多个用逗号分隔 */
@@ -188,6 +210,23 @@ export interface EvalCase {
   /** 来源：manual 人工创建 / chat 对话评测轨迹沉淀 */
   source?: 'manual' | 'chat';
   createTime: string;
+}
+
+/** 用例统计（按维度聚合） */
+export interface EvalCaseStats {
+  total: number;
+  byGroup: { name: string; count: number }[];
+  byCategory: { name: string; count: number }[];
+  byPriority: { name: string; count: number }[];
+  byStatus: { name: string; count: number }[];
+}
+
+/** 批量导入结果 */
+export interface EvalCaseImportResult {
+  imported: number;
+  skipped: number;
+  errors: string[];
+  total: number;
 }
 
 /** 评测方案：可复用的一组评测参数 */

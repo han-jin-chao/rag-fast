@@ -224,7 +224,9 @@ public class FileService extends ServiceImpl<FileMapper, KbFile> {
             try {
                 aiClient.deleteDocument(file.getFileName());
             } catch (Exception e) {
-                throw new BusinessException("删除知识库文档失败：" + e.getMessage());
+                // 原始异常（可能含内部服务地址）只记日志，返回给前端用通用文案
+                log.warn("删除知识库文档失败 fileName={}: {}", file.getFileName(), e.toString());
+                throw new BusinessException("删除知识库文档失败，请稍后重试");
             }
         }
         removeById(id);

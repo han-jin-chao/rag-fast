@@ -378,6 +378,82 @@ def get_indexed_file_names() -> set[str]:
         client.close()
 
 
+def _normalize_doc_key(file_name: str) -> str:
+    """规范化文件标识：反斜杠转 `/`，去掉开头 `./` 与 `/`，统一为 POSIX 相对路径。"""
+    key = (file_name or "").strip().replace("\\", "/")
+    key = key.lstrip("/")
+    while key.startswith("./"):
+        key = key[len("./") :]
+    return key.strip()
+
+
+def resolve_doc_file(file_name: str, client=None) -> tuple[str, str]:
+    """把外部传入的文件标识解析为索引中真实存储的 (file_name, rel_path)。
+
+    兼容三种入参写法：
+      1. 完整相对路径（/documents 列表返回的 fileName）：`分类/xxx.md`
+      2. basename：`xxx.md`
+      3. Windows 风格路径：`分类\\xxx.md`
+
+    匹配策略：先精确匹配 rel_path（跨目录同名文件靠它区分）；未命中再按
+    basename 兜底——唯一 rel_path 才命中，跨目录重名抛 ValueError（调用方转 400）。
+    完全无命中抛 FileNotFoundError。返回的 rel_path 可能为空串（旧数据未写该字段）。
+    """
+    key = _normalize_doc_key(file_name)
+    base = key.rsplit("/", 1)[-1]
+    if not key or not base or base in (".", ".."):
+        raise ValueError("文件名不合法，请提供完整路径")
+
+    own_client = client is None
+    query_client = client if client is not None else make_milvus_client()
+    rows: list[dict] = []
+    try:
+        if query_client.has_collection(collection_name=MILVUS_COLLECTION):
+            safe_key = key.replace('"', '\\"')
+            safe_base = base.replace('"', '\\"')
+            # rel_path / file_name 精确键 + basename 兜底，一次查回后本地判唯一
+            rows = (
+                query_client.query(
+                    collection_name=MILVUS_COLLECTION,
+                    filter=(
+                        f'rel_path == "{safe_key}" or '
+                        f'file_name == "{safe_key}" or '
+                        f'file_name == "{safe_base}"'
+                    ),
+                    output_fields=["file_name", "rel_path"],
+                    limit=INDEXED_FILES_QUERY_LIMIT,
+                )
+                or []
+            )
+    finally:
+        if own_client:
+            query_client.close()
+
+    # 1) 精确命中 rel_path（/documents 列表返回的 fileName 即此形态）
+    rel_names = {
+        r["rel_path"]: (r.get("file_name") or "")
+        for r in rows
+        if r.get("rel_path")
+    }
+    if rel_names.get(key):
+        return rel_names[key], key
+
+    # 2) 按 basename 兜底
+    matched = [r for r in rows if (r.get("file_name") or "") == base]
+    if not matched:
+        raise FileNotFoundError(f"索引中不存在该文件：{file_name}")
+    rels = sorted({r["rel_path"] for r in matched if r.get("rel_path")})
+    if len(rels) > 1:
+        raise ValueError(
+            f"文件名不唯一：{base} 命中 {len(rels)} 个文件，请提供完整路径"
+        )
+    if rels:
+        rel = rels[0]
+        return next(r["file_name"] for r in matched if r.get("rel_path") == rel), rel
+    # 旧数据未写 rel_path：按 file_name 命中，无法判重，直接返回
+    return base, ""
+
+
 def add_new_documents(index: VectorStoreIndex, version: str | None = None) -> None:
     """增量入库：只向量化并追加 data/docs 里尚未入库的新文档，不动旧数据。
 
