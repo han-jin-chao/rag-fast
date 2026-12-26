@@ -410,6 +410,12 @@ async def _stream_async(req: AgentRunIn, user_id: str, username: str,
             "createdAt": _now_iso(),
         })
     finally:
+        # 兜底结算：客户端断开时生成器抛 GeneratorExit（BaseException），上面的结算
+        # 不会执行，预扣与在飞计数会永久泄漏 → 后续请求 429。gate.finish 幂等。
+        try:
+            gate.finish(reservation_id, user_id, 0, failed=True)
+        except Exception:  # noqa: BLE001 结算失败不影响连接关闭
+            pass
         set_event_sink(None)
         set_runtime(None)
         if degrade_token is not None:

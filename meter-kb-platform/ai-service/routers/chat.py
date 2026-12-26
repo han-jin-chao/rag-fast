@@ -12,10 +12,12 @@
 """
 
 import json
+import threading
 import uuid
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.concurrency import iterate_in_threadpool
 
 from app_state import state
 from meter_kb.config import MAX_TOOL_CALLS
@@ -40,8 +42,11 @@ def _sse(payload: dict) -> str:
 
 
 def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
-                   degraded: bool = False):
-    """同步生成器：FastAPI 自动放线程池执行，不阻塞事件循环。"""
+                   degraded: bool = False, is_closed=None):
+    """同步生成器：FastAPI 自动放线程池执行，不阻塞事件循环。
+
+    is_closed：客户端断开标记（由异步包装层设置），命中后立即 return 触发 finally 结算。
+    """
     lock = state.thread_lock(req.thread_id)
     if not lock.acquire(blocking=False):
         yield _sse({"type": "error", "message": "当前会话正在回答中，请稍候"})
@@ -92,6 +97,9 @@ def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
             run_id=run_id,
         ):
             for payload in answer_events(req, answer_parts):
+                if is_closed is not None and is_closed():
+                    # 客户端已断开：立即退出，让 finally 释放配额预扣与在飞计数
+                    return
                 if payload.get("type") == "tool":
                     tool_calls += 1
                     if payload.get("valid", True):
@@ -161,9 +169,37 @@ def _stream_answer(req: ChatRequest, reservation_id: str | None = None,
             pass
         yield _sse({"type": "error", "message": str(exc)})
     finally:
+        # 兜底结算：客户端断开时生成器抛 GeneratorExit（BaseException，不是 Exception），
+        # 上面的 except 不会执行，预扣与在飞计数会永久泄漏 → 每用户在飞并发被占满，
+        # 后续请求全部 429。gate.finish 幂等（已结算的返回 duplicate），重复调用安全。
+        try:
+            gate.finish(reservation_id, req.user_id or "anonymous", 0, failed=True)
+        except Exception:  # noqa: BLE001 结算失败不影响连接关闭
+            pass
         if degrade_token is not None:
             reset_degraded(degrade_token)
         lock.release()
+
+
+async def _stream_answer_async(req: ChatRequest, reservation_id: str | None,
+                               degraded: bool):
+    """把同步生成器包成异步生成器，保证客户端断开时能释放配额。
+
+    Starlette 对同步迭代器在客户端断开时不会 close()，同步生成器的 finally 不会执行，
+    预扣与在飞计数会永久泄漏（表现为后续请求 429 并发超限）。异步生成器会被
+    aclose()，这里再 close() 同步生成器并置断开标记，双保险触发其 finally。
+    """
+    closed = threading.Event()
+    gen = _stream_answer(req, reservation_id, degraded, closed.is_set)
+    try:
+        async for chunk in iterate_in_threadpool(gen):
+            yield chunk
+    finally:
+        closed.set()
+        try:
+            gen.close()
+        except Exception:  # noqa: BLE001 生成器正在执行时 close 会抛错，忽略
+            pass
 
 
 @router.post("/chat")
@@ -186,7 +222,7 @@ def chat(req: ChatRequest):
             headers={"Retry-After": str(retry_after)},
         )
     return StreamingResponse(
-        _stream_answer(req, reservation_id, decision.action == "degrade"),
+        _stream_answer_async(req, reservation_id, decision.action == "degrade"),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("langchain_core")
+pytest.importorskip("langchain_core.messages")
 
 from langchain_core.messages import AIMessage, HumanMessage  # noqa: E402
 

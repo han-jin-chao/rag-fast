@@ -117,19 +117,29 @@ class QuotaGate:
         if not self.enabled:
             return _allow("配额未启用"), None
 
+        uid = user_id or "anonymous"
+        # 对账：预扣账本里已无该用户的在飞凭证（TTL 过期 / 进程重启 / 客户端断开
+        # 未结算）时，清零残留的在飞计数，避免并发额度被永久占满导致 429。
+        if self._in_flight.get(uid, 0) > 0:
+            try:
+                if self.ledger.held(uid) == 0:
+                    self._in_flight[uid] = 0
+            except Exception:  # noqa: BLE001 对账失败不阻断准入
+                pass
+
         est = self.estimate(question)
         decision = self.policy.evaluate(
-            user_id=user_id or "anonymous",
+            user_id=uid,
             est_tokens=est,
             model=model or CHAT.get("model", ""),
-            in_flight=self._in_flight.get(user_id or "anonymous", 0),
+            in_flight=self._in_flight.get(uid, 0),
         )
         if decision.action == "reject":
             return decision, None
         reservation = self.ledger.reserve(
-            user_id or "anonymous", est, model=model or CHAT.get("model", ""), scene="llm"
+            uid, est, model=model or CHAT.get("model", ""), scene="llm"
         )
-        self._in_flight[user_id or "anonymous"] = self._in_flight.get(user_id or "anonymous", 0) + 1
+        self._in_flight[uid] = self._in_flight.get(uid, 0) + 1
         return decision, reservation["id"]
 
     # ------------------------------------------------------------------ #

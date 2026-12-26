@@ -75,3 +75,30 @@ def test_finish_release_on_failure():
 
     assert result["status"] == "released"
     assert gate._in_flight["u1"] == 0
+
+
+def test_admit_reconciles_stale_in_flight():
+    """在飞计数残留但账本已无预扣（客户端断开未结算）时，admit 应清零并放行。
+
+    背景：客户端断开时同步生成器的 finally 不执行，预扣与在飞计数会永久泄漏，
+    把 concurrency_per_user 占满，后续请求全部 429。
+    """
+    gate = _make_gate()
+    gate._in_flight["u1"] = gate.policy.concurrency_per_user  # 占满
+
+    decision, reservation_id = gate.admit(user_id="u1", question="测试")
+
+    assert decision.action == "allow"
+    assert reservation_id is not None
+    assert gate._in_flight["u1"] == 1
+
+
+def test_admit_keeps_in_flight_when_ledger_still_holds():
+    """账本仍有该用户的预扣时，不得清零在飞计数（否则并发上限被绕过）。"""
+    gate = _make_gate()
+    gate.ledger.reserve("u1", 100)
+    gate._in_flight["u1"] = 1
+
+    gate.admit(user_id="u1", question="测试")
+
+    assert gate._in_flight["u1"] == 2
