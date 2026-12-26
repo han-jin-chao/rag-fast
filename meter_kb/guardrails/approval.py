@@ -153,6 +153,11 @@ def approve_ticket(ticket_id: str, approver_ctx) -> ApprovalTicket:
     return updated
 
 
+def get_ticket(ticket_id: str) -> ApprovalTicket | None:
+    """读取审批单当前状态（供 MCP 等外部调用方核验，不改变状态）。"""
+    return _latest(ticket_id)
+
+
 def verify_ticket(ticket_id: str, ctx=None) -> bool:
     """核验审批单：存在、已批准且未过期才通过。"""
     if not ticket_id:

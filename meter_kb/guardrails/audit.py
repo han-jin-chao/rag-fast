@@ -24,6 +24,10 @@ def _role(ctx) -> str:
     return str(getattr(ctx, "role", "") or "USER")
 
 
+def _tenant(ctx) -> str:
+    return str(getattr(ctx, "tenant", "") or "")
+
+
 def record_audit(tool_name: str, ctx, decision, latency_ms: int = 0, detail: str = "") -> None:
     """追加一条审计记录；任何异常都被吞掉，不影响主流程。"""
     try:
@@ -31,6 +35,7 @@ def record_audit(tool_name: str, ctx, decision, latency_ms: int = 0, detail: str
             "time": datetime.now().isoformat(timespec="seconds"),
             "actor": _actor(ctx),
             "role": _role(ctx),
+            "tenant": _tenant(ctx),
             "tool": tool_name,
             "allowed": bool(getattr(decision, "allowed", False)),
             "level": str(getattr(decision, "level", "") or ""),

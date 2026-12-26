@@ -11,6 +11,7 @@ from .approval import (
     ApprovalTicket,
     approve_ticket,
     create_ticket,
+    get_ticket,
     hash_args,
     verify_ticket,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "ApprovalTicket",
     "create_ticket",
     "approve_ticket",
+    "get_ticket",
     "verify_ticket",
     "hash_args",
     "record_audit",

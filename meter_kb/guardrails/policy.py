@@ -40,6 +40,12 @@ GUARD_POLICIES: dict[str, dict] = {
         "min_role": "REVIEWER",
         "requires_confirmation": True,
     },
+    # 审计日志含调用方 / 参数指纹，属敏感数据导出：只读但需 REVIEWER+ 且二次确认
+    "export_audit_log": {
+        "level": "dangerous",
+        "min_role": "REVIEWER",
+        "requires_confirmation": True,
+    },
 }
 
 
@@ -50,6 +56,7 @@ class GuardContext:
     actor: str = "system"
     role: str = "USER"
     department: str = ""
+    tenant: str = ""
     is_admin: bool = False
     session_id: str = ""
     client_ip: str = ""
@@ -90,6 +97,7 @@ def coerce_context(obj) -> GuardContext:
             actor=str(obj.get("actor") or "system"),
             role=str(obj.get("role") or "USER").upper(),
             department=str(obj.get("department") or ""),
+            tenant=str(obj.get("tenant") or ""),
             is_admin=bool(obj.get("is_admin")),
             session_id=str(obj.get("session_id") or ""),
             client_ip=str(obj.get("client_ip") or ""),

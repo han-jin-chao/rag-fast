@@ -30,12 +30,29 @@ from pathlib import Path
 # 允许直接 `python meter_kb/mcp_server.py` 运行：把项目根目录加入 import 路径
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from meter_kb import protocol as protocol_rules
 from meter_kb.calc import calc_meter_error as _calc_error
-from meter_kb.config import MCP_ALLOWED_HOSTS, MCP_AUDIT_LOG, MCP_SERVER_NAME
+from meter_kb.config import (
+    MCP_ALLOWED_HOSTS,
+    MCP_AUDIT_LOG,
+    MCP_AUTH_AUDIT_LOG,
+    MCP_AUTH_ENABLED,
+    MCP_SERVER_NAME,
+)
+from meter_kb.mcp_auth import (
+    authorize_tool,
+    build_auth_settings,
+    build_token_verifier,
+    mask_sensitive,
+    principal_from_access_token,
+)
+
+# 是否需要 Bearer 认证：HTTP 传输开启；stdio 为进程内信任（进程归当前用户，无远程暴露）
+_REQUIRE_AUTH = False
 
 # 调用审计：append-only JSONL，字段含 trace 时间戳 / 工具名 / 入参 / 耗时 / 成败
 _audit_path = Path(MCP_AUDIT_LOG)
@@ -83,10 +100,25 @@ def _run_tool(name: str, arguments: dict, fn) -> str:
 mcp = FastMCP(
     MCP_SERVER_NAME,
     instructions=(
-        "电表领域规则工具服务：DL/T 645 / DL/T 698 报文校验、解析、组帧与电表检定误差计算。"
-        "仅提供无状态纯规则能力，供 MCP Client 跨进程调用。"
+        "电表领域规则工具服务：DL/T 645 / DL/T 698 报文校验、解析、组帧、电表检定误差计算"
+        "与审计查询。HTTP 传输强制 Bearer Token 鉴权，工具级权限按角色控制。"
     ),
+    # HTTP 传输启用官方 Bearer 鉴权：无 token / token 无效 → 401，进不到工具层
+    token_verifier=build_token_verifier() if MCP_AUTH_ENABLED else None,
+    auth=build_auth_settings() if MCP_AUTH_ENABLED else None,
 )
+
+
+def _authorize(tool_name: str, args: dict):
+    """工具调用前的鉴权闸门：返回 (decision, 拒绝文案)。通过时文案为空。"""
+    principal = principal_from_access_token(get_access_token()) if _REQUIRE_AUTH else None
+    decision = authorize_tool(tool_name, args, principal, require_auth=_REQUIRE_AUTH)
+    if decision.allowed:
+        return decision, ""
+    text = f"【鉴权拒绝】{decision.reason}"
+    if decision.ticket_id:
+        text += f"（审批单：{decision.ticket_id}，批准后带 _ticket_id 重试）"
+    return decision, text
 
 
 @mcp.tool()
@@ -97,6 +129,9 @@ def check_protocol_frame(frame: str, protocol: str = "DL/T 645") -> str:
         frame: 十六进制报文字符串，可含空格或逗号，如 "68 01 00 00 00 00 00 68 11 04 33 33 34 33 16"。
         protocol: 协议类型，只能是 "DL/T 645" 或 "DL/T 698"。
     """
+    _, denied = _authorize("check_protocol_frame", {"frame": frame, "protocol": protocol})
+    if denied:
+        return denied
     return _run_tool(
         "check_protocol_frame",
         {"frame": frame, "protocol": protocol},
@@ -112,6 +147,9 @@ def parse_protocol_frame(frame: str, protocol: str = "DL/T 645") -> str:
         frame: 十六进制报文字符串，可含空格或逗号。
         protocol: 协议类型，只能是 "DL/T 645" 或 "DL/T 698"。
     """
+    _, denied = _authorize("parse_protocol_frame", {"frame": frame, "protocol": protocol})
+    if denied:
+        return denied
     return _run_tool(
         "parse_protocol_frame",
         {"frame": frame, "protocol": protocol},
@@ -131,6 +169,10 @@ def build_protocol_frame(
         data_hex: 数据域十六进制，如 DI "00000000"，可含空格或逗号。
         protocol: 协议类型，当前仅支持 "DL/T 645"。
     """
+    args = {"address": address, "control": control, "data_hex": data_hex, "protocol": protocol}
+    _, denied = _authorize("build_protocol_frame", args)
+    if denied:
+        return denied
     return _run_tool(
         "build_protocol_frame",
         {"address": address, "control": control, "data_hex": data_hex, "protocol": protocol},
@@ -149,6 +191,14 @@ def calc_meter_error(
         tested_value: 被检表电量 / 示值。
         accuracy_class: 准确度等级，支持 0.2S / 0.5S / 0.2 / 0.5 / 1.0 / 2.0。
     """
+    args = {
+        "standard_value": standard_value,
+        "tested_value": tested_value,
+        "accuracy_class": accuracy_class,
+    }
+    _, denied = _authorize("calc_meter_error", args)
+    if denied:
+        return denied
     return _run_tool(
         "calc_meter_error",
         {
@@ -158,6 +208,46 @@ def calc_meter_error(
         },
         lambda: _calc_error(standard_value, tested_value, accuracy_class),
     )
+
+
+def _read_audit(limit: int, source: str) -> str:
+    """读取最近审计（调用审计 + 鉴权审计），落盘前统一脱敏。"""
+    limit = max(1, min(int(limit or 20), 200))
+    rows: list[dict] = []
+    for path, side in ((Path(MCP_AUDIT_LOG), "call"), (Path(MCP_AUTH_AUDIT_LOG), "auth")):
+        if source not in ("all", side):
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                rows.append({"side": side, **json.loads(line)})
+            except ValueError:
+                continue
+    rows = mask_sensitive(rows[-limit:])
+    return json.dumps(
+        {"count": len(rows), "records": rows}, ensure_ascii=False, indent=2
+    )
+
+
+@mcp.tool()
+def export_audit_log(limit: int = 20, source: str = "all", confirm_ticket: str = "") -> str:
+    """导出最近的调用 / 鉴权审计记录（敏感数据导出，需 REVIEWER 及以上并二次确认）。
+
+    Args:
+        limit: 返回条数，1~200。
+        source: 数据来源，all / call（调用审计）/ auth（鉴权审计）。
+        confirm_ticket: 二次确认审批单号。首次调用会返回审批单，批准后在重试时回传。
+    """
+    args = {"limit": limit, "source": source}
+    if confirm_ticket:
+        args["_ticket_id"] = confirm_ticket
+    _, denied = _authorize("export_audit_log", args)
+    if denied:
+        return denied
+    return _run_tool("export_audit_log", args, lambda: _read_audit(limit, source))
 
 
 def main() -> None:
@@ -171,6 +261,9 @@ def main() -> None:
     parser.add_argument("--host", default="0.0.0.0", help="HTTP 监听地址")
     parser.add_argument("--port", type=int, default=8765, help="HTTP 监听端口")
     args = parser.parse_args()
+
+    global _REQUIRE_AUTH
+    _REQUIRE_AUTH = args.transport in ("http", "streamable-http") and MCP_AUTH_ENABLED
 
     if args.transport in ("http", "streamable-http"):
         mcp.settings.host = args.host

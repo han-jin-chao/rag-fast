@@ -12,6 +12,7 @@
 密钥直接写在文件内（勿外传 / 勿提交到公开仓库）。
 """
 
+import json
 import os
 import sys
 from dataclasses import dataclass
@@ -191,6 +192,54 @@ MCP_ALLOWED_HOSTS = [
     for h in _env("MCP_ALLOWED_HOSTS", "mcp-server:*,127.0.0.1:*,localhost:*,[::1]:*").split(",")
     if h.strip()
 ]
+# ---- MCP 鉴权与权限控制（仅 HTTP 传输生效；stdio 为进程内信任）----
+# 静态令牌表：JSON，key=令牌明文，value=主体信息。生产应改为从 KMS / 配置中心下发，
+# 并用短时效 JWT / OAuth2 client_credentials 替代静态令牌。
+MCP_AUTH_ENABLED = _env("MCP_AUTH_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+MCP_AUTH_TOKENS = _env(
+    "MCP_AUTH_TOKENS",
+    json.dumps(
+        {
+            "dev-token-alice": {
+                "actor": "alice", "tenant": "tenant-a", "role": "USER",
+                "scopes": ["mcp:read", "mcp:write"],
+            },
+            "dev-token-bob": {
+                "actor": "bob", "tenant": "tenant-a", "role": "REVIEWER",
+                "scopes": ["mcp:read", "mcp:write", "mcp:audit"],
+            },
+            "dev-token-admin": {
+                "actor": "admin", "tenant": "tenant-a", "role": "ADMIN",
+                "scopes": ["*"],
+            },
+        },
+        ensure_ascii=False,
+    ),
+)
+# 令牌有效期（秒）：静态令牌表未显式给 expires_at 时使用；0 表示不过期（仅开发环境）
+MCP_AUTH_TOKEN_TTL_SECONDS = int(_env("MCP_AUTH_TOKEN_TTL_SECONDS", "0"))
+# 令牌签发方（AuthSettings.issuer_url，仅用于资源元数据，不做 OIDC 发现）
+MCP_AUTH_ISSUER = _env("MCP_AUTH_ISSUER", "http://mcp-server:8765")
+# 鉴权审计（与调用审计分开：这里记录认证 / 授权 / 注入拦截事件）
+MCP_AUTH_AUDIT_LOG = _env(
+    "MCP_AUTH_AUDIT_LOG",
+    str(Path(__file__).resolve().parent.parent / "data" / "mcp_auth_audit.jsonl"),
+)
+# 提示词注入检测：命中即拒绝（不依赖模型"自觉"）
+MCP_AUTH_INJECTION_GUARD = _env(
+    "MCP_AUTH_INJECTION_GUARD", "true"
+).strip().lower() in ("1", "true", "yes", "on")
+# 敏感字段：审计落盘前脱敏（小写子串匹配）
+MCP_AUTH_SENSITIVE_FIELDS = [
+    f.strip()
+    for f in _env(
+        "MCP_AUTH_SENSITIVE_FIELDS",
+        "token,password,passwd,secret,api_key,apikey,authorization,phone,id_card,email",
+    ).split(",")
+    if f.strip()
+]
+# Client 侧令牌：ai-service 调 MCP Server 时放在 Authorization: Bearer 头里
+MCP_AUTH_TOKEN = _env("MCP_AUTH_TOKEN", "dev-token-alice")
 # 附件注入模型上下文的最大字符数（超出截断，避免撑爆窗口和记忆压缩）
 MAX_ATTACHMENT_CHARS = 20000
 # 投标文件/技术规范书审核：正文与知识库依据片段的最大字符数
@@ -634,7 +683,8 @@ def load_runtime_config(path: str | None = None) -> dict:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
     except Exception as exc:  # noqa: BLE001 损坏配置不能拖垮启动
-        print(f"[配置中心] 覆盖文件解析失败（{exc}），按默认配置运行", flush=True)
+        # 必须走 stderr：stdio MCP 的 stdout 是协议通道，任何日志都会破坏帧解析
+        print(f"[配置中心] 覆盖文件解析失败（{exc}），按默认配置运行", file=sys.stderr, flush=True)
         return {}
 
 
@@ -735,7 +785,7 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
             changed.append("web.out_of_domain_min_score")
 
     if changed:
-        print(f"  [配置中心] 运行时覆盖生效：{', '.join(changed)}", flush=True)
+        print(f"  [配置中心] 运行时覆盖生效：{', '.join(changed)}", file=sys.stderr, flush=True)
     return changed
 
 

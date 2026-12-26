@@ -37,6 +37,7 @@ TOOL_WHITELIST = {
     "web_search",
     "list_skills",
     "load_skill",
+    "export_audit_log",
 }
 _HEX_RE = re.compile(r"^[0-9a-fA-F\s,，]+$")
 
@@ -58,6 +59,15 @@ def _check_params(name: str, args: dict) -> tuple[bool, str]:
             return False, "对比主题不能为空"
         if len(v) > 200:
             return False, "对比主题过长（>200 字）"
+    elif name == "export_audit_log":
+        try:
+            limit = int(a.get("limit") or 20)
+        except (TypeError, ValueError):
+            return False, "limit 必须是整数"
+        if not 1 <= limit <= 200:
+            return False, "limit 超出范围（1~200）"
+        if str(a.get("source") or "all") not in ("all", "call", "auth"):
+            return False, "source 只能是 all / call / auth"
     elif name == "search_fault_cases":
         v = str(a.get("keyword") or "").strip()
         if not v:

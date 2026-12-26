@@ -26,6 +26,7 @@ from .calc import calc_meter_error as _calc_error
 from .config import (
     MCP_ARGS,
     MCP_AUDIT_LOG,
+    MCP_AUTH_TOKEN,
     MCP_CALL_TIMEOUT,
     MCP_COMMAND,
     MCP_CONNECT_TIMEOUT,
@@ -105,7 +106,11 @@ class MCPManager:
         if self.transport == "streamable_http":
             if not MCP_URL:
                 raise RuntimeError("MCP_TRANSPORT=streamable_http 时需要配置 MCP_URL")
-            return {"transport": "streamable_http", "url": MCP_URL}
+            config: dict[str, Any] = {"transport": "streamable_http", "url": MCP_URL}
+            # HTTP 传输带 Bearer Token：服务端 BearerAuthBackend 校验，缺失/无效直接 401
+            if MCP_AUTH_TOKEN:
+                config["headers"] = {"Authorization": f"Bearer {MCP_AUTH_TOKEN}"}
+            return config
         return {
             "transport": "stdio",
             "command": MCP_COMMAND,

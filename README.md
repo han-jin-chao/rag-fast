@@ -37,7 +37,7 @@
 | AI 内核 | Python 3.14 + FastAPI + LlamaIndex（VectorStoreIndex/Rerank） |
 | 记忆 | LangGraph SqliteSaver 工作记忆 + 自研归档/摘要三层记忆 |
 | Agent | LangChain Deep Agents 内核（规划待办 / 文件读写 / Shell / 子代理）+ LangGraph 状态图：调度 / 检索 / 撰写 / 评审 多角色协作 |
-| 工具协议 | FastMCP（stdio / streamable_http 双模式） |
+| 工具协议 | FastMCP（stdio / streamable_http 双模式；HTTP 强制 Bearer Token，工具级角色权限 + 二次确认 + 注入拦截 + 脱敏审计） |
 | 评测 | RAGAS 0.4.x + BLEU/ROUGE/citation + 规则引擎优化建议 |
 | 向量库 | Milvus 2.6（宿主机 `localhost:19530`，collection=`meter_docs`） |
 | 检索/联网 | bge-m3 Embedding、bge-reranker-v2-m3、SearXNG |
@@ -163,6 +163,8 @@ cd meter-kb-platform/front && npm install && npm run dev
 | 上下文怎么压、成本怎么控 | [上下文与成本治理](docs/02-架构与设计/上下文与成本治理.md) |
 | 多人同时访问会不会崩 | [并发与稳定性](docs/02-架构与设计/并发与稳定性.md) |
 | 限流和配额怎么设计 | [限流与配额](docs/02-架构与设计/限流与配额.md) |
+| LangGraph 的 Node/Edge 是什么 | [LangGraph节点与边](docs/02-架构与设计/LangGraph节点与边.md) |
+| MCP 有没有做鉴权和权限控制 | [MCP鉴权与权限控制](docs/02-架构与设计/MCP鉴权与权限控制.md) |
 | 检索参数为什么这么设 | [RAG深度解析与调优](docs/03-RAG与检索/RAG深度解析与调优.md) |
 | 评测集与实测指标 | [评测体系与报告](docs/04-评测与微调/评测体系与报告.md) |
 | 有没有微调过 Agent | [Agent微调落地](docs/04-评测与微调/Agent微调落地.md) |
