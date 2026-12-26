@@ -1,0 +1,77 @@
+{
+  "skill_name": "错误排查",
+  "cases": [
+    {
+      "id": "p1",
+      "type": "positive",
+      "prompt": "这个报错怎么回事",
+      "expect": "trigger"
+    },
+    {
+      "id": "p2",
+      "type": "positive",
+      "prompt": "ai-service 启动失败，日志里报 ModuleNotFoundError，帮我排查一下",
+      "expect": "trigger"
+    },
+    {
+      "id": "p3",
+      "type": "positive",
+      "prompt": "接口 500 了，stack trace 贴给你，帮我看看哪里出问题",
+      "expect": "trigger"
+    },
+    {
+      "id": "p4",
+      "type": "positive",
+      "prompt": "为什么报错？我调用 /rag-guard/verify 一直超时",
+      "expect": "trigger"
+    },
+    {
+      "id": "p5",
+      "type": "positive",
+      "prompt": "这个错怎么回事，Python 报了 KeyError 但我找不到是哪一行",
+      "expect": "trigger"
+    },
+    {
+      "id": "p6",
+      "type": "positive",
+      "prompt": "帮我 debug 一下，后端启动抛了 NullPointerException",
+      "expect": "trigger"
+    },
+    {
+      "id": "p7",
+      "type": "positive",
+      "prompt": "前端页面白屏了，控制台有报错，troubleshoot 一下",
+      "expect": "trigger"
+    },
+    {
+      "id": "n1",
+      "type": "negative",
+      "prompt": "帮我跑一下 ragas 评测，出忠实度和答案相关性指标",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n2",
+      "type": "negative",
+      "prompt": "评审一下这次 git diff 的代码改动",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n3",
+      "type": "negative",
+      "prompt": "给这个函数写个单元测试",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n4",
+      "type": "negative",
+      "prompt": "审计一下配置有没有漂移，哪些字段页面改了不生效",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n5",
+      "type": "negative",
+      "prompt": "点触发入库后搜不到文档，帮我排一下入库链路",
+      "expect": "not_trigger"
+    }
+  ]
+}

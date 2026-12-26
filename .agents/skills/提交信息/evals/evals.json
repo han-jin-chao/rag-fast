@@ -1,0 +1,14 @@
+{
+  "skill_name": "提交信息",
+  "cases": [
+    {"id": "p1", "type": "positive", "prompt": "帮我写个提交信息", "expect": "trigger"},
+    {"id": "p2", "type": "positive", "prompt": "生成一下这次的 commit message", "expect": "trigger"},
+    {"id": "p3", "type": "positive", "prompt": "帮我提交代码", "expect": "trigger"},
+    {"id": "p4", "type": "positive", "prompt": "写提交信息，只要 message 不用提交", "expect": "trigger"},
+    {"id": "p5", "type": "positive", "prompt": "这次改动怎么提交，给我个 conventional commit", "expect": "trigger"},
+    {"id": "p6", "type": "positive", "prompt": "提交一下，type 用 fix，scope 是 config", "expect": "trigger"},
+    {"id": "n1", "type": "negative", "prompt": "提交前帮我跑一遍自检门禁", "expect": "not_trigger"},
+    {"id": "n2", "type": "negative", "prompt": "评审一下这次改动有没有 bug", "expect": "not_trigger"},
+    {"id": "n3", "type": "negative", "prompt": "帮我写个单元测试", "expect": "not_trigger"}
+  ]
+}

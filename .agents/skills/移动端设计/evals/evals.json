@@ -1,0 +1,15 @@
+{
+  "skill_name": "移动端设计",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "帮我设计一个记账 App 的界面", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "想做一个 iOS 的待办应用，帮我规划一下屏幕和设计系统", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "Android 电商 App 首页、商品详情页怎么布局", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "帮我给这个健身 App 建立一套设计系统：色板、字体、间距、组件", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "移动端 UI 设计，社交 App 的屏幕流转怎么规划", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "设计一个 iOS/Android 双平台的音乐播放器 App 界面", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我用 React Native 实现这个列表组件的性能优化", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "评审一下当前工作区的 diff 有没有 bug", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "这个 React Web 组件的渲染性能怎么优化", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "帮我写个单元测试覆盖这个函数", "expect": "not_trigger" }
+  ]
+}

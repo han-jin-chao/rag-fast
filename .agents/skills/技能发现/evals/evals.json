@@ -1,0 +1,65 @@
+{
+  "skill_name": "技能发现",
+  "cases": [
+    {
+      "id": "p1",
+      "type": "positive",
+      "prompt": "帮我找个做 PDF 处理的技能",
+      "expect": "trigger"
+    },
+    {
+      "id": "p2",
+      "type": "positive",
+      "prompt": "有没有做 Excel 报表的技能，帮我装一下",
+      "expect": "trigger"
+    },
+    {
+      "id": "p3",
+      "type": "positive",
+      "prompt": "search skill：找个能画流程图的",
+      "expect": "trigger"
+    },
+    {
+      "id": "p4",
+      "type": "positive",
+      "prompt": "install skill：装一个调用飞书文档的技能",
+      "expect": "trigger"
+    },
+    {
+      "id": "p5",
+      "type": "positive",
+      "prompt": "技能市场里有没有做数据库迁移的？先别装，列候选给我看",
+      "expect": "trigger"
+    },
+    {
+      "id": "p6",
+      "type": "positive",
+      "prompt": "推荐几个做代码生成类技能的，我要对比一下来源",
+      "expect": "trigger"
+    },
+    {
+      "id": "n1",
+      "type": "negative",
+      "prompt": "帮我新建一个技能，用来审查代码安全",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n2",
+      "type": "negative",
+      "prompt": "评审一下这个技能的 SKILL.md 写得怎么样",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n3",
+      "type": "negative",
+      "prompt": "统计一下各技能最近的使用率，出个报告",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n4",
+      "type": "negative",
+      "prompt": "给 check_meter_status 函数补一个单元测试",
+      "expect": "not_trigger"
+    }
+  ]
+}

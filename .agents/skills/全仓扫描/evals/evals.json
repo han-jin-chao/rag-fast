@@ -1,0 +1,15 @@
+{
+  "skill_name": "全仓扫描",
+  "cases": [
+    {"id": "p1", "type": "positive", "prompt": "全仓扫描一下", "expect": "trigger"},
+    {"id": "p2", "type": "positive", "prompt": "帮我做一下影响面分析，这次改动波及哪些模块", "expect": "trigger"},
+    {"id": "p3", "type": "positive", "prompt": "A 项目和 B 项目对照一下，看看两边结构差异", "expect": "trigger"},
+    {"id": "p4", "type": "positive", "prompt": "跨目录批量排查一下所有引用了 config.py 的地方", "expect": "trigger"},
+    {"id": "p5", "type": "positive", "prompt": "并行分析一下这个仓库，读很多文件那种", "expect": "trigger"},
+    {"id": "p6", "type": "positive", "prompt": "扫描整个仓库，给我一个多模块方案", "expect": "trigger"},
+    {"id": "n1", "type": "negative", "prompt": "帮我改一下这个文件里的一个小 bug", "expect": "not_trigger"},
+    {"id": "n2", "type": "negative", "prompt": "跑一下 RAG 评测回归", "expect": "not_trigger"},
+    {"id": "n3", "type": "negative", "prompt": "提交前帮我跑一遍门禁自检", "expect": "not_trigger"},
+    {"id": "n4", "type": "negative", "prompt": "核对一下 README 里的文档数字对不对", "expect": "not_trigger"}
+  ]
+}

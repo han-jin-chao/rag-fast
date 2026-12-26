@@ -1,0 +1,65 @@
+{
+  "skill_name": "单元测试",
+  "cases": [
+    {
+      "id": "p1",
+      "type": "positive",
+      "prompt": "给这个函数写个单测",
+      "expect": "trigger"
+    },
+    {
+      "id": "p2",
+      "type": "positive",
+      "prompt": "给 meter_kb/tools.py 里的 check_meter_status 补一下单元测试",
+      "expect": "trigger"
+    },
+    {
+      "id": "p3",
+      "type": "positive",
+      "prompt": "测试没覆盖到归一化函数的分支，帮我补一下边界用例",
+      "expect": "trigger"
+    },
+    {
+      "id": "p4",
+      "type": "positive",
+      "prompt": "跑测试，看看 pytest 覆盖率缺在哪",
+      "expect": "trigger"
+    },
+    {
+      "id": "p5",
+      "type": "positive",
+      "prompt": "test coverage 有点低，给 guardrails 模块生成测试用例",
+      "expect": "trigger"
+    },
+    {
+      "id": "p6",
+      "type": "positive",
+      "prompt": "帮我写单测，目标函数是 _parse_frame，注意边界和异常路径",
+      "expect": "trigger"
+    },
+    {
+      "id": "n1",
+      "type": "negative",
+      "prompt": "帮我跑一下 ragas 评测，出忠实度和答案相关性指标",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n2",
+      "type": "negative",
+      "prompt": "准备 commit 了，跑一下提交前自检门禁",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n3",
+      "type": "negative",
+      "prompt": "评审一下这次 git diff 的代码改动",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n4",
+      "type": "negative",
+      "prompt": "对 ai-service 做一次并发压测基线",
+      "expect": "not_trigger"
+    }
+  ]
+}

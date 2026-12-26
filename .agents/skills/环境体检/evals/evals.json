@@ -1,0 +1,18 @@
+{
+  "skill_name": "环境体检",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "帮我把环境起起来", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "环境自检一下，看看服务都起来了没", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "docker compose up 之后服务起不来，帮我看下", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "连不上数据库，是不是 SA 密码不对", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "镜像一直拉不动，帮我处理下", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "换机器了帮我搞下环境", "expect": "trigger" },
+    { "id": "p7", "type": "positive", "prompt": "新机器环境怎么搭，启动顺序帮我理一下", "expect": "trigger" },
+    { "id": "p8", "type": "positive", "prompt": "端口被占了帮我处理下", "expect": "trigger" },
+    { "id": "p9", "type": "positive", "prompt": "容器卡在 Container Creating 不动了", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我改一下这个后端的接口逻辑", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "跑一遍 RAG 评测，对比一下基线", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "提交前帮我跑一遍自检门禁", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "这个接口报 500 了，帮我排查一下报错原因", "expect": "not_trigger" }
+  ]
+}

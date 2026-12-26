@@ -1,0 +1,17 @@
+{
+  "skill_name": "拷问我",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "拷问我一下这个方案", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "grill me：挑战我的方案设计", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "压力测试一下我的技术选型", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "面试我，看看这个设计有没有漏洞", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "拷问方案：我要把检索链路改成混合召回", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "挑战我的方案，压力档位 hard", "expect": "trigger" },
+    { "id": "p7", "type": "positive", "prompt": "拷问一下这个决策，看看假设站不站得住", "expect": "trigger" },
+    { "id": "p8", "type": "positive", "prompt": "拷问这个设计，重点压边界条件", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我出个方案：把评测流水线拆成可并行模块", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "评审一下这次 git 改动有没有 bug", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "读一下这份代码库文档，拷问里面的设计（文档拷问）", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "跑一下 pytest 看看有没有失败", "expect": "not_trigger" }
+  ]
+}

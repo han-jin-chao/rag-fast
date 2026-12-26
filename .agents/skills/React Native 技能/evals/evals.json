@@ -1,0 +1,15 @@
+{
+  "skill_name": "React Native 技能",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "React Native 列表卡顿怎么优化", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "Expo 应用启动慢，帮我看看性能问题", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "FlatList 优化成 FlashList 要注意什么", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "RN 里这个动画掉帧，帮我分析一下", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "帮我检查这个 React Native 组件的 memoization 粒度", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "React Native 原生模块怎么封装，有没有最佳实践", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我写个单元测试覆盖这个函数", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "评审一下当前工作区的 diff 有没有 bug", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "帮我设计这个移动端 App 的视觉风格和配色", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "React Web 项目里这个组件怎么优化渲染性能", "expect": "not_trigger" }
+  ]
+}

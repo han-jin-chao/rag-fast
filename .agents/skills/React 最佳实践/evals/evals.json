@@ -1,0 +1,18 @@
+{
+  "skill_name": "React 最佳实践",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "帮我按 React 最佳实践评审这个组件", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "这个 Next.js 页面加载太慢，帮我做下性能优化", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "review 一下这个 React 组件的渲染性能，看看有没有多余的 useMemo", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "帮我优化一下 bundle 体积，做代码分割", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "react best practices 检查一下这个数据获取逻辑", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "这个服务端组件用对了吗？帮我看看 Next.js 的 RSC 用法", "expect": "trigger" },
+    { "id": "p7", "type": "positive", "prompt": "重构这个 React 组件，按最佳实践改一下", "expect": "trigger" },
+    { "id": "p8", "type": "positive", "prompt": "帮我看看这个 React 组件的可访问性（a11y）有没有问题", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我写个单元测试覆盖这个函数", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "生成一个 commit message", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "做一次安全专项审计，扫描越权和明文密钥", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "这个 Python 脚本报错了，帮我排查一下", "expect": "not_trigger" },
+    { "id": "n5", "type": "negative", "prompt": "React Native 移动端这个页面怎么布局", "expect": "not_trigger" }
+  ]
+}

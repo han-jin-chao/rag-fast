@@ -1,0 +1,16 @@
+{
+  "skill_name": "代码解释",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "解释一下这段代码", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "这段代码什么意思？", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "帮我逐行解释 meter_kb/agent.py 第 10-30 行", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "梳理一下这个接口的调用链和数据流", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "代码讲解：这段 FastAPI 路由逻辑是什么", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "看不懂这段 Spring Boot 代码，讲讲为什么这么写", "expect": "trigger" },
+    { "id": "p7", "type": "positive", "prompt": "explain code：这个 React 组件的数据流", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我 review 一下这次改动有没有问题", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "这个接口报 500 了，排查一下", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "把这段代码重构一下，提取成函数", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "跑一遍提交前自检门禁", "expect": "not_trigger" }
+  ]
+}

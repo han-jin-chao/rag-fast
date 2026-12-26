@@ -1,0 +1,59 @@
+{
+  "skill_name": "React 组合模式",
+  "cases": [
+    {
+      "id": "p1",
+      "type": "positive",
+      "prompt": "这个组件布尔 prop 太多了，帮我重构",
+      "expect": "trigger"
+    },
+    {
+      "id": "p2",
+      "type": "positive",
+      "prompt": "帮我用复合组件（compound components）重写这个 Select",
+      "expect": "trigger"
+    },
+    {
+      "id": "p3",
+      "type": "positive",
+      "prompt": "设计一个组件库的公共 API，怎么做组合边界比较好",
+      "expect": "trigger"
+    },
+    {
+      "id": "p4",
+      "type": "positive",
+      "prompt": "这个组件状态提升应该放到哪一层？",
+      "expect": "trigger"
+    },
+    {
+      "id": "p5",
+      "type": "positive",
+      "prompt": "帮我评审一下这个组件的 API 设计，布尔开关是不是太多了",
+      "expect": "trigger"
+    },
+    {
+      "id": "p6",
+      "type": "positive",
+      "prompt": "用 children 组合和显式变体替代这一堆 boolean props",
+      "expect": "trigger"
+    },
+    {
+      "id": "n1",
+      "type": "negative",
+      "prompt": "这个组件渲染太慢了，帮我看看性能问题",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n2",
+      "type": "negative",
+      "prompt": "帮我评审一下这次改动的代码质量",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n3",
+      "type": "negative",
+      "prompt": "这个 React Native 组件怎么用？",
+      "expect": "not_trigger"
+    }
+  ]
+}

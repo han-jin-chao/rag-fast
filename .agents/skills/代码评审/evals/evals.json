@@ -1,0 +1,15 @@
+{
+  "skill_name": "代码评审",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "帮我 review 一下这次改动", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "代码评审一下当前工作区的 diff", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "提 PR 前帮我检查一下这些改动", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "评审一下这个分支相对 main 的改动", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "帮我看看这段代码有没有 bug（指定文件）", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "code review 一下 staged 的改动", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我写个单元测试覆盖这个函数", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "生成一个 commit message", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "做一次安全专项审计，扫描越权和明文密钥", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "分析这次改动会影响哪些模块（全仓影响面）", "expect": "not_trigger" }
+  ]
+}

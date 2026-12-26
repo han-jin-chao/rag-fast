@@ -1,0 +1,15 @@
+{
+  "skill_name": "文档拷问",
+  "cases": [
+    {"id": "p1", "type": "positive", "prompt": "用文档拷问帮我评审这个架构", "expect": "trigger"},
+    {"id": "p2", "type": "positive", "prompt": "grill with docs：把这个模块的领域模型访谈清楚", "expect": "trigger"},
+    {"id": "p3", "type": "positive", "prompt": "带文档拷问，先检测一下代码里的术语冲突", "expect": "trigger"},
+    {"id": "p4", "type": "positive", "prompt": "帮我做一次架构评审，把硬决策写成 ADR", "expect": "trigger"},
+    {"id": "p5", "type": "positive", "prompt": "这块业务术语不一致，帮我做领域建模并沉淀术语表 GLOSSARY", "expect": "trigger"},
+    {"id": "p6", "type": "positive", "prompt": "设计评审：访谈到共识为止，把决策记录下来", "expect": "trigger"},
+    {"id": "n1", "type": "negative", "prompt": "帮我出个方案，对比一下两种实现", "expect": "not_trigger"},
+    {"id": "n2", "type": "negative", "prompt": "评审一下这次 git 改动有没有 bug", "expect": "not_trigger"},
+    {"id": "n3", "type": "negative", "prompt": "跑一下 pytest 看看有没有失败", "expect": "not_trigger"},
+    {"id": "n4", "type": "negative", "prompt": "全仓扫一遍，看看改这里会影响哪些模块", "expect": "not_trigger"}
+  ]
+}

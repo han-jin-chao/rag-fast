@@ -1,0 +1,20 @@
+{
+  "skill_name": "入库排障",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "入库卡住了帮我排查", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "触发入库后进度一直停在解析，帮我看看", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "刚入库的文档搜不到，是不是没进向量库", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "中文内容入库之后变乱码了，怎么排查", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "报 409 已有入库任务在执行，怎么办", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "Milvus 连不上，入库一直超时", "expect": "trigger" },
+    { "id": "p7", "type": "positive", "prompt": "版本切换之后检索为空，帮我查一下", "expect": "trigger" },
+    { "id": "p8", "type": "positive", "prompt": "怀疑同一个文件重复入库了，帮我看看有没有重复", "expect": "trigger" },
+    { "id": "p9", "type": "positive", "prompt": "向量库和磁盘上的文档对不上，帮我求个差集", "expect": "trigger" },
+    { "id": "p10", "type": "positive", "prompt": "大 PDF 入库卡住了，进度不动", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "README 里的测试数字对不上，帮我回填一下", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "帮我生成一份技能清单", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "帮我把 data/docs 里的文件删几个", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "这个接口报 500 了，帮我排查一下报错原因", "expect": "not_trigger" },
+    { "id": "n5", "type": "negative", "prompt": "docker compose up 之后服务起不来，帮我看下", "expect": "not_trigger" }
+  ]
+}

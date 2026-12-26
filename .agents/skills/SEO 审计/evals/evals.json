@@ -1,0 +1,15 @@
+{
+  "skill_name": "SEO 审计",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "帮我审计一下这个网站的 SEO", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "seo audit 一下 example.com", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "检查一下我们站点的搜索优化情况，收录为什么这么少", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "审计一下这个页面的 Core Web Vitals 和结构化数据", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "帮我看下 sitemap 和 robots.txt 配置对不对", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "网站的 hreflang 和 schema 有没有问题", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我做一下安全审查，看看有没有越权", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "帮我 review 一下这次改动的代码质量", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "帮我跑一下这个接口的性能压测", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "提交前帮我跑一遍门禁自检", "expect": "not_trigger" }
+  ]
+}

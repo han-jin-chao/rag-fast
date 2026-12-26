@@ -1,0 +1,65 @@
+{
+  "skill_name": "媒体素材",
+  "cases": [
+    {
+      "id": "p1",
+      "type": "positive",
+      "prompt": "帮我找一段背景音乐",
+      "expect": "trigger"
+    },
+    {
+      "id": "p2",
+      "type": "positive",
+      "prompt": "给这段视频配个男声配音，字幕一起做了",
+      "expect": "trigger"
+    },
+    {
+      "id": "p3",
+      "type": "positive",
+      "prompt": "生成一个科技风的 logo 和配套图标",
+      "expect": "trigger"
+    },
+    {
+      "id": "p4",
+      "type": "positive",
+      "prompt": "这段素材需要做抠像和调色，帮我处理一下",
+      "expect": "trigger"
+    },
+    {
+      "id": "p5",
+      "type": "positive",
+      "prompt": "媒体素材库里有合适的音效吗，找几个转场音效",
+      "expect": "trigger"
+    },
+    {
+      "id": "p6",
+      "type": "positive",
+      "prompt": "给视频加一段中文简体字幕，再配点人声",
+      "expect": "trigger"
+    },
+    {
+      "id": "n1",
+      "type": "negative",
+      "prompt": "用 HyperFrames 把这段视频渲染输出成 mp4",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n2",
+      "type": "negative",
+      "prompt": "用 Remotion 写一个视频合成组件",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n3",
+      "type": "negative",
+      "prompt": "评审一下这次 git diff 的代码改动",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n4",
+      "type": "negative",
+      "prompt": "帮我跑一下 ragas 评测，出忠实度和答案相关性指标",
+      "expect": "not_trigger"
+    }
+  ]
+}

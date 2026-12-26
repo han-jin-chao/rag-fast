@@ -1,0 +1,14 @@
+{
+  "skill_name": "HyperFrames 注册表",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "找个 hyperframes 视频模板", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "hyperframes registry 里有什么开场动画预设", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "帮我从模板库找一个竖屏视频模板", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "推荐几个可商用的样式包", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "检索注册表，看看有没有 1080p 的片头模板", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "我想复用一个 hyperframes 模板，有哪些可选", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我用 HyperFrames 创作一个视频项目", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "用 hyperframes render 导出 MP4", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "帮我写一段 React 组件", "expect": "not_trigger" }
+  ]
+}

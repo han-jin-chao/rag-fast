@@ -1,0 +1,65 @@
+{
+  "skill_name": "评测执行",
+  "cases": [
+    {
+      "id": "p1",
+      "type": "positive",
+      "prompt": "帮我跑一下评测",
+      "expect": "trigger"
+    },
+    {
+      "id": "p2",
+      "type": "positive",
+      "prompt": "回归一下，跑一下评测",
+      "expect": "trigger"
+    },
+    {
+      "id": "p3",
+      "type": "positive",
+      "prompt": "出个评测报告",
+      "expect": "trigger"
+    },
+    {
+      "id": "p4",
+      "type": "positive",
+      "prompt": "质量门禁过一下，recallAtK 下限 0.9",
+      "expect": "trigger"
+    },
+    {
+      "id": "p5",
+      "type": "positive",
+      "prompt": "对比一下基线，出评测报告",
+      "expect": "trigger"
+    },
+    {
+      "id": "p6",
+      "type": "positive",
+      "prompt": "跑一下评测，看看评测数字",
+      "expect": "trigger"
+    },
+    {
+      "id": "n1",
+      "type": "negative",
+      "prompt": "给 check_meter_status 补一个单元测试",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n2",
+      "type": "negative",
+      "prompt": "准备 commit 了，跑一下提交前自检门禁",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n3",
+      "type": "negative",
+      "prompt": "对 ai-service 做一次并发压测基线",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n4",
+      "type": "negative",
+      "prompt": "帮我新建一份黄金评测数据集",
+      "expect": "not_trigger"
+    }
+  ]
+}

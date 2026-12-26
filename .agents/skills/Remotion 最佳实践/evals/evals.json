@@ -1,0 +1,18 @@
+{
+  "skill_name": "Remotion 最佳实践",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "用 Remotion 做个动画视频", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "帮我评审这个 Remotion Composition 的配置，看看 fps 和 durationInFrames 对不对", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "这个 Sequence 的时间轴对不上，帮我按 Remotion 最佳实践看看", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "用 spring 做动画，不要硬编码帧数，帮我改一下这段视频代码", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "Remotion 渲染出来的视频首帧缺字，帮我排查素材和字体加载", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "程序化视频用 React 怎么写，帮我搭个 Composition", "expect": "trigger" },
+    { "id": "p7", "type": "positive", "prompt": "remotion render 渲染太慢了，帮我优化一下渲染性能", "expect": "trigger" },
+    { "id": "p8", "type": "positive", "prompt": "这个动画视频里 useCurrentFrame 放哪儿合适？", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我把这个 HTML 页面转成视频（HyperFrames）", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "帮我按 React 最佳实践评审这个组件的渲染性能", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "做一次通用代码评审，看看这次改动有没有 bug", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "帮我写个单元测试覆盖这个函数", "expect": "not_trigger" },
+    { "id": "n5", "type": "negative", "prompt": "生成一个 commit message", "expect": "not_trigger" }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "skill_name": "方案规划",
+  "cases": [
+    {"id": "p1", "type": "positive", "prompt": "帮我出个方案", "expect": "trigger"},
+    {"id": "p2", "type": "positive", "prompt": "这个改造该怎么做？给个实施方案", "expect": "trigger"},
+    {"id": "p3", "type": "positive", "prompt": "技术方案对比一下：用 Redis 还是本地缓存", "expect": "trigger"},
+    {"id": "p4", "type": "positive", "prompt": "plan：把评测流水线拆成可并行的模块", "expect": "trigger"},
+    {"id": "p5", "type": "positive", "prompt": "帮我规划一下入库失败的排查路径", "expect": "trigger"},
+    {"id": "p6", "type": "positive", "prompt": "方案设计：新增一个前端页面该怎么接", "expect": "trigger"},
+    {"id": "p7", "type": "positive", "prompt": "做个方案，要带取舍理由和验证方式", "expect": "trigger"},
+    {"id": "p8", "type": "positive", "prompt": "跨模块改造前想先看看有哪些可选方案", "expect": "trigger"},
+    {"id": "n1", "type": "negative", "prompt": "评审一下这次 git 改动有没有 bug", "expect": "not_trigger"},
+    {"id": "n2", "type": "negative", "prompt": "全仓扫一遍，看看改这里会影响哪些模块", "expect": "not_trigger"},
+    {"id": "n3", "type": "negative", "prompt": "把 config.py 第 42 行的默认值改一下", "expect": "not_trigger"},
+    {"id": "n4", "type": "negative", "prompt": "跑一下 pytest 看看有没有失败", "expect": "not_trigger"}
+  ]
+}

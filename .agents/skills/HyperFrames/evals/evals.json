@@ -1,0 +1,65 @@
+{
+  "skill_name": "HyperFrames",
+  "cases": [
+    {
+      "id": "p1",
+      "type": "positive",
+      "prompt": "用 HyperFrames 做个产品视频",
+      "expect": "trigger"
+    },
+    {
+      "id": "p2",
+      "type": "positive",
+      "prompt": "把这个落地页 HTML 转成 MP4 视频，竖屏 1080x1920，时长 15 秒",
+      "expect": "trigger"
+    },
+    {
+      "id": "p3",
+      "type": "positive",
+      "prompt": "hyperframes 视频创作：写一个 composition HTML，用 data-* 声明时序",
+      "expect": "trigger"
+    },
+    {
+      "id": "p4",
+      "type": "positive",
+      "prompt": "帮我做个 30 秒的产品宣传视频，先预览再渲染 MP4",
+      "expect": "trigger"
+    },
+    {
+      "id": "p5",
+      "type": "positive",
+      "prompt": "视频生成一下，目标是把这段介绍做成竖版短视频",
+      "expect": "trigger"
+    },
+    {
+      "id": "p6",
+      "type": "positive",
+      "prompt": "渲染视频：把 composition 导出成 1080x1920 的 MP4",
+      "expect": "trigger"
+    },
+    {
+      "id": "n1",
+      "type": "negative",
+      "prompt": "用 Remotion 写一个 React 组件做视频，按 Remotion 最佳实践来",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n2",
+      "type": "negative",
+      "prompt": "HyperFrames 命令行的参数怎么配，帮我看看 CLI 用法",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n3",
+      "type": "negative",
+      "prompt": "帮我找一些视频素材和背景音乐",
+      "expect": "not_trigger"
+    },
+    {
+      "id": "n4",
+      "type": "negative",
+      "prompt": "评审一下这次 git diff 的代码改动",
+      "expect": "not_trigger"
+    }
+  ]
+}

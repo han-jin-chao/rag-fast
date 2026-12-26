@@ -1,0 +1,15 @@
+{
+  "skill_name": "Reddit 自动化",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "帮我在 Reddit 上找潜在客户", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "reddit 找客户，看看有没有人需要我们的工具", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "帮我起草一条 reddit 回复，先帮忙再提产品", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "reddit 营销：在 r/SaaS 找可帮的帖子并写回复", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "reddit 发帖前帮我找真正需要这个产品的人", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "reddit 回复草稿，诚实披露身份，别 spam", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我在微博上找客户做推广", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "帮我 review 一下这次改动的代码质量", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "帮我在小红书上写个种草笔记", "expect": "not_trigger" },
+    { "id": "n4", "type": "negative", "prompt": "提交前帮我跑一遍门禁自检", "expect": "not_trigger" }
+  ]
+}

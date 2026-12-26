@@ -1,0 +1,15 @@
+{
+  "skill_name": "提交前自检",
+  "cases": [
+    {"id": "p1", "type": "positive", "prompt": "提交前帮我跑一下自检", "expect": "trigger"},
+    {"id": "p2", "type": "positive", "prompt": "准备 commit 前跑一遍门禁", "expect": "trigger"},
+    {"id": "p3", "type": "positive", "prompt": "这次改动能不能提交，帮我跑下门禁", "expect": "trigger"},
+    {"id": "p4", "type": "positive", "prompt": "提交前检查一下，untracked 文件也要算进去", "expect": "trigger"},
+    {"id": "p5", "type": "positive", "prompt": "pre-commit check 跑一下，只看 py 就行", "expect": "trigger"},
+    {"id": "p6", "type": "positive", "prompt": "改动过不过门禁？跑一遍 ruff 和 pytest", "expect": "trigger"},
+    {"id": "n1", "type": "negative", "prompt": "帮我写个提交信息", "expect": "not_trigger"},
+    {"id": "n2", "type": "negative", "prompt": "跑一下 RAG 评测回归", "expect": "not_trigger"},
+    {"id": "n3", "type": "negative", "prompt": "全仓扫描一下这次改动的影响面", "expect": "not_trigger"},
+    {"id": "n4", "type": "negative", "prompt": "帮我写个单元测试", "expect": "not_trigger"}
+  ]
+}

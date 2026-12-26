@@ -1,0 +1,14 @@
+{
+  "skill_name": "HyperFrames 命令行",
+  "cases": [
+    { "id": "p1", "type": "positive", "prompt": "用 hyperframes render 导出 MP4", "expect": "trigger" },
+    { "id": "p2", "type": "positive", "prompt": "帮我渲染视频，导出成 MP4", "expect": "trigger" },
+    { "id": "p3", "type": "positive", "prompt": "hyperframes preview 起一下预览服务", "expect": "trigger" },
+    { "id": "p4", "type": "positive", "prompt": "先跑一下 hyperframes lint 校验项目", "expect": "trigger" },
+    { "id": "p5", "type": "positive", "prompt": "hyperframes doctor 诊断下渲染环境", "expect": "trigger" },
+    { "id": "p6", "type": "positive", "prompt": "视频渲染用 delivery 质量导出最终版", "expect": "trigger" },
+    { "id": "n1", "type": "negative", "prompt": "帮我用 HyperFrames 创作一个视频项目", "expect": "not_trigger" },
+    { "id": "n2", "type": "negative", "prompt": "用 Remotion 写一个视频组件", "expect": "not_trigger" },
+    { "id": "n3", "type": "negative", "prompt": "帮我写一段 React 组件", "expect": "not_trigger" }
+  ]
+}
