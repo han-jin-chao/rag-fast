@@ -11,7 +11,7 @@
 import json
 from pathlib import Path
 
-from langchain_core.messages import HumanMessage, RemoveMessage
+from langchain_core.messages import HumanMessage
 
 from ..config import COMPACT_EVERY, KEEP_RECENT, MEMORY_DIR
 from ..llm import make_lite_llm
@@ -114,11 +114,22 @@ class MemoryStore:
             new_summary = _summary_llm.invoke(
                 _SUMMARY_PROMPT.format(old=old_summary or "（无）", recent=recent_text)
             ).content.strip()
-        # RemoveMessage 删除全部旧消息 + 插入新摘要 + 保留的最近几轮（已验证可整体替换）
-        new_msgs = [RemoveMessage(id=m.id) for m in msgs]
-        new_msgs.append(HumanMessage(content=f"{_SUMMARY_PREFIX}{new_summary}"))
-        new_msgs.extend(keep)
-        agent.update_state(config, {"messages": new_msgs})
+        # 硬重置：删掉旧 checkpoint 链，用「摘要 + 保留的最近几轮」重建。
+        # 不用 RemoveMessage：当 checkpoint 历史与内存消息不一致时，它会引用
+        # 不存在的消息 ID，导致后续任何 aget_state 回放整条会话失败
+        # （ValueError: Attempting to delete a message with an ID that doesn't exist）。
+        thread_id = (config.get("configurable") or {}).get("thread_id", "")
+        fresh = {"configurable": {"thread_id": thread_id}}
+        new_msgs = [HumanMessage(content=f"{_SUMMARY_PREFIX}{new_summary}")] + list(keep)
+        try:
+            if thread_id:
+                agent.checkpointer.delete_thread(thread_id)
+            agent.update_state(fresh, {"messages": new_msgs})
+        except Exception as exc:  # noqa: BLE001 硬重置失败退回追加摘要，绝不写坏 checkpoint
+            print(f"  [记忆整理] 硬重置失败，退回追加摘要：{exc}", flush=True)
+            agent.update_state(
+                config, {"messages": [HumanMessage(content=f"{_SUMMARY_PREFIX}{new_summary}")]}
+            )
         print(
             f"  [记忆整理] {reason}：摘要约 {len(new_summary)} 字，"
             f"保留最近 {len(keep) // 2} 轮",

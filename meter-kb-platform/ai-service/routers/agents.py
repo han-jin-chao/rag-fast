@@ -147,6 +147,11 @@ async def pending_runs(limit: int = 20) -> dict:
         tid = (cfg.get("configurable") or {}).get("thread_id")
         if not tid or tid in seen:
             continue
+        # 只看多 Agent 图自己创建的线程（ma- 前缀）：对话线程的 checkpoint 里
+        # 有记忆压缩写的 RemoveMessage，用多 Agent 的 messages reducer 回放会报
+        # "Attempting to delete a message with an ID that doesn't exist"。
+        if not tid.startswith("ma-"):
+            continue
         seen.add(tid)
         try:
             snap = await graph.aget_state({"configurable": {"thread_id": tid}})
