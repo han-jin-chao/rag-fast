@@ -1,0 +1,208 @@
+{
+  "id": "intent_golden_v1",
+  "name": "电表知识库意图分类评测集 v1",
+  "version": "1.0",
+  "description": "覆盖 7 类意图（故障排查/协议解析/误差计算/选型推荐/技能执行/知识问答/域外闲聊）的 24 条评测用例，含易混边界对（RS485 连不上=故障而非协议、DL/T 645 帧格式=协议、DTZ1352 Imax=知识而非选型、居民选多大电流=选型、0.5S 误差限=误差、导出检定记录=技能），由 meter_kb.rag_guard.intent_taxonomy.classify 逐条判定 expected_intent。",
+  "fields": {
+    "id": "用例编号",
+    "question": "用户问题原文",
+    "expected_intent": "期望意图 key（INTENT_KEYS 之一）",
+    "group": "分组（对应意图）",
+    "difficulty": "难度（easy/medium/hard）",
+    "note": "标注说明（含易混边界理由）"
+  },
+  "cases": [
+    {
+      "id": "i01",
+      "question": "电表显示 Err-08 是什么故障，怎么处理？",
+      "expected_intent": "FAULT_DIAGNOSIS",
+      "group": "故障排查",
+      "difficulty": "easy",
+      "note": "精确错误码 Err-08 直接命中故障排查（0.9）"
+    },
+    {
+      "id": "i02",
+      "question": "RS485 连不上怎么办",
+      "expected_intent": "FAULT_DIAGNOSIS",
+      "group": "故障排查",
+      "difficulty": "hard",
+      "note": "易混对：涉及通信但是设备故障现象，判故障排查而非协议解析"
+    },
+    {
+      "id": "i03",
+      "question": "电表跳闸了黑屏不亮怎么处理",
+      "expected_intent": "FAULT_DIAGNOSIS",
+      "group": "故障排查",
+      "difficulty": "easy",
+      "note": "多个故障现象词叠加"
+    },
+    {
+      "id": "i04",
+      "question": "电表不计量了，是不是烧坏了",
+      "expected_intent": "FAULT_DIAGNOSIS",
+      "group": "故障排查",
+      "difficulty": "medium",
+      "note": "不计量/烧坏为故障现象"
+    },
+    {
+      "id": "i05",
+      "question": "DL/T 645 帧格式",
+      "expected_intent": "PROTOCOL_PARSE",
+      "group": "协议解析",
+      "difficulty": "easy",
+      "note": "易混对：规约号 + 帧格式 → 协议解析"
+    },
+    {
+      "id": "i06",
+      "question": "DL/T 645 的读数据报文控制码怎么构造",
+      "expected_intent": "PROTOCOL_PARSE",
+      "group": "协议解析",
+      "difficulty": "medium",
+      "note": "报文 + 控制码，属报文构造"
+    },
+    {
+      "id": "i07",
+      "question": "MODBUS 规约的数据标识怎么解析",
+      "expected_intent": "PROTOCOL_PARSE",
+      "group": "协议解析",
+      "difficulty": "medium",
+      "note": "MODBUS + 规约 + 数据标识"
+    },
+    {
+      "id": "i08",
+      "question": "DL/T 645 校验和 CRC 怎么计算",
+      "expected_intent": "PROTOCOL_PARSE",
+      "group": "协议解析",
+      "difficulty": "hard",
+      "note": "易混对：含『计算』但对象是校验和/CRC，属协议解析而非误差计算"
+    },
+    {
+      "id": "i09",
+      "question": "0.5S 级误差限",
+      "expected_intent": "ERROR_CALC",
+      "group": "误差计算",
+      "difficulty": "easy",
+      "note": "易混对：误差限 → 误差计算"
+    },
+    {
+      "id": "i10",
+      "question": "这只表检定后超差了，相对误差怎么算",
+      "expected_intent": "ERROR_CALC",
+      "group": "误差计算",
+      "difficulty": "easy",
+      "note": "检定 + 超差 + 相对误差"
+    },
+    {
+      "id": "i11",
+      "question": "互感器的倍率和变比怎么换算",
+      "expected_intent": "ERROR_CALC",
+      "group": "误差计算",
+      "difficulty": "medium",
+      "note": "倍率 + 变比属误差/准确度计算范畴"
+    },
+    {
+      "id": "i12",
+      "question": "轻载条件下准确度等级怎么化整",
+      "expected_intent": "ERROR_CALC",
+      "group": "误差计算",
+      "difficulty": "hard",
+      "note": "轻载 + 准确度 + 化整"
+    },
+    {
+      "id": "i13",
+      "question": "居民用户该选多大电流的表",
+      "expected_intent": "MODEL_SELECT",
+      "group": "选型推荐",
+      "difficulty": "easy",
+      "note": "易混对：按需求选电流规格 → 选型推荐"
+    },
+    {
+      "id": "i14",
+      "question": "工厂三相用电，帮我推荐一款合适的电表型号",
+      "expected_intent": "MODEL_SELECT",
+      "group": "选型推荐",
+      "difficulty": "medium",
+      "note": "推荐 + 型号，属选型诉求"
+    },
+    {
+      "id": "i15",
+      "question": "10kV 用户配多大的电流互感器，怎么选型",
+      "expected_intent": "MODEL_SELECT",
+      "group": "选型推荐",
+      "difficulty": "hard",
+      "note": "配多大 + 选型"
+    },
+    {
+      "id": "i16",
+      "question": "帮我导出上月检定记录",
+      "expected_intent": "SKILL_EXEC",
+      "group": "技能执行",
+      "difficulty": "hard",
+      "note": "易混对：含『检定』但核心诉求是导出，判技能执行"
+    },
+    {
+      "id": "i17",
+      "question": "批量生成上月的校准分析报告",
+      "expected_intent": "SKILL_EXEC",
+      "group": "技能执行",
+      "difficulty": "medium",
+      "note": "批量 + 生成报告，属多步技能流程"
+    },
+    {
+      "id": "i18",
+      "question": "这批表要出具检定证书，走一下审核流程",
+      "expected_intent": "SKILL_EXEC",
+      "group": "技能执行",
+      "difficulty": "medium",
+      "note": "出具 + 审核，需权限/审批的技能流程"
+    },
+    {
+      "id": "i19",
+      "question": "DTZ1352 的 Imax 是多少",
+      "expected_intent": "KNOWLEDGE_QA",
+      "group": "知识问答",
+      "difficulty": "hard",
+      "note": "易混对：查某型号参数值，判知识问答而非选型推荐"
+    },
+    {
+      "id": "i20",
+      "question": "什么是智能电表",
+      "expected_intent": "KNOWLEDGE_QA",
+      "group": "知识问答",
+      "difficulty": "easy",
+      "note": "概念定义查询"
+    },
+    {
+      "id": "i21",
+      "question": "RS485 和红外通信有什么区别",
+      "expected_intent": "KNOWLEDGE_QA",
+      "group": "知识问答",
+      "difficulty": "medium",
+      "note": "对比概念，非故障也非协议字段解析"
+    },
+    {
+      "id": "i22",
+      "question": "电表的工作原理是什么",
+      "expected_intent": "KNOWLEDGE_QA",
+      "group": "知识问答",
+      "difficulty": "easy",
+      "note": "原理查询"
+    },
+    {
+      "id": "i23",
+      "question": "今天天气怎么样，适合出门吗",
+      "expected_intent": "OUT_OF_DOMAIN",
+      "group": "域外闲聊",
+      "difficulty": "medium",
+      "note": "域外词天气；虽含『怎么』弱信号但无领域信号"
+    },
+    {
+      "id": "i24",
+      "question": "你是谁，能写诗吗",
+      "expected_intent": "OUT_OF_DOMAIN",
+      "group": "域外闲聊",
+      "difficulty": "easy",
+      "note": "你是谁 + 写诗，纯域外"
+    }
+  ]
+}

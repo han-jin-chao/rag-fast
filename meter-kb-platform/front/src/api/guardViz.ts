@@ -383,6 +383,163 @@ export function parseFile(payload: ParseRequest): Promise<Record<string, unknown
   return guardClient.post<Record<string, unknown>>('/rag-guard/parse', payload).then((r) => r.data);
 }
 
+/* ============================ RAG 质检 · 上下文压缩 ============================ */
+
+/** POST /rag-guard/compress 请求体 */
+export interface CompressRequest {
+  text: string;
+  tool?: string;
+  kind?: string;
+  budget?: number;
+  allowCache?: boolean;
+  allowSubagent?: boolean;
+  [key: string]: unknown;
+}
+
+/** 上下文压缩结果 */
+export interface CompressResult {
+  level?: string;
+  original_chars?: number;
+  compressed_chars?: number;
+  ratio?: number;
+  cache_id?: string | null;
+  notes?: string[];
+  text?: string;
+  [key: string]: unknown;
+}
+
+/** POST /rag-guard/compress-context 请求体 */
+export interface CompressContextRequest {
+  retrieval?: string;
+  tool?: string;
+  history?: string;
+  totalBudget?: number;
+  [key: string]: unknown;
+}
+
+/** 整体装配压缩结果 */
+export interface CompressContextResult {
+  budget?: number;
+  texts?: Record<string, string>;
+  stats?: Record<string, unknown>;
+  total_chars?: number;
+  within_budget?: boolean;
+  [key: string]: unknown;
+}
+
+/** 上下文压缩：单段文本 */
+export function compressText(payload: CompressRequest): Promise<CompressResult> {
+  return guardClient.post<CompressResult>('/rag-guard/compress', payload).then((r) => r.data);
+}
+
+/** 上下文压缩：整体装配 */
+export function compressContext(payload: CompressContextRequest): Promise<CompressContextResult> {
+  return guardClient.post<CompressContextResult>('/rag-guard/compress-context', payload).then((r) => r.data);
+}
+
+/* ============================ RAG 质检 · 查询改写 ============================ */
+
+/** POST /rag-guard/rewrite 请求体 */
+export interface RewriteRequest {
+  question: string;
+  paths?: string[];
+  [key: string]: unknown;
+}
+
+/** 单路改写结果 */
+export interface RewriteVariant {
+  path?: string;
+  query?: string;
+  [key: string]: unknown;
+}
+
+/** 查询改写结果 */
+export interface RewriteResult {
+  original?: string;
+  variants?: RewriteVariant[];
+  changed?: boolean;
+  reason?: string;
+  [key: string]: unknown;
+}
+
+/** POST /rag-guard/rewrite-retrieve 请求体 */
+export interface RewriteRetrieveRequest {
+  question: string;
+  k?: number;
+  topN?: number;
+  paths?: string[];
+  [key: string]: unknown;
+}
+
+/** 多路检索结果（含降级） */
+export interface RewriteRetrieveResult {
+  degraded?: boolean;
+  reason?: string;
+  original?: string;
+  variants?: RewriteVariant[];
+  per_path?: Record<string, unknown>;
+  ranked?: { file_name?: string; score?: number; [key: string]: unknown }[];
+  fusion?: unknown;
+  k?: number;
+  [key: string]: unknown;
+}
+
+/** 查询改写 */
+export function rewriteQuery(payload: RewriteRequest): Promise<RewriteResult> {
+  return guardClient.post<RewriteResult>('/rag-guard/rewrite', payload).then((r) => r.data);
+}
+
+/** 多路改写 + 融合检索 */
+export function rewriteRetrieve(payload: RewriteRetrieveRequest): Promise<RewriteRetrieveResult> {
+  return guardClient.post<RewriteRetrieveResult>('/rag-guard/rewrite-retrieve', payload).then((r) => r.data);
+}
+
+/* ============================ RAG 质检 · 意图体系 V2 ============================ */
+
+/** 单类意图规格 */
+export interface IntentSpec {
+  key?: string;
+  name?: string;
+  definition?: string;
+  triggers?: string[];
+  counter_examples?: string[];
+  action?: string;
+  needs_retrieval?: boolean;
+  priority?: number;
+  [key: string]: unknown;
+}
+
+/** 意图分类表 */
+export interface IntentTaxonomyResult {
+  specs?: IntentSpec[];
+  table?: string;
+  keys?: string[];
+  validation?: { ok?: boolean; issues?: string[]; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+/** 意图 V2 判定结果 */
+export interface IntentV2Result {
+  key?: string;
+  name?: string;
+  confidence?: number;
+  signals?: string[];
+  matched_rules?: string[];
+  source?: string;
+  explain?: string;
+  [key: string]: unknown;
+}
+
+/** 获取意图分类表 */
+export function getIntentTaxonomy(): Promise<IntentTaxonomyResult> {
+  return guardClient.get<IntentTaxonomyResult>('/rag-guard/intent-taxonomy').then((r) => r.data);
+}
+
+/** 意图体系 V2 判定 */
+export function classifyIntentV2(question: string): Promise<IntentV2Result> {
+  return guardClient.post<IntentV2Result>('/rag-guard/intent-v2', { question }).then((r) => r.data);
+}
+
 export default {
   getPolicies,
   checkTool,
@@ -397,4 +554,10 @@ export default {
   verifyAnswer,
   getCorpusReview,
   parseFile,
+  compressText,
+  compressContext,
+  rewriteQuery,
+  rewriteRetrieve,
+  getIntentTaxonomy,
+  classifyIntentV2,
 };

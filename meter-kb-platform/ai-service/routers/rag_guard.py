@@ -128,3 +128,144 @@ def rag_parse(req: ParseReq) -> dict:
     if not path.exists():
         return {"error": f"文件不存在：{req.file}", "path": str(path)}
     return parse_with_layout(str(path))
+
+
+# ============================ 上下文压缩 / 查询改写 / 意图体系 V2 ============================
+# 只做 HTTP 编排，能力实现全部在 meter_kb 对应模块（纯标准库）。
+# 约束：新导入一律放函数内 try/except，模块缺失时返回 503，绝不因缺依赖抛 500。
+
+
+def _unavailable(exc: Exception):
+    """能力模块不可用时的降级响应（503），避免把导入异常暴露成 500。"""
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(
+        status_code=503,
+        content={"degraded": True, "error": f"能力模块不可用：{exc}"},
+    )
+
+
+class CompressReq(BaseModel):
+    text: str = Field(default="", description="待压缩的原始工具输出")
+    tool: str = Field(default="", description="工具名（用于缓存命名）")
+    kind: str | None = Field(default=None, description="html/md/text；缺省自动识别")
+    budget: int | None = Field(default=None, description="字符预算；缺省用单工具预算")
+    allowCache: bool = Field(default=True, description="允许落盘缓存")
+    allowSubagent: bool = Field(default=True, description="允许子 Agent 建议")
+
+
+class CompressContextReq(BaseModel):
+    retrieval: str = Field(default="", description="检索片段")
+    tool: str = Field(default="", description="工具输出")
+    history: str = Field(default="", description="历史对话")
+    totalBudget: int | None = Field(default=None, description="总字符预算；缺省用 CTX_BUDGET_TOTAL")
+
+
+class RewriteReq(BaseModel):
+    question: str = Field(default="", description="待改写的问题")
+    paths: list[str] | None = Field(default=None, description="改写路径子集（缺省用默认路径）")
+
+
+class RewriteRetrieveReq(BaseModel):
+    question: str = Field(default="", description="待改写并多路检索的问题")
+    k: int = Field(default=5, description="每路检索深度")
+    topN: int = Field(default=5, description="融合后返回条数")
+    paths: list[str] | None = Field(default=None, description="改写路径子集（缺省用默认路径）")
+
+
+@router.post("/compress", dependencies=[Depends(require_internal)])
+def rag_compress(req: CompressReq) -> dict:
+    """工具输出分层压缩（L0→L4）：返回层级 / 原始与压缩后字符数 / 压缩比 / 缓存 ID 等。"""
+    try:
+        from meter_kb.context_compressor import compress_tool_output
+    except Exception as exc:  # noqa: BLE001 模块缺失降级 503
+        return _unavailable(exc)
+    result = compress_tool_output(
+        req.text,
+        tool=req.tool,
+        kind=req.kind,
+        budget=req.budget,
+        allow_cache=req.allowCache,
+        allow_subagent=req.allowSubagent,
+    )
+    return result.to_dict()
+
+
+@router.post("/compress-context", dependencies=[Depends(require_internal)])
+def rag_compress_context(req: CompressContextReq) -> dict:
+    """按 retrieval / tool / history 三部分分别压缩整段上下文，给出预算与是否达标。"""
+    try:
+        from meter_kb.context_compressor import compress_context
+    except Exception as exc:  # noqa: BLE001 模块缺失降级 503
+        return _unavailable(exc)
+    return compress_context(
+        {"retrieval": req.retrieval, "tool": req.tool, "history": req.history},
+        total_budget=req.totalBudget,
+    )
+
+
+@router.post("/rewrite")
+def rag_rewrite(req: RewriteReq) -> dict:
+    """查询改写：把口语化 / 多实体问题改写成多路 query 变体。"""
+    try:
+        from meter_kb.query_rewrite import rewrite
+    except Exception as exc:  # noqa: BLE001 模块缺失降级 503
+        return _unavailable(exc)
+    return rewrite(req.question, paths=req.paths)
+
+
+@router.post("/rewrite-retrieve", dependencies=[Depends(require_internal)])
+def rag_rewrite_retrieve(req: RewriteRetrieveReq) -> dict:
+    """多路改写检索 + RRF 融合；索引未就绪或检索异常时降级（degraded=True），不抛 500。"""
+    try:
+        from meter_kb.query_rewrite import retrieve_multi
+    except Exception as exc:  # noqa: BLE001 模块缺失降级 503
+        return _unavailable(exc)
+
+    try:
+        from app_state import state
+
+        if state.index is None:
+            return {"degraded": True, "reason": "索引未就绪（state.index 为 None）"}
+        return retrieve_multi(
+            state.index,
+            req.question,
+            k=req.k,
+            paths=req.paths,
+            top_n=req.topN,
+        )
+    except Exception as exc:  # noqa: BLE001 索引/检索/导入异常都降级，不 500
+        return {"degraded": True, "reason": f"多路检索失败：{exc}"}
+
+
+@router.get("/intent-taxonomy")
+def rag_intent_taxonomy() -> dict:
+    """意图体系 V2 契约：类别定义 / Markdown 分类表 / key 列表 / 互斥性自检结果。"""
+    try:
+        from meter_kb.rag_guard.intent_taxonomy import (
+            INTENT_KEYS,
+            INTENT_SPECS,
+            taxonomy_table,
+            validate_taxonomy,
+        )
+    except Exception as exc:  # noqa: BLE001 模块缺失降级 503
+        return _unavailable(exc)
+    return {
+        "specs": INTENT_SPECS,
+        "table": taxonomy_table(),
+        "keys": INTENT_KEYS,
+        "validation": validate_taxonomy(),
+    }
+
+
+@router.post("/intent-v2")
+def rag_intent_v2(req: IntentReq) -> dict:
+    """意图体系 V2 分类：classify() 结果 + explain() 人读解释。"""
+    try:
+        from meter_kb.rag_guard.intent_taxonomy import classify, explain
+    except Exception as exc:  # noqa: BLE001 模块缺失降级 503
+        return _unavailable(exc)
+    return {
+        "classification": classify(req.question),
+        "explain": explain(req.question),
+    }

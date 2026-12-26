@@ -10,6 +10,7 @@ from meter_kb.config import (
     BID_REVIEW_DOC_CHARS,
     MAX_ATTACHMENT_CHARS,
     OUT_OF_DOMAIN_MIN_SCORE,
+    QUERY_REWRITE,
 )
 from meter_kb.domain import is_meter_domain
 from meter_kb.retriever import build_retriever, rerank_relevance
@@ -52,6 +53,60 @@ def _compose_question(question: str, attachments) -> str:
     if not attach:
         return question
     return question + "\n\n【用户附件内容（仅本轮回答参考，不写入知识库）】\n" + attach
+
+
+def _maybe_rewrite(question: str) -> list[str]:
+    """查询改写（默认关闭）：返回用于检索的候选 query 列表。
+
+    默认（QUERY_REWRITE["enabled"]=False）返回 [question]，与改造前的单次检索完全一致；
+    开启时调用 meter_kb.query_rewrite.rewrite() 取多路变体，原问题置于首位并去重。
+    任何异常都降级为 [question]，绝不影响主流程。
+    注意：变体只用于检索召回，主问题语义仍由调用方用原文处理（不改回答语义）。
+    """
+    q = (question or "").strip()
+    if not q or not QUERY_REWRITE.get("enabled"):
+        return [question]
+    try:
+        from meter_kb.query_rewrite import rewrite
+
+        result = rewrite(q, paths=QUERY_REWRITE.get("paths"))
+    except Exception:  # noqa: BLE001 模块缺失 / 调用失败都降级为单查询
+        return [question]
+    queries = [question]
+    for v in result.get("variants", []) or []:
+        qv = (v.get("query") if isinstance(v, dict) else str(v or "")).strip()
+        if qv and qv not in queries:
+            queries.append(qv)
+    return queries
+
+
+def _retrieve_nodes(question: str):
+    """检索候选 query（受 _maybe_rewrite 控制）。
+
+    默认关闭时等价于改造前的 build_retriever(state.index, "fast").retrieve(question)；
+    开启时对多路候选 query 逐一检索，并按节点去重后合并（保留先命中顺序），扩大召回。
+    """
+    queries = _maybe_rewrite(question)
+    retriever = build_retriever(state.index, "fast")
+    if len(queries) <= 1:
+        return retriever.retrieve(queries[0] if queries else question)
+
+    merged = []
+    seen: set = set()
+    for q in queries:
+        for n in retriever.retrieve(q) or []:
+            node = getattr(n, "node", n)
+            key = (
+                getattr(node, "node_id", None)
+                or getattr(node, "id_", None)
+                or getattr(node, "text", None)
+                or id(n)
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(n)
+    return merged
 
 
 def answer_events(req: ChatRequest, answer_parts: list[str]):
@@ -168,7 +223,7 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
     if domain_out:
         # 域外问题默认走联网检索；仅当知识库内容确实相关时才用知识库直答。
         # 注意：混合检索对任何问题都会返回 top_k 个块，只判断"有没有节点"会被无关内容劫持。
-        nodes = build_retriever(state.index, "fast").retrieve(full_question)
+        nodes = _retrieve_nodes(full_question)
         best = rerank_relevance(full_question, nodes)
         if best is not None and best >= OUT_OF_DOMAIN_MIN_SCORE:
             files = []
@@ -196,7 +251,7 @@ def answer_events(req: ChatRequest, answer_parts: list[str]):
         yield from agent_events(agent_req, "fast", answer_parts, domain_out=True)
         return
     if req.mode == "auto":
-        nodes = build_retriever(state.index, "fast").retrieve(req.question)
+        nodes = _retrieve_nodes(req.question)
         if nodes:
             files = []
             for n in nodes:

@@ -358,6 +358,18 @@ LOOP_GUARD = {
     in ("1", "true", "yes", "on"),
 }
 
+# ============================ 13.6 查询改写（Query Rewriting） ============================
+# 检索前的「查询理解层」：把口语化 / 多实体 / 信息不足的问题改写成多路 query 变体，
+# 用 Reciprocal Rank Fusion 融合多路检索结果，扩大召回。
+# 默认关闭（enabled=false）：路由行为与改造前完全一致；仅在需要时通过环境变量打开。
+# 关键约束：改写变体只用于检索的候选 query，主问题语义仍用原文，避免改变回答语义。
+QUERY_REWRITE = {
+    "enabled": _env("QUERY_REWRITE_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
+    "paths": ["normalize", "expand", "decompose", "synonym"],
+    "top_n": 5,
+}
+
+
 # ============================ 14. 运行时配置中心 ============================
 # 让管理员在页面上调整所有参数（模型 / Token / RAG / Agent），无需改代码或重启容器。
 # 覆盖文件 data/runtime_config.json（./data 已挂载进容器，可写），启动时与修改后即时生效；
