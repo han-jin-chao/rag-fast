@@ -163,7 +163,6 @@ AGENT_RECURSION_LIMIT = int(_env("AGENT_RECURSION_LIMIT", "25"))
 # react = 原 create_agent（轻量 ReAct 式）。默认 deep。
 AGENT_BACKEND = _env("AGENT_BACKEND", "deep").strip().lower()
 
-
 # ============================ 11. MCP（Model Context Protocol） ============================
 # 把电表「规则类工具」（报文校验/解析/组帧、检定误差计算）封装成独立 MCP Server 进程，
 # AI 服务作为 MCP Client 远程调用，实现工具跨进程 / 跨团队复用（其它系统也能接同一 Server）。
@@ -381,6 +380,16 @@ QUERY_REWRITE = {
     "top_n": 5,
 }
 
+# ============================ 13.7 Agent 失败处理 ============================
+# 三层错误处理（①节点级 try-catch ②Supervisor 感知 error 决策 ③全局轮次/成本兜底）。
+# 实现见 meter_kb/multiagent/failure.py 与 multiagent/core.py。
+AGENT_FAILURE = {
+    "max_retries": int(_env("AGENT_MAX_RETRIES", "2")),
+    "max_iterations": int(_env("AGENT_MAX_ITERATIONS", "10")),
+    "cost_limit": float(_env("AGENT_COST_LIMIT", "0.5")),
+    "enabled": _env("AGENT_FAILURE_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"),
+}
+
 
 # ============================ 14. 运行时配置中心 ============================
 # 让管理员在页面上调整所有参数（模型 / Token / RAG / Agent），无需改代码或重启容器。
@@ -507,10 +516,19 @@ CONFIG_SCHEMA: dict[str, dict] = {
              ]},
         ],
     },
+    "agent_failure": {
+        "label": "Agent 失败处理",
+        "fields": [
+            {"key": "enabled", "label": "启用失败处理", "type": "boolean"},
+            {"key": "max_retries", "label": "单节点最大重试", "type": "number", "min": 0, "max": 10},
+            {"key": "max_iterations", "label": "全局最大轮次", "type": "number", "min": 1, "max": 100},
+            {"key": "cost_limit", "label": "成本上限(元,0=不限)", "type": "number", "min": 0, "max": 100, "step": 0.1},
+        ],
+    },
 }
 
 # 允许通过页面修改的顶层段（白名单，防止越权改写无关常量）
-_RUNTIME_SECTIONS = ("chat", "embedding", "rerank", "rag", "parent_child", "token", "ragas", "agent", "web")
+_RUNTIME_SECTIONS = ("chat", "embedding", "rerank", "rag", "parent_child", "token", "ragas", "agent", "agent_failure", "web")
 
 
 def _deep_merge(base: dict, patch: dict) -> None:

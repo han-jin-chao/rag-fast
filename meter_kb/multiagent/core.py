@@ -16,18 +16,172 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import functools
 import json
 import time
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
-from ..config import LOOP_GUARD, LOOP_GUARD_PROFILE, RETRIEVE_MODES
+from ..config import AGENT_FAILURE, LOOP_GUARD, LOOP_GUARD_PROFILE, RETRIEVE_MODES
 from ..llm import make_chat_llm
 from ..loop_guard import LoopGuard, alert, recover_strategy
 from ..retriever import build_retriever, rerank_documents
+
+# --------------------------------------------------------------------------- #
+# 三层错误处理依赖：优先用 failure.py（由另一 agent 实现）；未落盘时用同签名最小占位，
+# 保证 core.py 可独立导入、图可运行。占位语义与契约一致，failure.py 落盘后自动替换。
+# --------------------------------------------------------------------------- #
+try:
+    from .failure import (  # noqa: F401
+        MAX_RETRIES,
+        DEFAULT_MAX_ITERATIONS,
+        DEFAULT_COST_LIMIT,
+        FailureRecord,
+        RetryPolicy,
+        CostTracker,
+        classify_failure,
+        node_guard,
+        build_failure_summary,
+        failure_to_llm_text,
+        decide_failure_action,
+    )
+
+    FAILURE_BACKEND = "failure"
+except ImportError:  # failure.py 尚未落盘：同签名最小占位（语义与 failure.py 对齐）
+    FAILURE_BACKEND = "placeholder"
+    MAX_RETRIES = 2
+    DEFAULT_MAX_ITERATIONS = 10
+    DEFAULT_COST_LIMIT = 0.5
+
+    @dataclass
+    class FailureRecord:  # type: ignore[no-redef]
+        agent: str
+        error_type: str
+        message: str
+        attempt: int
+        at: str
+        recoverable: bool = True
+        action: str = "retry"
+
+        def to_dict(self) -> dict:
+            return {"agent": self.agent, "error_type": self.error_type,
+                    "message": self.message, "attempt": self.attempt, "at": self.at,
+                    "recoverable": self.recoverable, "action": self.action}
+
+    class RetryPolicy:  # type: ignore[no-redef]
+        def __init__(self, max_retries: int = MAX_RETRIES):
+            self.max_retries = int(max_retries)
+            self._attempts: dict[str, int] = {}
+
+        def can_retry(self, agent: str) -> bool:
+            # 已尝试次数 <= max_retries：max_retries=2 即「首次 + 2 次重试」
+            return self.attempts(agent) <= self.max_retries
+
+        def next_attempt(self, agent: str) -> int:
+            n = self._attempts.get(agent, 0) + 1
+            self._attempts[agent] = n
+            return n
+
+        def attempts(self, agent: str) -> int:
+            return self._attempts.get(agent, 0)
+
+        def reset(self, agent: str | None = None) -> None:
+            if agent is None:
+                self._attempts.clear()
+            else:
+                self._attempts.pop(agent, None)
+
+    class CostTracker:  # type: ignore[no-redef]
+        def __init__(self, limit: float = DEFAULT_COST_LIMIT):
+            self.limit = float(limit)
+            self._total = 0.0
+
+        def add(self, amount: float) -> float:
+            self._total += float(amount or 0.0)
+            return self._total
+
+        @property
+        def total(self) -> float:
+            return self._total
+
+        def exceeded(self) -> bool:
+            return self.limit > 0 and self._total >= self.limit
+
+    def classify_failure(exc: Any) -> tuple:  # type: ignore[misc]
+        text = f"{type(exc).__name__} {exc}".lower()
+        if "timeout" in text or "超时" in text:
+            return "timeout", True
+        if "connect" in text or "network" in text or "连接" in text:
+            return "network", True
+        return "unknown", True
+
+    def node_guard(agent_name: str):  # type: ignore[misc]
+        """节点级 try-catch：异常写入 state.errors，图回到 supervisor，不崩整图。"""
+
+        def decorator(func):
+            @functools.wraps(func)
+            async def wrapper(*args, **kwargs):
+                try:
+                    return await func(*args, **kwargs)
+                except Exception as exc:  # noqa: BLE001 单节点失败不得崩整图
+                    state = args[0] if args else kwargs.get("state")
+                    error_type, recoverable = classify_failure(exc)
+                    attempt = 1
+                    if state is not None and state.get("retry_policy") is not None:
+                        attempt = int(state["retry_policy"].next_attempt(agent_name))
+                    record = FailureRecord(
+                        agent=agent_name, error_type=error_type, message=str(exc)[:300],
+                        attempt=attempt, at=time.strftime("%Y-%m-%dT%H:%M:%S"),
+                        recoverable=recoverable,
+                    )
+                    errors = list(state.get("errors") or []) if state is not None else []
+                    errors.append(record.to_dict())
+                    _emit(state, "error", agent_name, f"节点异常：{record.message}")
+                    return {"errors": errors, "next": "supervisor",
+                            "last_error": record.to_dict()}
+
+            return wrapper
+
+        return decorator
+
+    def build_failure_summary(errors: list) -> str:  # type: ignore[misc]
+        if not errors:
+            return "（无失败记录）"
+        return "；".join(
+            f"{e.get('agent')}/{e.get('error_type')}" for e in errors if isinstance(e, dict)
+        )
+
+    def failure_to_llm_text(errors: list) -> str:  # type: ignore[misc]
+        if not errors:
+            return ""
+        return "；".join(
+            f"节点 {e.get('agent')} 第{e.get('attempt')}次失败：{e.get('error_type')}"
+            for e in errors if isinstance(e, dict)
+        )
+
+    def decide_failure_action(record, retry_policy, iterations, max_iterations,
+                              cost_tracker=None) -> dict:  # type: ignore[misc]
+        agent = str(getattr(record, "agent", "") or "")
+        if cost_tracker is not None and getattr(cost_tracker, "exceeded", lambda: False)():
+            return {"action": "terminate", "reason": "累计成本超限",
+                    "next": "finalize", "target_agent": agent}
+        if iterations >= int(max_iterations or DEFAULT_MAX_ITERATIONS):
+            return {"action": "terminate", "reason": "达到最大轮次",
+                    "next": "finalize", "target_agent": agent}
+        if not getattr(record, "recoverable", True):
+            return {"action": "terminate",
+                    "reason": f"不可恢复错误：{getattr(record, 'error_type', '')}",
+                    "next": "finalize", "target_agent": agent}
+        if retry_policy is not None and retry_policy.can_retry(agent):
+            return {"action": "retry",
+                    "reason": f"可恢复错误，第 {getattr(record, 'attempt', 1)} 次尝试",
+                    "next": agent, "target_agent": agent}
+        return {"action": "skip", "reason": "超过最大重试次数，跳过该节点",
+                "next": "write", "target_agent": agent}
 
 AGENT_NAMES = {
     "supervisor": "调度 Agent",
@@ -38,9 +192,9 @@ AGENT_NAMES = {
 
 
 class SupervisorDecision(BaseModel):
-    """调度决策：next ∈ research/write/review/finalize/revise。"""
+    """调度决策：next ∈ research/write/review/finalize/revise/retry/terminate。"""
 
-    next: Literal["research", "write", "review", "revise", "finalize"]
+    next: Literal["research", "write", "review", "revise", "finalize", "retry", "terminate"]
     reason: str = ""
 
 
@@ -71,6 +225,15 @@ class AgentState(TypedDict):
     intent: str  # 任务意图（FAULT_DIAGNOSIS 等），用于选择防护档位
     partial_result: Any  # 部分结果（dict，可序列化），触发 critical 时写入
     partial_object: Any  # PartialResult 实例，供定稿节点渲染 finalize_message
+    # —— 三层错误处理（纯加法）——
+    errors: list  # FailureRecord.to_dict() 列表
+    retry_policy: Any  # RetryPolicy 实例（不进消息流）
+    cost_tracker: Any  # CostTracker 实例
+    max_iterations: int  # 全局最大迭代次数
+    failure_summary: str  # 最近一次失败摘要（给 Supervisor 看）
+    termination_reason: str  # terminate 时写入
+    handled_errors: int  # 已决策过的错误条数（避免同一错误反复决策）
+    degraded: bool  # skip 降级标记：报告须标注「信息有限」
 
 
 # 协作事件出口：路由层用 set_event_sink() 绑定到当次运行的队列，SSE 逐条消费；
@@ -93,6 +256,22 @@ def _emit(state: AgentState, kind: str, agent: str, text: str, **extra) -> None:
     sink = _EVENT_SINK.get()
     if sink is not None:
         sink.append(row)
+
+
+def _track_cost(state: AgentState, prompt_chars: int = 0, completion_chars: int = 0) -> None:
+    """按字符数/3 估算 token 并累加成本到 cost_tracker；取不到就跳过，不崩。"""
+    tracker = state.get("cost_tracker")
+    if tracker is None or not hasattr(tracker, "add"):
+        return
+    try:
+        from ..config import CHAT
+        from ..cost import estimate_cost
+
+        prompt_tokens = max(int(prompt_chars or 0), 0) // 3
+        completion_tokens = max(int(completion_chars or 0), 0) // 3
+        tracker.add(estimate_cost(CHAT["model"], prompt_tokens, completion_tokens))
+    except Exception:  # noqa: BLE001 成本估算失败不影响主流程
+        pass
 
 
 # --------------------------------------------------------------------------- #
@@ -149,6 +328,7 @@ async def researcher_node(state: AgentState) -> dict:
         lines.append(f"[联网·{w.get('url', '')}] {w.get('snippet', '')}")
 
     research = "\n\n".join(lines) if lines else "（未检索到可用证据，将明确说明知识库暂无依据）"
+    _track_cost(state, len(task), len(research))
     _emit(state, "tool", "researcher", f"取证完成：知识库 {len(kb_nodes)} 条 / 联网 {len(web_hits)} 条",
            evidence=len(evidence))
     return {"research": research, "evidence": evidence, "messages": [
@@ -185,7 +365,15 @@ async def writer_node(state: AgentState) -> dict:
     """撰写 Agent：基于证据生成结构化答案草稿。"""
     _emit(state, "agent_start", "writer", "基于证据包生成草稿")
     llm = make_chat_llm()
-    draft = (await llm.ainvoke(_WRITER_PROMPT.format(task=state["task"], research=state["research"]))).content
+    prompt = _WRITER_PROMPT.format(task=state["task"], research=state["research"])
+    if state.get("degraded"):
+        prompt += (
+            "\n\n【重要】本次执行中检索阶段已被跳过（部分失败），证据不完整。"
+            "必须在开头用一行标注「> ⚠️ 信息有限：检索阶段失败，以下结论仅基于已有资料」，"
+            "并在「依据」末尾列出缺失的证据类别，不得用推测填补。"
+        )
+    draft = (await llm.ainvoke(prompt)).content
+    _track_cost(state, len(state["task"]) + len(state["research"]), len(draft))
     _emit(state, "agent_end", "writer", draft[:300], chars=len(draft))
     return {"draft": draft, "messages": [{"role": "assistant", "content": draft}]}
 
@@ -219,10 +407,54 @@ def _message_text(m: Any) -> str:
     return str(getattr(m, "content", ""))
 
 
+def _last_failure_record(errors: list):
+    """从 errors 取最近一条失败记录；dict 形态重建为 FailureRecord 以适配 decide_failure_action。"""
+    if not errors:
+        return None
+    last = errors[-1]
+    if isinstance(last, dict):
+        try:
+            return FailureRecord(**last)
+        except Exception:  # noqa: BLE001 字段不匹配时原样返回
+            return last
+    return last
+
+
 async def supervisor_node(state: AgentState) -> dict:
-    """调度 Agent：首轮决定取证；之后根据评审决定是否返工或定稿。"""
+    """调度 Agent：首轮决定取证；之后根据评审决定是否返工或定稿。
+
+    三层错误处理：全局 max_iterations / cost_limit 兜底 + 感知 error 决策（重试 / 跳过 / 终止）。
+    """
+    iterations = int(state.get("iterations", 0) or 0)
+    max_iterations = int(state.get("max_iterations") or DEFAULT_MAX_ITERATIONS)
+
+    # 全局兜底①：迭代次数超限 → 终止并定稿
+    if iterations >= max_iterations:
+        reason = f"达到最大迭代次数（{max_iterations}）"
+        _emit(state, "terminate", "supervisor", f"全局兜底触发：{reason}，定稿结束")
+        return {"next": "finalize", "iterations": iterations + 1, "termination_reason": reason}
+
+    # 全局兜底②：累计成本超限 → 终止并定稿
+    tracker = state.get("cost_tracker")
+    if tracker is not None and getattr(tracker, "exceeded", lambda: False)():
+        reason = f"累计成本超过上限（{getattr(tracker, 'limit', 0)} 元）"
+        _emit(state, "terminate", "supervisor", f"全局兜底触发：{reason}，定稿结束")
+        return {"next": "finalize", "iterations": iterations + 1, "termination_reason": reason}
+
     llm = make_supervisor()
     history = "\n".join(_message_text(m)[:400] for m in state["messages"][-4:])
+    errors = state.get("errors") or []
+    fail_block = ""
+    if errors:
+        try:
+            fail_text = failure_to_llm_text(errors[-5:])
+        except Exception:  # noqa: BLE001 失败摘要渲染失败不影响调度
+            fail_text = ""
+        fail_block = (
+            "\n\n【失败记录（最近 5 条）】\n"
+            f"{fail_text}\n"
+            "有节点失败时，优先选择重试（最多 2 次）或跳过该阶段用已有信息继续，不要虚构内容。"
+        )
     prompt = (
         "你是多 Agent 团队的调度者。根据当前进展决定下一步动作：\n"
         "- research：还没有证据，需要先取证；\n"
@@ -230,6 +462,7 @@ async def supervisor_node(state: AgentState) -> dict:
         "- revise：评审未通过，需要按意见返工；\n"
         "- finalize：已有通过评审的答案，定稿结束。\n"
         f"任务：{state['task']}\n\n当前进展：\n{history or '（尚未开始）'}"
+        f"{fail_block}"
     )
     decision: SupervisorDecision
     try:
@@ -237,7 +470,7 @@ async def supervisor_node(state: AgentState) -> dict:
     except Exception as exc:  # 节点异常：仍记一次 observe（error=），再抛出保持原行为
         _observe_guard(
             state.get("loop_guard"),
-            int(state.get("iterations", 0)) + 1,
+            iterations + 1,
             tool="supervisor",
             ctx_chars=sum(len(_message_text(m)) for m in state.get("messages", [])[-8:]),
             error=f"{type(exc).__name__}: {exc}",
@@ -246,10 +479,43 @@ async def supervisor_node(state: AgentState) -> dict:
     _emit(state, "dispatch", "supervisor", f"决策 → {decision.next}：{decision.reason}",
            next=decision.next)
 
+    # 感知 error 决策：出现新错误时优先按失败策略处置（重试 / 跳过 / 终止）
+    handled = int(state.get("handled_errors", 0) or 0)
+    if len(errors) > handled:
+        try:
+            summary = build_failure_summary(errors[-5:])
+        except Exception:  # noqa: BLE001
+            summary = ""
+        base = {"iterations": iterations + 1, "handled_errors": len(errors),
+                "failure_summary": summary}
+        outcome = None
+        try:
+            outcome = decide_failure_action(
+                _last_failure_record(errors),
+                state.get("retry_policy"), iterations, max_iterations, tracker,
+            )
+        except Exception:  # noqa: BLE001 决策失败不阻塞主流程
+            outcome = None
+        if outcome:
+            action = str(outcome.get("action") or "")
+            target = outcome.get("target_agent") or outcome.get("next") or "supervisor"
+            if action == "retry":
+                _emit(state, "retry", "supervisor",
+                      f"节点失败，重试 {target}：{outcome.get('reason', '')}")
+                return {**base, "next": target}
+            if action == "skip":
+                _emit(state, "skip", "supervisor",
+                      f"跳过失败阶段，用已有信息继续：{outcome.get('reason', '')}")
+                return {**base, "next": "write", "degraded": True}
+            if action == "terminate":
+                reason = str(outcome.get("reason") or "节点连续失败")
+                _emit(state, "terminate", "supervisor", f"终止并定稿：{reason}")
+                return {**base, "next": "finalize", "termination_reason": reason}
+
     # 死循环防护：每轮调度做一次 observe，命中 critical 时不再派发，直接定稿
     guard = state.get("loop_guard")
     if guard is not None:
-        step_no = int(state.get("iterations", 0)) + 1
+        step_no = iterations + 1
         ctx_chars = sum(len(_message_text(m)) for m in state.get("messages", [])[-8:])
         sig = _observe_guard(
             guard,
@@ -266,7 +532,7 @@ async def supervisor_node(state: AgentState) -> dict:
                       f"死循环防护触发（{sig.kind}），强制定稿：{sig.detail}")
                 patch: dict = {
                     "next": "finalize",
-                    "iterations": int(state.get("iterations", 0)) + 1,
+                    "iterations": iterations + 1,
                     "loop_signal": sig.to_dict(),
                 }
                 # 触发 critical（且非「重置上下文后继续」的场景）时，同步生成「部分结果」
@@ -281,7 +547,17 @@ async def supervisor_node(state: AgentState) -> dict:
                         patch["partial_result"] = partial.to_dict()
                         patch["partial_object"] = partial
                 return patch
-    return {"next": decision.next, "iterations": state.get("iterations", 0) + 1}
+
+    # LLM 直接输出 retry / terminate 时的归一化兜底
+    nxt = decision.next
+    if nxt == "retry":
+        last = errors[-1] if errors and isinstance(errors[-1], dict) else {}
+        target = last.get("node")
+        nxt = target if target in ("research", "write", "review", "revise") else "research"
+    elif nxt == "terminate":
+        return {"next": "finalize", "iterations": iterations + 1,
+                "termination_reason": decision.reason or "调度请求终止"}
+    return {"next": nxt, "iterations": iterations + 1}
 
 
 async def revise_node(state: AgentState) -> dict:
@@ -293,6 +569,7 @@ async def revise_node(state: AgentState) -> dict:
         f"【原草稿】\n{state['draft']}\n\n【评审意见】\n{state['critique']}"
     )
     draft = (await llm.ainvoke(prompt)).content
+    _track_cost(state, len(prompt), len(draft))
     _emit(state, "agent_end", "writer", f"返工完成（{len(draft)} 字）")
     return {"draft": draft, "messages": [{"role": "assistant", "content": draft}]}
 
@@ -310,6 +587,15 @@ async def finalize_node(state: AgentState) -> dict:
         answer = _finalize_text(partial)
         _emit(state, "partial_result", "supervisor", answer,
               partial=state.get("partial_result") or {})
+    reason = (state.get("termination_reason") or "").strip()
+    if reason:
+        answer = f"本次执行因 {reason} 提前终止，以下为已完成部分：\n\n{answer}"
+    # 降级兜底：skip 后即使 writer 没遵守提示词，定稿也必须带「信息有限」标注
+    if state.get("degraded") and "信息有限" not in answer:
+        answer = (
+            "> ⚠️ 信息有限：本次执行中有阶段失败被跳过，以下结论仅基于已有资料，"
+            "缺失部分见「依据」与失败摘要。\n\n" + answer
+        )
     _emit(state, "agent_end", "supervisor", f"定稿完成（{len(answer)} 字）", answer=answer)
     return {"answer": answer, "messages": [{"role": "assistant", "content": answer}]}
 
@@ -320,22 +606,46 @@ def _route_after_supervisor(state: AgentState) -> str:
     if state.get("loop_signal"):
         return "finalize"
     nxt = state.get("next") or "research"
+    # terminate：终止并定稿
+    if nxt == "terminate":
+        return "finalize"
+    # retry：回到失败节点重试（优先 target_agent，缺省回检索）
+    if nxt == "retry":
+        target = state.get("target_agent")
+        return target if target in ("research", "write", "review", "revise") else "research"
     # 还没有草稿时不得进入评审/定稿，否则 finalize 会输出空答案
     if nxt in ("review", "finalize") and not (state.get("draft") or "").strip():
         return "write"
-    if nxt == "revise" and state.get("iterations", 0) >= 3:
+    if nxt == "revise" and state.get("iterations", 0) >= int(
+        state.get("max_iterations") or DEFAULT_MAX_ITERATIONS
+    ):
         return "finalize"
     return nxt if nxt in ("research", "write", "review", "revise", "finalize") else "research"
 
 
+def _route_after_business_node(state: AgentState, default: str) -> str:
+    """业务节点后的路由：节点异常（guard 置 next=supervisor）时回调度，否则走默认下一节点。"""
+    if state.get("next") == "supervisor":
+        return "supervisor"
+    return default
+
+
 def build_graph(index) -> Any:
-    """构建多 Agent 协作状态图（每次请求重建，保证使用最新运行时配置）。"""
+    """构建多 Agent 协作状态图（每次请求重建，保证使用最新运行时配置）。
+
+    research / write / review / revise 四个业务节点用 node_guard 包裹：异常时写入
+    state.errors 并回到 supervisor，不崩整图（finalize 不包，保证必定产出答案）。
+    """
     builder = StateGraph(AgentState)
     builder.add_node("supervisor", supervisor_node)
-    builder.add_node("research", researcher_node)
-    builder.add_node("write", writer_node)
-    builder.add_node("review", reviewer_node)
-    builder.add_node("revise", revise_node)
+    # enabled=false 时不包守卫（保持改造前的抛异常行为），便于排查"容错层是否吞了真实异常"
+    wrap = (lambda name, fn: node_guard(name)(fn)) if AGENT_FAILURE.get(
+        "enabled", True
+    ) else (lambda name, fn: fn)
+    builder.add_node("research", wrap("research", researcher_node))
+    builder.add_node("write", wrap("write", writer_node))
+    builder.add_node("review", wrap("review", reviewer_node))
+    builder.add_node("revise", wrap("revise", revise_node))
     builder.add_node("finalize", finalize_node)
 
     builder.add_edge(START, "supervisor")
@@ -345,14 +655,26 @@ def build_graph(index) -> Any:
         {"research": "research", "write": "write", "review": "review",
          "revise": "revise", "finalize": "finalize"},
     )
-    builder.add_edge("research", "write")
-    builder.add_edge("write", "review")
+    builder.add_conditional_edges(
+        "research",
+        lambda s: _route_after_business_node(s, "write"),
+        {"write": "write", "supervisor": "supervisor"},
+    )
+    builder.add_conditional_edges(
+        "write",
+        lambda s: _route_after_business_node(s, "review"),
+        {"review": "review", "supervisor": "supervisor"},
+    )
     builder.add_conditional_edges(
         "review",
         lambda s: "supervisor",
         {"supervisor": "supervisor"},
     )
-    builder.add_edge("revise", "review")
+    builder.add_conditional_edges(
+        "revise",
+        lambda s: _route_after_business_node(s, "review"),
+        {"review": "review", "supervisor": "supervisor"},
+    )
     # 索引不入图：检索节点从 state["_index"] 读取调用方传入的实例
     return builder.compile()
 
@@ -576,4 +898,13 @@ def new_run_state(task: str, mode: str, thread_id: str, index,
         "intent": intent,
         "partial_result": None,
         "partial_object": None,
+        # —— 三层错误处理（纯加法）——
+        "errors": [],
+        "retry_policy": RetryPolicy(AGENT_FAILURE["max_retries"]),
+        "cost_tracker": CostTracker(AGENT_FAILURE["cost_limit"]),
+        "max_iterations": AGENT_FAILURE["max_iterations"],
+        "handled_errors": 0,
+        "termination_reason": "",
+        "failure_summary": "",
+        "degraded": False,
     }
