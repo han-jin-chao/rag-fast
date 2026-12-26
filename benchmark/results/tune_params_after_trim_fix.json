@@ -1,0 +1,214 @@
+{
+  "generated_at": "20261226T095317Z",
+  "sections": [
+    "compressor",
+    "trim",
+    "quota_rpm",
+    "quota_tpm",
+    "loop_guard"
+  ],
+  "rows": [
+    {
+      "section": "compressor",
+      "param": "budget=0",
+      "budget": 0,
+      "level": "L3_SUMMARY",
+      "chars": 0,
+      "ratio": 0.0,
+      "within_budget": true
+    },
+    {
+      "section": "compressor",
+      "param": "budget=200",
+      "budget": 200,
+      "level": "L2_STRUCTURED",
+      "chars": 52,
+      "ratio": 0.04,
+      "within_budget": true
+    },
+    {
+      "section": "compressor",
+      "param": "budget=500",
+      "budget": 500,
+      "level": "L2_STRUCTURED",
+      "chars": 52,
+      "ratio": 0.04,
+      "within_budget": true
+    },
+    {
+      "section": "compressor",
+      "param": "budget=1000",
+      "budget": 1000,
+      "level": "L2_STRUCTURED",
+      "chars": 539,
+      "ratio": 0.419,
+      "within_budget": true
+    },
+    {
+      "section": "compressor",
+      "param": "budget=2000",
+      "budget": 2000,
+      "level": "L0_RAW",
+      "chars": 1286,
+      "ratio": 1.0,
+      "within_budget": true
+    },
+    {
+      "section": "compressor",
+      "param": "budget=4000",
+      "budget": 4000,
+      "level": "L0_RAW",
+      "chars": 1286,
+      "ratio": 1.0,
+      "within_budget": true
+    },
+    {
+      "section": "trim",
+      "param": "budget=0",
+      "budget": 0,
+      "kept": 0,
+      "dropped": 0,
+      "tokens": 0
+    },
+    {
+      "section": "trim",
+      "param": "budget=50",
+      "budget": 50,
+      "kept": 1,
+      "dropped": 9,
+      "tokens": 50
+    },
+    {
+      "section": "trim",
+      "param": "budget=100",
+      "budget": 100,
+      "kept": 1,
+      "dropped": 9,
+      "tokens": 100
+    },
+    {
+      "section": "trim",
+      "param": "budget=500",
+      "budget": 500,
+      "kept": 1,
+      "dropped": 9,
+      "tokens": 446
+    },
+    {
+      "section": "trim",
+      "param": "budget=1000",
+      "budget": 1000,
+      "kept": 2,
+      "dropped": 8,
+      "tokens": 892
+    },
+    {
+      "section": "trim",
+      "param": "budget=2000",
+      "budget": 2000,
+      "kept": 4,
+      "dropped": 6,
+      "tokens": 1784
+    },
+    {
+      "section": "quota_rpm",
+      "param": "rpm_per_user=1",
+      "limit": 1,
+      "requests": 20,
+      "allowed": 1,
+      "rejected": 19,
+      "pass_rate": 0.05
+    },
+    {
+      "section": "quota_rpm",
+      "param": "rpm_per_user=2",
+      "limit": 2,
+      "requests": 20,
+      "allowed": 2,
+      "rejected": 18,
+      "pass_rate": 0.1
+    },
+    {
+      "section": "quota_rpm",
+      "param": "rpm_per_user=5",
+      "limit": 5,
+      "requests": 20,
+      "allowed": 5,
+      "rejected": 15,
+      "pass_rate": 0.25
+    },
+    {
+      "section": "quota_rpm",
+      "param": "rpm_per_user=10",
+      "limit": 10,
+      "requests": 20,
+      "allowed": 10,
+      "rejected": 10,
+      "pass_rate": 0.5
+    },
+    {
+      "section": "quota_tpm",
+      "param": "tpm_per_user=100",
+      "limit": 100,
+      "requests": 10,
+      "est_tokens": 300,
+      "allowed": 0,
+      "rejected": 10,
+      "pass_rate": 0.0
+    },
+    {
+      "section": "quota_tpm",
+      "param": "tpm_per_user=300",
+      "limit": 300,
+      "requests": 10,
+      "est_tokens": 300,
+      "allowed": 1,
+      "rejected": 9,
+      "pass_rate": 0.1
+    },
+    {
+      "section": "quota_tpm",
+      "param": "tpm_per_user=1000",
+      "limit": 1000,
+      "requests": 10,
+      "est_tokens": 300,
+      "allowed": 3,
+      "rejected": 7,
+      "pass_rate": 0.3
+    },
+    {
+      "section": "quota_tpm",
+      "param": "tpm_per_user=3000",
+      "limit": 3000,
+      "requests": 10,
+      "est_tokens": 300,
+      "allowed": 10,
+      "rejected": 0,
+      "pass_rate": 1.0
+    },
+    {
+      "section": "loop_guard",
+      "param": "max_steps=2",
+      "max_steps": 2,
+      "first_signal_step": 2,
+      "first_signal_kind": "too_many_steps",
+      "should_abort": true
+    },
+    {
+      "section": "loop_guard",
+      "param": "max_steps=4",
+      "max_steps": 4,
+      "first_signal_step": 4,
+      "first_signal_kind": "too_many_steps",
+      "should_abort": true
+    },
+    {
+      "section": "loop_guard",
+      "param": "max_steps=8",
+      "max_steps": 8,
+      "first_signal_step": 8,
+      "first_signal_kind": "too_many_steps",
+      "should_abort": true
+    }
+  ]
+}

@@ -62,8 +62,15 @@ def trim_nodes(nodes: Iterable, budget: int | None = None) -> dict:
             dropped.append(node)
             continue
         if used + cost > budget:
-            # 首条也超限：截断保留，避免空上下文
-            text, cost = trim_text(text, max(budget - used, 64))
+            # 首条也超限：按剩余预算截断；剩余不足 1 token 时丢弃，保证 tokens 不超预算
+            remain = budget - used
+            if remain <= 0:
+                dropped.append(node)
+                continue
+            text, cost = trim_text(text, remain)
+            if cost <= 0:
+                dropped.append(node)
+                continue
             used += cost
             kept.append(node)
             continue

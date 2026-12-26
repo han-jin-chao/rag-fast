@@ -90,3 +90,16 @@ def test_sufficient_budget_keeps_all_in_order():
     assert result["nodes"] == nodes
     assert [n.text for n in result["nodes"]] == ["a" * 30, "b" * 40, "c" * 50]
     assert result["tokens"] == 120
+
+
+def test_first_node_is_truncated_to_budget():
+    """用例 5：首条节点超过预算时必须截断，不得再兜底 64 token。"""
+    result = trim.trim_nodes([_node("a" * 60)], budget=50)
+    assert result["tokens"] <= 50, result
+    assert result["kept"] <= 1
+
+
+def test_tiny_budget_never_exceeds_one_token():
+    """用例 6：budget=1 时同样不能突破预算。"""
+    result = trim.trim_nodes([_node("a" * 60)], budget=1)
+    assert result["tokens"] <= 1, result
