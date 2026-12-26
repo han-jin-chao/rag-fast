@@ -603,6 +603,26 @@ $ python -m pytest tests/ -q
 | 写作节点真的写出"信息有限"报告 | 依赖 LLM 调用 | 外部 LLM 可用时跑 `POST /ai/chat`，检查回答首行 |
 | LangGraph 真实执行下的节点重入 | 本机无 langgraph，测试用替身 | CI 安装依赖后跑图级集成测试 |
 
+### 8.7 容器内验证（真实 langgraph 环境）
+
+重建镜像并重启 `ai-service`（`docker compose build ai-service && docker compose up -d ai-service`）后，在容器内执行：
+
+```text
+$ docker compose exec -T ai-service sh -c "cd /app && python -c '...'"
+
+AGENT_FAILURE = {'max_retries': 2, 'max_iterations': 10, 'cost_limit': 0.5, 'enabled': True}
+actions = ['retry', 'retry', 'skip']
+degraded in state = True
+```
+
+三点结论：
+
+1. 镜像内 `langgraph` 真实存在，`meter_kb.multiagent.core` 能正常导入（本机测试用的是替身，这里是真依赖）；
+2. 配置段合并后只有一个 `AGENT_FAILURE`（此前并行开发出现过两处同名定义，已合并）；
+3. `max_retries=2` 的实测决策序列是 `retry → retry → skip`，与面试口径"最多重试两次"一致。
+
+服务本身健康：`GET http://localhost:8001/health` 返回 `200`。
+
 ---
 
 ## 九、配置与运维
