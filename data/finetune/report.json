@@ -1,0 +1,517 @@
+{
+  "generatedAt": "2026-12-26T16:17:59",
+  "seed": 42,
+  "sources": {
+    "golden": 16,
+    "mcp_audit": 0,
+    "traces": 0,
+    "total": 16,
+    "dropped": 0,
+    "audit": {
+      "lines": 40,
+      "calls": 0,
+      "skipped": 40,
+      "exists": true
+    },
+    "trace": {
+      "rows": 0,
+      "withCalls": 0,
+      "exists": true
+    }
+  },
+  "augment": {
+    "total": 304,
+    "synthetic": 288,
+    "syntheticRatio": 0.9474,
+    "toolCoverage": {
+      "build_protocol_frame": 25,
+      "calc_meter_error": 26,
+      "check_protocol_frame": 25,
+      "compare_documents": 25,
+      "list_related_files": 24,
+      "list_skills": 25,
+      "load_skill": 25,
+      "parse_protocol_frame": 25,
+      "recommend_meter_model": 25,
+      "search_fault_cases": 26,
+      "search_meter_kb": 27,
+      "web_search": 26
+    },
+    "toolCount": 12,
+    "avgLength": 35.8,
+    "maxLength": 79,
+    "groupDistribution": {
+      "协议解析": 75,
+      "技能": 50,
+      "故障案例": 26,
+      "文件对比": 25,
+      "知识检索": 51,
+      "联网": 26,
+      "误差计算": 26,
+      "选型推荐": 25
+    }
+  },
+  "dedup": {
+    "before": 304,
+    "after": 303,
+    "dropped": 1
+  },
+  "split": {
+    "train": 215,
+    "valid": 28,
+    "test": 60,
+    "toolPresence": {
+      "build_protocol_frame": {
+        "train": 18,
+        "valid": 2,
+        "test": 5
+      },
+      "calc_meter_error": {
+        "train": 18,
+        "valid": 3,
+        "test": 5
+      },
+      "check_protocol_frame": {
+        "train": 18,
+        "valid": 2,
+        "test": 5
+      },
+      "compare_documents": {
+        "train": 18,
+        "valid": 2,
+        "test": 5
+      },
+      "list_related_files": {
+        "train": 17,
+        "valid": 2,
+        "test": 5
+      },
+      "list_skills": {
+        "train": 17,
+        "valid": 2,
+        "test": 5
+      },
+      "load_skill": {
+        "train": 18,
+        "valid": 2,
+        "test": 5
+      },
+      "parse_protocol_frame": {
+        "train": 18,
+        "valid": 2,
+        "test": 5
+      },
+      "recommend_meter_model": {
+        "train": 18,
+        "valid": 2,
+        "test": 5
+      },
+      "search_fault_cases": {
+        "train": 18,
+        "valid": 3,
+        "test": 5
+      },
+      "search_meter_kb": {
+        "train": 19,
+        "valid": 3,
+        "test": 5
+      },
+      "web_search": {
+        "train": 18,
+        "valid": 3,
+        "test": 5
+      }
+    },
+    "notes": []
+  },
+  "quality": {
+    "issueCount": 0,
+    "issues": []
+  },
+  "metrics": {
+    "baseline": {
+      "count": 60,
+      "toolAccuracy": 0.4667,
+      "paramExact": 0.5333,
+      "paramF1": 0.5833,
+      "fullMatch": 0.4667,
+      "confusion": [
+        {
+          "gold": "build_protocol_frame",
+          "pred": "parse_protocol_frame",
+          "count": 4
+        },
+        {
+          "gold": "parse_protocol_frame",
+          "pred": "build_protocol_frame",
+          "count": 4
+        },
+        {
+          "gold": "list_skills",
+          "pred": "load_skill",
+          "count": 4
+        },
+        {
+          "gold": "list_related_files",
+          "pred": "search_meter_kb",
+          "count": 4
+        },
+        {
+          "gold": "recommend_meter_model",
+          "pred": "list_related_files",
+          "count": 3
+        },
+        {
+          "gold": "load_skill",
+          "pred": "search_meter_kb",
+          "count": 2
+        },
+        {
+          "gold": "compare_documents",
+          "pred": "check_protocol_frame",
+          "count": 2
+        },
+        {
+          "gold": "compare_documents",
+          "pred": "parse_protocol_frame",
+          "count": 2
+        },
+        {
+          "gold": "check_protocol_frame",
+          "pred": "build_protocol_frame",
+          "count": 1
+        },
+        {
+          "gold": "load_skill",
+          "pred": "search_fault_cases",
+          "count": 1
+        }
+      ]
+    },
+    "tuned": {
+      "count": 60,
+      "toolAccuracy": 1.0,
+      "paramExact": 1.0,
+      "paramF1": 1.0,
+      "fullMatch": 1.0,
+      "confusion": []
+    },
+    "deltaToolAccuracy": 0.5333
+  },
+  "realGoldenCheck": {
+    "baseline": {
+      "count": 16,
+      "toolAccuracy": 0.5625,
+      "paramExact": 0.625,
+      "paramF1": 0.6667,
+      "fullMatch": 0.5625,
+      "confusion": [
+        {
+          "gold": "search_meter_kb",
+          "pred": "recommend_meter_model",
+          "count": 2
+        },
+        {
+          "gold": "search_meter_kb",
+          "pred": "list_related_files",
+          "count": 1
+        },
+        {
+          "gold": "parse_protocol_frame",
+          "pred": "build_protocol_frame",
+          "count": 1
+        },
+        {
+          "gold": "build_protocol_frame",
+          "pred": "parse_protocol_frame",
+          "count": 1
+        },
+        {
+          "gold": "compare_documents",
+          "pred": "check_protocol_frame",
+          "count": 1
+        },
+        {
+          "gold": "recommend_meter_model",
+          "pred": "list_related_files",
+          "count": 1
+        }
+      ]
+    },
+    "tuned": {
+      "count": 16,
+      "toolAccuracy": 1.0,
+      "paramExact": 1.0,
+      "paramF1": 1.0,
+      "fullMatch": 1.0,
+      "confusion": []
+    },
+    "trainSize": 287,
+    "testSize": 16,
+    "epochs": 300,
+    "trainSeconds": 0.129,
+    "vocabSize": 1915,
+    "predictions": {
+      "baseline": [
+        {
+          "id": "a01",
+          "tool": "recommend_meter_model",
+          "args": {
+            "requirements": "0.5S 级电表在 Imax、cosφ=1 条件下的基本误差限是多少？"
+          }
+        },
+        {
+          "id": "a02",
+          "tool": "recommend_meter_model",
+          "args": {
+            "requirements": "智能电表接线时，电流互感器二次侧为什么严禁开路？"
+          }
+        },
+        {
+          "id": "a03",
+          "tool": "list_related_files",
+          "args": {
+            "question": "智能电表的负荷曲线数据包含哪些内容？如何读取？"
+          }
+        },
+        {
+          "id": "a04",
+          "tool": "search_fault_cases",
+          "args": {
+            "keyword": "Err-08"
+          }
+        },
+        {
+          "id": "a05",
+          "tool": "search_fault_cases",
+          "args": {
+            "keyword": "黑屏"
+          }
+        },
+        {
+          "id": "a06",
+          "tool": "build_protocol_frame",
+          "args": {
+            "address": "",
+            "control": "11",
+            "data_hex": "",
+            "protocol": "DL/T 645"
+          }
+        },
+        {
+          "id": "a07",
+          "tool": "check_protocol_frame",
+          "args": {
+            "frame": "68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16",
+            "protocol": "DL/T 645"
+          }
+        },
+        {
+          "id": "a08",
+          "tool": "parse_protocol_frame",
+          "args": {
+            "frame": "",
+            "protocol": "DL/T 645"
+          }
+        },
+        {
+          "id": "a09",
+          "tool": "calc_meter_error",
+          "args": {
+            "standard_value": 2.0,
+            "tested_value": 2.003,
+            "accuracy_class": "1.0"
+          }
+        },
+        {
+          "id": "a10",
+          "tool": "calc_meter_error",
+          "args": {
+            "standard_value": 100.0,
+            "tested_value": 99.3,
+            "accuracy_class": "0.5S"
+          }
+        },
+        {
+          "id": "a11",
+          "tool": "list_skills",
+          "args": {}
+        },
+        {
+          "id": "a12",
+          "tool": "load_skill",
+          "args": {
+            "skill_id": "fault_diagnosis"
+          }
+        },
+        {
+          "id": "a13",
+          "tool": "check_protocol_frame",
+          "args": {
+            "frame": "",
+            "protocol": "DL/T 698"
+          }
+        },
+        {
+          "id": "a14",
+          "tool": "list_related_files",
+          "args": {
+            "question": "某工厂需要三相四线、0.5S 级、支持 4G 通信和预付费功能的电表，有哪些推荐型号？"
+          }
+        },
+        {
+          "id": "a15",
+          "tool": "web_search",
+          "args": {
+            "query": "今天北京的天气怎么样？"
+          }
+        },
+        {
+          "id": "a16",
+          "tool": "web_search",
+          "args": {
+            "query": "最近有哪些新能源汽车补贴政策？"
+          }
+        }
+      ],
+      "tuned": [
+        {
+          "id": "a01",
+          "tool": "search_meter_kb",
+          "args": {
+            "question": "0.5S 级电表在 Imax、cosφ=1 条件下的基本误差限是多少？"
+          }
+        },
+        {
+          "id": "a02",
+          "tool": "search_meter_kb",
+          "args": {
+            "question": "智能电表接线时，电流互感器二次侧为什么严禁开路？"
+          }
+        },
+        {
+          "id": "a03",
+          "tool": "search_meter_kb",
+          "args": {
+            "question": "智能电表的负荷曲线数据包含哪些内容？如何读取？"
+          }
+        },
+        {
+          "id": "a04",
+          "tool": "search_fault_cases",
+          "args": {
+            "keyword": "Err-08"
+          }
+        },
+        {
+          "id": "a05",
+          "tool": "search_fault_cases",
+          "args": {
+            "keyword": "黑屏"
+          }
+        },
+        {
+          "id": "a06",
+          "tool": "parse_protocol_frame",
+          "args": {
+            "frame": "68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16",
+            "protocol": "DL/T 645"
+          }
+        },
+        {
+          "id": "a07",
+          "tool": "check_protocol_frame",
+          "args": {
+            "frame": "68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16",
+            "protocol": "DL/T 645"
+          }
+        },
+        {
+          "id": "a08",
+          "tool": "build_protocol_frame",
+          "args": {
+            "address": "000000000001",
+            "control": "11",
+            "data_hex": "00000100",
+            "protocol": "DL/T 645"
+          }
+        },
+        {
+          "id": "a09",
+          "tool": "calc_meter_error",
+          "args": {
+            "standard_value": 2.0,
+            "tested_value": 2.003,
+            "accuracy_class": "1.0"
+          }
+        },
+        {
+          "id": "a10",
+          "tool": "calc_meter_error",
+          "args": {
+            "standard_value": 100.0,
+            "tested_value": 99.3,
+            "accuracy_class": "0.5S"
+          }
+        },
+        {
+          "id": "a11",
+          "tool": "list_skills",
+          "args": {}
+        },
+        {
+          "id": "a12",
+          "tool": "load_skill",
+          "args": {
+            "skill_id": "fault_diagnosis"
+          }
+        },
+        {
+          "id": "a13",
+          "tool": "compare_documents",
+          "args": {
+            "topic": "DL/T 645 与 DL/T 698 两种通信规约在帧结构上有什么区别？"
+          }
+        },
+        {
+          "id": "a14",
+          "tool": "recommend_meter_model",
+          "args": {
+            "requirements": "某工厂需要三相四线、0.5S 级、支持 4G 通信和预付费功能的电表，有哪些推荐型号？"
+          }
+        },
+        {
+          "id": "a15",
+          "tool": "web_search",
+          "args": {
+            "query": "今天北京的天气怎么样？"
+          }
+        },
+        {
+          "id": "a16",
+          "tool": "web_search",
+          "args": {
+            "query": "最近有哪些新能源汽车补贴政策？"
+          }
+        }
+      ]
+    }
+  },
+  "train": {
+    "trainSize": 215,
+    "testSize": 60,
+    "epochs": 300,
+    "trainSeconds": 0.105,
+    "vocabSize": 1623
+  },
+  "outputs": {
+    "sft_train": "E:\\韩锦超\\工作任务\\rag-fast\\data\\finetune\\sft_train.jsonl",
+    "sft_valid": "E:\\韩锦超\\工作任务\\rag-fast\\data\\finetune\\sft_valid.jsonl",
+    "sft_test": "E:\\韩锦超\\工作任务\\rag-fast\\data\\finetune\\sft_test.jsonl",
+    "dataset_info": "E:\\韩锦超\\工作任务\\rag-fast\\data\\finetune\\dataset_info.json",
+    "dpo_pairs": "E:\\韩锦超\\工作任务\\rag-fast\\data\\finetune\\dpo_pairs.jsonl",
+    "tool_golden": "E:\\韩锦超\\工作任务\\rag-fast\\data\\finetune\\tool_golden.jsonl",
+    "pred_baseline": "E:\\韩锦超\\工作任务\\rag-fast\\data\\finetune\\pred_baseline.jsonl",
+    "pred_tuned": "E:\\韩锦超\\工作任务\\rag-fast\\data\\finetune\\pred_tuned.jsonl"
+  }
+}

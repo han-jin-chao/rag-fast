@@ -115,7 +115,7 @@ cd meter-kb-platform/front && npm install && npm run dev
 | --- | --- | --- | --- |
 | 评测 | RAGAS + 离线指标 + 质量门禁 + 报告 | LLM-as-judge + 检索指标 + 报告 | 评测中心 / `POST /eval/ragas/run` |
 | 黄金数据集 | 24 条（6 领域） | 20 条（7 分组） | `data/eval/datasets/` |
-| 单元测试 | **113 passed** | **189 passed** | `pytest tests/` |
+| 单元测试 | **441 passed** | **189 passed** | `pytest tests/` |
 | 可观测 | 9 类 Prometheus 指标 + OpenTelemetry | 11 类指标 + OpenTelemetry | `/metrics`、`/api/metrics` |
 | 压测 | 112 QPS @20 并发，P99 299ms | 1163 RPS，P99 11.8ms | `benchmark/` |
 | CI | 3 条流水线（Python/前端/Java） | 3 条流水线 | `.github/workflows/` |
@@ -149,19 +149,24 @@ cd meter-kb-platform/front && npm install && npm run dev
 - 把「数据集 → 目标 → 指标 → 结果 → 报告 / 门禁」收敛为一条可复现流水线，替代一次性评测脚本。
 - 插件注册中心：`metric`（Recall@K / MRR / nDCG@K / Hit@K / BLEU / ROUGE-L / 引用准确率 / 幻觉率 + Agent 的 toolCallAccuracy / toolSuccessRate / trajectorySuccess）、`target`（retrieval / rag / agent / agent-scripted，外部 API 不可用自动降级本地 BM25）、`dataset`（`meter_golden_v1` 24 条、`agent_golden_v1` 12~16 条）。
 - 并发执行结果落盘 `data/harness/runs/`，支持 `compare` 对比、`gate` 回归门禁（`min / max_drop` 规则）、Markdown / JSON 报告；API `/harness/*`（写接口需 `X-Internal-Token`），CI 含 harness 冒烟步骤。
-- 详见 [HARNESS.md](./HARNESS.md)（架构、内置指标/目标/数据集、CLI、扩展方式、门禁与面试可讲点）。
+- 详见 [评测体系与报告](docs/04-评测与微调/评测体系与报告.md)（架构、内置指标/目标/数据集、CLI、扩展方式、门禁与面试可讲点）。
 
-**调优文档**：[RAG检索调优与评测报告.md](./RAG检索调优与评测报告.md) —— 记录 chunking / top_k / RRF / rerank / 评测集 / 对照实验 / 上线回归的完整取值依据与实测数据。
+**文档中心**：[docs/README.md](docs/README.md) —— 全部技术文档按 5 类归档（项目概览 / 架构与设计 / RAG 与检索 / 评测与微调 / 工程与面试），含阅读路径与合并记录。
 
-**深度文档**：
+常用入口：
 
-- [RAG_DEEP_DIVE.md](./RAG_DEEP_DIVE.md) —— 牛客面经 RAG 十问逐条拆解（双路召回、术语人工确认、意图纠错、数据规模、评测指标、标准答案构建、格式解析、图片表格、内容审核、防编造）。
-- [TUNING_LOG.md](./TUNING_LOG.md) —— 检索侧 + Agent 侧的调优台账（假设→实验→指标→决策），含反例与回滚记录、参数总表。
-- [SKILLS.md](./SKILLS.md) —— 4 个企业技能的功能/调用/场景/输入输出/治理，含「最实用技能」论证。
-- [ARCHITECTURE.md](./ARCHITECTURE.md) —— 双内核（ReAct / LangGraph 状态机）选型、多 Agent 编排与调度、MCP、记忆、可靠性设计权衡。
-- [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) —— Agent 体验问题六类根因定位、验证命令、优化手段、黄金集沉淀闭环。
-- [INTERVIEW_MAPPING.md](./INTERVIEW_MAPPING.md) —— 18 条面经技术点逐条对照与缺口补齐。
-- [EVAL_REPORT.md](./EVAL_REPORT.md) —— 六类评测（检索/RAG/Agent/越权/循环）的实测数据与效果对比。
+| 想知道 | 看哪篇 |
+| --- | --- |
+| 简历怎么写、还差什么 | [项目亮点与差距分析](docs/01-项目概览/项目亮点与差距分析.md) |
+| 系统怎么分层、为什么选双内核 | [系统架构](docs/02-架构与设计/系统架构.md) |
+| Agent 失败了 / 死循环怎么办 | [多Agent协作与容错](docs/02-架构与设计/多Agent协作与容错.md) |
+| 上下文怎么压、成本怎么控 | [上下文与成本治理](docs/02-架构与设计/上下文与成本治理.md) |
+| 多人同时访问会不会崩 | [并发与稳定性](docs/02-架构与设计/并发与稳定性.md) |
+| 检索参数为什么这么设 | [RAG深度解析与调优](docs/03-RAG与检索/RAG深度解析与调优.md) |
+| 评测集与实测指标 | [评测体系与报告](docs/04-评测与微调/评测体系与报告.md) |
+| 有没有微调过 Agent | [Agent微调落地](docs/04-评测与微调/Agent微调落地.md) |
+| 线上出问题怎么查 | [问题排查手册](docs/05-工程与面试/问题排查手册.md) |
+| 面经逐条对照 | [面试对照表与答案库](docs/05-工程与面试/面试对照表与答案库.md) |
 
 ## 五、安全与密钥
 
@@ -206,10 +211,10 @@ rag-fast/
 
 ## 八、文档
 
-- [评测 Harness 技术文档](HARNESS.md)
-- [Token 计量与降本增效方案](docs/Token计量与降本增效方案.md)
-- [企业级重构与升级方案](docs/企业级重构与升级方案.md)
-- [项目落地经验](项目落地经验-智衡企业知识中枢.md)
-- [项目亮点与待补亮点](项目亮点与待补亮点.md)
-- [代码的不足](代码的不足.md)
-- [开发问题与解决总结](开发问题与解决总结.md)
+- [评测 Harness 技术文档](《评测体系与报告》第 1 篇)
+- [Token 计量与降本增效方案](docs/《上下文与成本治理》第 2 篇)
+- [企业级重构与升级方案](docs/《开发问题与解决总结》第 3 篇)
+- [项目落地经验](《开发问题与解决总结》第 2 篇)
+- [项目亮点与待补亮点](《项目亮点与差距分析》第 2 篇)
+- [代码的不足](《项目亮点与差距分析》第 3 篇)
+- [开发问题与解决总结](《开发问题与解决总结》第 1 篇)

@@ -1,0 +1,16 @@
+{"id": "a06", "question": "请解析这段 DL/T 645 报文：68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16", "expected_tool": "parse_protocol_frame", "expected_args": {"frame": "68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16", "protocol": "DL/T 645"}}
+{"id": "a11", "question": "当前平台有哪些可用的企业技能？", "expected_tool": "list_skills", "expected_args": {}}
+{"id": "a12", "question": "请加载 fault_diagnosis 技能的操作规范，并说明故障排查的标准流程。", "expected_tool": "load_skill", "expected_args": {"skill_id": "fault_diagnosis"}}
+{"id": "a05", "question": "电表出现黑屏、抄表失败，通常有哪些原因和处理办法？", "expected_tool": "search_fault_cases", "expected_args": {"keyword": "黑屏"}}
+{"id": "a04", "question": "Err-08 故障码代表什么含义？应该如何处理？", "expected_tool": "search_fault_cases", "expected_args": {"keyword": "Err-08"}}
+{"id": "a02", "question": "智能电表接线时，电流互感器二次侧为什么严禁开路？", "expected_tool": "search_meter_kb", "expected_args": {"question": "智能电表接线时，电流互感器二次侧为什么严禁开路？"}}
+{"id": "a01", "question": "0.5S 级电表在 Imax、cosφ=1 条件下的基本误差限是多少？", "expected_tool": "search_meter_kb", "expected_args": {"question": "0.5S 级电表在 Imax、cosφ=1 条件下的基本误差限是多少？"}}
+{"id": "a15", "question": "今天北京的天气怎么样？", "expected_tool": "web_search", "expected_args": {"query": "今天北京的天气怎么样？"}}
+{"id": "a16", "question": "最近有哪些新能源汽车补贴政策？", "expected_tool": "web_search", "expected_args": {"query": "最近有哪些新能源汽车补贴政策？"}}
+{"id": "a09", "question": "标准表折算值 2.000kW、被检表示值 2.003kW，1.0 级电表，计算相对误差并判定是否合格。", "expected_tool": "calc_meter_error", "expected_args": {"standard_value": 2.0, "tested_value": 2.003, "accuracy_class": "1.0"}}
+{"id": "a10", "question": "标准表折算值 100.0、被检表示值 99.3，0.5S 级电表，计算相对误差并判定是否超差。", "expected_tool": "calc_meter_error", "expected_args": {"standard_value": 100.0, "tested_value": 99.3, "accuracy_class": "0.5S"}}
+{"id": "a03", "question": "智能电表的负荷曲线数据包含哪些内容？如何读取？", "expected_tool": "search_meter_kb", "expected_args": {"question": "智能电表的负荷曲线数据包含哪些内容？如何读取？"}}
+{"id": "a14", "question": "某工厂需要三相四线、0.5S 级、支持 4G 通信和预付费功能的电表，有哪些推荐型号？", "expected_tool": "recommend_meter_model", "expected_args": {"requirements": "某工厂需要三相四线、0.5S 级、支持 4G 通信和预付费功能的电表，有哪些推荐型号？"}}
+{"id": "a08", "question": "请按 DL/T 645 构造一帧读数据报文：通信地址 000000000001，控制码 11，数据标识 00000100。", "expected_tool": "build_protocol_frame", "expected_args": {"address": "000000000001", "control": "11", "data_hex": "00000100", "protocol": "DL/T 645"}}
+{"id": "a07", "question": "校验这段 DL/T 645 报文是否合法：68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16", "expected_tool": "check_protocol_frame", "expected_args": {"frame": "68 01 00 00 00 00 00 68 11 04 00 00 01 00 E7 16", "protocol": "DL/T 645"}}
+{"id": "a13", "question": "DL/T 645 与 DL/T 698 两种通信规约在帧结构上有什么区别？", "expected_tool": "compare_documents", "expected_args": {"topic": "DL/T 645 与 DL/T 698 两种通信规约在帧结构上有什么区别？"}}
