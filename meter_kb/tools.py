@@ -41,8 +41,8 @@ TOOL_WHITELIST = {
 _HEX_RE = re.compile(r"^[0-9a-fA-F\s,，]+$")
 
 
-def validate_action(name: str, args: dict) -> tuple[bool, str]:
-    """校验一次工具动作：先查白名单，再按工具校验参数。返回 (是否合法, 不合法原因)。"""
+def _check_params(name: str, args: dict) -> tuple[bool, str]:
+    """只校验白名单与参数规则（不含 guardrails 层，供 guardrails 复用避免循环依赖）。"""
     if name not in TOOL_WHITELIST:
         return False, f"工具 {name} 不在白名单"
     a = args or {}
@@ -114,6 +114,30 @@ def validate_action(name: str, args: dict) -> tuple[bool, str]:
             return False, "技能 id 不能为空"
         if not re.fullmatch(r"[a-z][a-z0-9_]{1,49}", v):
             return False, "技能 id 只能是小写字母、数字、下划线"
+    return True, ""
+
+
+def validate_action(name: str, args: dict) -> tuple[bool, str]:
+    """校验一次工具动作：白名单 + 参数规则；显式传入 ``_guard`` 时追加 guardrails 校验。
+
+    默认行为与改造前完全一致：args 无 ``_guard`` 时直接放行，不做越权校验。
+    ``_guard`` 可为 GuardContext 或描述字段的 dict（见 guardrails.policy.GuardContext）。
+    """
+    ok, reason = _check_params(name, args)
+    if not ok:
+        return False, reason
+
+    guard = args.get("_guard") if isinstance(args, dict) else None
+    if guard is None:
+        return True, ""
+
+    from .guardrails import check_tool_call, coerce_context
+
+    ctx = coerce_context(guard)
+    clean_args = {k: v for k, v in args.items() if k != "_guard"}
+    decision = check_tool_call(name, clean_args, ctx)
+    if not decision.allowed:
+        return False, decision.reason
     return True, ""
 
 

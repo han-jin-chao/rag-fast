@@ -343,6 +343,21 @@ TOKEN_METER = {
 }
 
 
+# ============================ 13.5 Agent 死循环防护 ============================
+# 检测重复工具调用 / 参数重复 / 无进展 / 步数超限 / 超时 / 上下文溢出，
+# 触发后按策略重置上下文或带已有答案定稿，避免 Agent 死循环烧 token。
+# 实现见 meter_kb/loop_guard.py；ai-service 通过 LOOP_GUARD 读取阈值。
+LOOP_GUARD = {
+    "enabled": _env("LOOP_GUARD_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"),
+    "max_steps": int(_env("LOOP_GUARD_MAX_STEPS", "12")),
+    "max_same_tool": int(_env("LOOP_GUARD_MAX_SAME_TOOL", "4")),
+    "max_same_args": int(_env("LOOP_GUARD_MAX_SAME_ARGS", "3")),
+    "timeout_s": float(_env("LOOP_GUARD_TIMEOUT_S", "180.0")),
+    "max_output_chars": int(_env("LOOP_GUARD_MAX_OUTPUT_CHARS", "20000")),
+    "reset_on_timeout": _env("LOOP_GUARD_RESET_ON_TIMEOUT", "true").strip().lower()
+    in ("1", "true", "yes", "on"),
+}
+
 # ============================ 14. 运行时配置中心 ============================
 # 让管理员在页面上调整所有参数（模型 / Token / RAG / Agent），无需改代码或重启容器。
 # 覆盖文件 data/runtime_config.json（./data 已挂载进容器，可写），启动时与修改后即时生效；

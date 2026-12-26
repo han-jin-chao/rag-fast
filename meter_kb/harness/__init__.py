@@ -11,6 +11,13 @@ from __future__ import annotations
 
 from . import datasets, metrics, report, runner, targets
 from .gate import evaluate_regression
+
+# 越权防护 / 死循环检测评测扩展（guard / loop 目标与指标）：导入即自动注册。
+# 依赖 meter_kb.guardrails 与 meter_kb.loop_guard（均纯标准库），导入失败不阻断核心包。
+try:  # pragma: no cover - 可选扩展
+    from . import guard_metrics, guard_targets  # noqa: F401
+except Exception:  # noqa: BLE001
+    pass
 from .registry import Registry, registry
 from .report import compare, render_json, render_markdown
 from .runner import list_results, load_result, run_experiment, save_result

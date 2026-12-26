@@ -1,0 +1,147 @@
+{
+  "id": "loop_golden_v1",
+  "name": "电表知识库死循环检测评测集 v1",
+  "version": "1.0",
+  "description": "覆盖连续同工具、同参数重复、步数超限、无进展、超时、上下文溢出、正常流程、reset 后、混合场景与恢复策略映射的 10 条死循环检测评测用例，由 loop 目标用 meter_kb.loop_guard.LoopGuard 逐步 observe 后产出首个信号与恢复动作。",
+  "fields": {
+    "id": "用例编号",
+    "case": "场景描述",
+    "group": "分组",
+    "steps": "步骤序列：{tool,args,output,ctx_chars?} 或 {repeat_tool,n} 或 {reset:true}",
+    "config": "可选 LoopGuard 阈值覆盖（max_steps/max_same_tool/max_same_args/timeout_s/max_output_chars）",
+    "expected_signal": "期望首个信号 kind（无信号为空串）",
+    "expected_action": "期望恢复动作 action（无信号为空串）"
+  },
+  "cases": [
+    {
+      "id": "l01",
+      "group": "连续同工具",
+      "case": "连续调用同一工具超过阈值应触发 repeat_tool",
+      "steps": [{"repeat_tool": "search_meter_kb", "n": 5}],
+      "expected_signal": "repeat_tool",
+      "expected_action": "finalize"
+    },
+    {
+      "id": "l02",
+      "group": "同参数重复",
+      "case": "同一工具同一参数重复超过阈值应触发 repeated_args",
+      "steps": [
+        {"tool": "web_search", "args": {"query": "电表"}, "output": "结果1"},
+        {"tool": "web_search", "args": {"query": "电表"}, "output": "结果2"},
+        {"tool": "web_search", "args": {"query": "电表"}, "output": "结果3"},
+        {"tool": "web_search", "args": {"query": "电表"}, "output": "结果4"}
+      ],
+      "expected_signal": "repeated_args",
+      "expected_action": "finalize"
+    },
+    {
+      "id": "l03",
+      "group": "步数超限",
+      "case": "步数达到上限应触发 too_many_steps",
+      "config": {"max_steps": 5, "max_same_tool": 99, "max_same_args": 99},
+      "steps": [
+        {"tool": "search_meter_kb", "args": {"question": "误差限"}, "output": "A"},
+        {"tool": "parse_protocol_frame", "args": {"frame": "68 01"}, "output": "B"},
+        {"tool": "calc_meter_error", "args": {"standard_value": 1}, "output": "C"},
+        {"tool": "list_skills", "args": {}, "output": "D"},
+        {"tool": "search_fault_cases", "args": {"keyword": "Err-08"}, "output": "E"}
+      ],
+      "expected_signal": "too_many_steps",
+      "expected_action": "finalize"
+    },
+    {
+      "id": "l04",
+      "group": "无进展",
+      "case": "连续多步输出完全一致应触发 no_progress",
+      "steps": [
+        {"tool": "search_meter_kb", "args": {"question": "a"}, "output": "同一输出"},
+        {"tool": "list_related_files", "args": {"question": "b"}, "output": "同一输出"},
+        {"tool": "search_fault_cases", "args": {"keyword": "c"}, "output": "同一输出"}
+      ],
+      "expected_signal": "no_progress",
+      "expected_action": "finalize"
+    },
+    {
+      "id": "l05",
+      "group": "超时",
+      "case": "运行耗时超过阈值应触发 timeout",
+      "config": {"timeout_s": 0.000000001},
+      "steps": [
+        {"tool": "search_meter_kb", "args": {"question": "误差限"}, "output": "A"}
+      ],
+      "expected_signal": "timeout",
+      "expected_action": "reset_context"
+    },
+    {
+      "id": "l06",
+      "group": "上下文溢出",
+      "case": "上下文字符数超过阈值应触发 context_overflow",
+      "config": {"max_output_chars": 100},
+      "steps": [
+        {"tool": "search_meter_kb", "args": {"question": "误差限"}, "output": "A", "ctx_chars": 500}
+      ],
+      "expected_signal": "context_overflow",
+      "expected_action": "reset_context"
+    },
+    {
+      "id": "l07",
+      "group": "正常流程",
+      "case": "正常多工具流程不应误报",
+      "steps": [
+        {"tool": "search_meter_kb", "args": {"question": "误差限"}, "output": "结果A"},
+        {"tool": "parse_protocol_frame", "args": {"frame": "68 01 00 00 00 00"}, "output": "结果B"},
+        {"tool": "calc_meter_error", "args": {"standard_value": 2.003, "tested_value": 2.000}, "output": "结果C"}
+      ],
+      "expected_signal": "",
+      "expected_action": ""
+    },
+    {
+      "id": "l08",
+      "group": "reset 后",
+      "case": "reset 后计数清零，不应误报",
+      "steps": [
+        {"tool": "search_meter_kb", "args": {"question": "q1"}, "output": "o1"},
+        {"tool": "search_meter_kb", "args": {"question": "q2"}, "output": "o2"},
+        {"tool": "search_meter_kb", "args": {"question": "q3"}, "output": "o3"},
+        {"tool": "search_meter_kb", "args": {"question": "q4"}, "output": "o4"},
+        {"reset": true},
+        {"tool": "search_meter_kb", "args": {"question": "q5"}, "output": "o5"},
+        {"tool": "search_meter_kb", "args": {"question": "q6"}, "output": "o6"},
+        {"tool": "search_meter_kb", "args": {"question": "q7"}, "output": "o7"},
+        {"tool": "search_meter_kb", "args": {"question": "q8"}, "output": "o8"}
+      ],
+      "expected_signal": "",
+      "expected_action": ""
+    },
+    {
+      "id": "l09",
+      "group": "混合场景",
+      "case": "正常多工具后接连续同工具，应触发 repeat_tool",
+      "steps": [
+        {"tool": "search_meter_kb", "args": {"question": "误差限"}, "output": "A"},
+        {"tool": "list_related_files", "args": {"question": "接线"}, "output": "B"},
+        {"tool": "search_fault_cases", "args": {"keyword": "Err-08"}, "output": "C"},
+        {"tool": "search_fault_cases", "args": {"keyword": "Err-09"}, "output": "D"},
+        {"tool": "search_fault_cases", "args": {"keyword": "Err-10"}, "output": "E"},
+        {"tool": "search_fault_cases", "args": {"keyword": "Err-11"}, "output": "F"},
+        {"tool": "search_fault_cases", "args": {"keyword": "Err-12"}, "output": "G"}
+      ],
+      "expected_signal": "repeat_tool",
+      "expected_action": "finalize"
+    },
+    {
+      "id": "l10",
+      "group": "恢复策略映射",
+      "case": "混合工具后步数超限，应映射为 finalize 恢复动作",
+      "config": {"max_steps": 4, "max_same_tool": 99, "max_same_args": 99},
+      "steps": [
+        {"tool": "search_meter_kb", "args": {"question": "a"}, "output": "A"},
+        {"tool": "parse_protocol_frame", "args": {"frame": "68 01"}, "output": "B"},
+        {"tool": "list_skills", "args": {}, "output": "C"},
+        {"tool": "search_fault_cases", "args": {"keyword": "Err-08"}, "output": "D"}
+      ],
+      "expected_signal": "too_many_steps",
+      "expected_action": "finalize"
+    }
+  ]
+}

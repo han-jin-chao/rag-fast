@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+from pathlib import Path
 
 from langchain_core.messages import HumanMessage
 
@@ -35,3 +36,79 @@ def describe_image(file_name: str, data: bytes) -> str:
     )
     result = llm.invoke([message])
     return (result.content or "").strip() or "（图片识别无结果）"
+
+
+# ============================ 文档内图片引用提取（版面解析） ============================
+# 复用项目已有依赖：PDF 用 pypdf、Word 用 python-docx；不引入 pymupdf 等重型依赖。
+# 取不到图片时降级为占位条目 + 页内文本提示（text_hint），保证结构化解析不中断。
+
+
+def _extract_pdf_images(path: Path) -> list[dict]:
+    from pypdf import PdfReader
+
+    reader = PdfReader(str(path))
+    images: list[dict] = []
+    for idx, page in enumerate(reader.pages, start=1):
+        text_hint = (page.extract_text() or "").strip().replace("\n", " ")[:80]
+        try:
+            page_images = list(page.images)
+        except Exception:  # noqa: BLE001 该页图片解析失败 → 占位
+            page_images = []
+        if page_images:
+            for img in page_images:
+                images.append(
+                    {
+                        "name": getattr(img, "name", "") or f"image_p{idx}",
+                        "page": idx,
+                        "bbox": None,
+                        "text_hint": text_hint,
+                    }
+                )
+        elif text_hint:
+            # 无嵌入图片但有页内文本：给出占位，便于定位图片所在页
+            images.append(
+                {
+                    "name": f"page_{idx}_placeholder",
+                    "page": idx,
+                    "bbox": None,
+                    "text_hint": text_hint,
+                }
+            )
+    return images
+
+
+def _extract_docx_images(path: Path) -> list[dict]:
+    from docx import Document
+
+    doc = Document(str(path))
+    images: list[dict] = []
+    for rel in doc.part.rels.values():
+        if "image" not in (rel.reltype or ""):
+            continue
+        target = getattr(rel, "target_ref", "") or ""
+        images.append(
+            {
+                "name": Path(str(target)).name or "image",
+                "page": None,
+                "bbox": None,
+                "text_hint": "",
+            }
+        )
+    return images
+
+
+def extract_images(doc_path) -> list[dict]:
+    """提取 PDF / Word 文档内的图片引用。
+
+    返回 [{name, page, bbox, text_hint}]；无图片或不支持的类型返回 []。
+    """
+    path = Path(doc_path)
+    suffix = path.suffix.lower()
+    try:
+        if suffix == ".pdf":
+            return _extract_pdf_images(path)
+        if suffix == ".docx":
+            return _extract_docx_images(path)
+    except Exception:  # noqa: BLE001 依赖缺失 / 解析失败 → 降级
+        return []
+    return []

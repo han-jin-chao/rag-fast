@@ -134,6 +134,15 @@ cd meter-kb-platform/front && npm install && npm run dev
 - **质量门禁**：测试通过率、CI 流水线状态、评测门禁得分、失败分类。
 - **Agent 轨迹**：supervisor → service / review / finalize 调用树 + 耗时 / token / 成功率。
 - **可观测**：检索延迟、LLM 调用、Token、工具调用、TTFT、错误率实时看板（5 秒轮询）。
+- **越权防护**：12 个工具的三级风险策略矩阵、在线校验、审批单、审计日志（`/guard`）。
+- **循环防护**：六类死循环检测阈值、步骤模拟、最近告警（`/loop-guard`）。
+- **RAG 质检**：意图识别 / 术语识别+人工确认 / 四层防幻觉校验 / 语料审核（`/rag-guard`）。
+
+**Agent 安全护栏**（`meter_kb/guardrails/`、`meter_kb/loop_guard.py`、`meter_kb/rag_guard/`）：
+
+- 越权防护：白名单 → 角色/部门 → 作用域（文件/技能/联网）→ 二次确认（审批单 10 分钟过期）→ 参数范围，五级串联；全部落审计 JSONL。
+- 死循环防护：`too_many_steps / repeat_tool / repeated_args / no_progress / timeout / context_overflow` 六类信号，critical 中断并按策略 `finalize / reset_context / abort`，告警落盘 + 指标上报。
+- RAG 质检：规则优先 + LLM 兜底的意图识别与改写、术语识别与人工确认、四层防幻觉（引用/句子支撑/数字/拒答）、语料质量审核。
 
 **评测 Harness**（`meter_kb/harness/`，声明式实验配置 `harness.example.yaml`，前端页面 `/harness`）：
 
@@ -143,6 +152,16 @@ cd meter-kb-platform/front && npm install && npm run dev
 - 详见 [HARNESS.md](./HARNESS.md)（架构、内置指标/目标/数据集、CLI、扩展方式、门禁与面试可讲点）。
 
 **调优文档**：[RAG检索调优与评测报告.md](./RAG检索调优与评测报告.md) —— 记录 chunking / top_k / RRF / rerank / 评测集 / 对照实验 / 上线回归的完整取值依据与实测数据。
+
+**深度文档**：
+
+- [RAG_DEEP_DIVE.md](./RAG_DEEP_DIVE.md) —— 牛客面经 RAG 十问逐条拆解（双路召回、术语人工确认、意图纠错、数据规模、评测指标、标准答案构建、格式解析、图片表格、内容审核、防编造）。
+- [TUNING_LOG.md](./TUNING_LOG.md) —— 检索侧 + Agent 侧的调优台账（假设→实验→指标→决策），含反例与回滚记录、参数总表。
+- [SKILLS.md](./SKILLS.md) —— 4 个企业技能的功能/调用/场景/输入输出/治理，含「最实用技能」论证。
+- [ARCHITECTURE.md](./ARCHITECTURE.md) —— 双内核（ReAct / LangGraph 状态机）选型、多 Agent 编排与调度、MCP、记忆、可靠性设计权衡。
+- [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) —— Agent 体验问题六类根因定位、验证命令、优化手段、黄金集沉淀闭环。
+- [INTERVIEW_MAPPING.md](./INTERVIEW_MAPPING.md) —— 18 条面经技术点逐条对照与缺口补齐。
+- [EVAL_REPORT.md](./EVAL_REPORT.md) —— 六类评测（检索/RAG/Agent/越权/循环）的实测数据与效果对比。
 
 ## 五、安全与密钥
 

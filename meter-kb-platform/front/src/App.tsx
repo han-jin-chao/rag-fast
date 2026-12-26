@@ -25,6 +25,9 @@ import HarnessPage from './pages/Harness';
 import TracePage from './pages/Trace';
 import DeviceLinkPage from './pages/DeviceLinkPage';
 import IntegrationsPage from './pages/IntegrationsPage';
+import GuardCenterPage from './pages/GuardCenter';
+import LoopGuardPage from './pages/LoopGuardPage';
+import RagGuardPage from './pages/RagGuardPage';
 
 /** 应用根组件：antd 中文 locale + 认证上下文 + 路由 */
 export default function App() {
@@ -113,6 +116,30 @@ export default function App() {
                 element={
                   <RequireAdmin>
                     <HarnessPage />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="/guard"
+                element={
+                  <RequireAdmin>
+                    <GuardCenterPage />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="/loop-guard"
+                element={
+                  <RequireAdmin>
+                    <LoopGuardPage />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="/rag-guard"
+                element={
+                  <RequireAdmin>
+                    <RagGuardPage />
                   </RequireAdmin>
                 }
               />

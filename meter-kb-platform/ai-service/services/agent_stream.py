@@ -8,7 +8,8 @@ import json
 from langchain_core.messages import AIMessageChunk, ToolMessage
 
 from app_state import state
-from meter_kb.config import AGENT_RECURSION_LIMIT
+from meter_kb.config import AGENT_RECURSION_LIMIT, LOOP_GUARD
+from meter_kb.loop_guard import LoopGuard, alert as loop_alert, recover_strategy
 from meter_kb.skills import Principal
 from meter_kb.skills.access import identity_config
 from meter_kb.tools import validate_action
@@ -42,6 +43,8 @@ def agent_events(
 
     模型的工具调用是分片下发的，这里按调用序号把同一调用的入参累积完整后再发事件，
     否则前端轨迹里只能看到半截参数。传入 skill 时使用工具白名单隔离后的技能 Agent。
+    同时挂载 LoopGuard：重复调用 / 参数重复 / 无进展 / 步数 / 超时 / 上下文溢出
+    触发 critical 时，发 ``{"type":"guard",...}`` 事件并按策略定稿或中止，避免无限流。
     """
     agent = state.skill_agent(mode, skill) if skill is not None else state.agents[mode]
     configurable = {
@@ -67,13 +70,39 @@ def agent_events(
         # 步数硬上限：工具被反复调用 / 死循环时直接终止，避免无限消耗
         "recursion_limit": AGENT_RECURSION_LIMIT,
     }
+    # 死循环防护：阈值从配置中心读取，关闭时 guard=None（行为与改造前一致）
+    guard = None
+    if LOOP_GUARD.get("enabled", True):
+        guard = LoopGuard(
+            max_steps=int(LOOP_GUARD.get("max_steps", 12)),
+            max_same_tool=int(LOOP_GUARD.get("max_same_tool", 4)),
+            max_same_args=int(LOOP_GUARD.get("max_same_args", 3)),
+            timeout_s=float(LOOP_GUARD.get("timeout_s", 180.0)),
+            max_output_chars=int(LOOP_GUARD.get("max_output_chars", 20000)),
+        )
+        guard.start()
+    aborted = False
+
     # key=调用序号 → {name, parts}；收到工具结果或纯文本回复时统一 flush
     pending: dict[int, dict] = {}
     step = 0
 
+    def _ctx_chars() -> int:
+        return sum(len(p) for p in answer_parts)
+
+    def _guard_event(sig, action: str) -> dict:
+        return {
+            "type": "guard",
+            "signal": sig.to_dict(),
+            "action": action,
+            "detail": sig.detail,
+        }
+
     def flush():
-        nonlocal step
+        nonlocal step, aborted
         for idx in sorted(pending):
+            if aborted:
+                break
             item = pending[idx]
             name = item["name"]
             if not name:
@@ -95,6 +124,20 @@ def agent_events(
                 "valid": ok,
                 "reason": reason,
             }
+            if guard is not None:
+                sig = guard.observe(
+                    step, tool=name, args=args_obj, ctx_chars=_ctx_chars()
+                )
+                if sig is not None:
+                    action = recover_strategy(sig)["action"]
+                    loop_alert(sig, ctx_info={"scene": "agent_stream", "mode": mode,
+                                              "thread_id": req.thread_id})
+                    yield _guard_event(sig, action)
+                    if guard.should_abort(sig):
+                        if action == "reset_context":
+                            guard.reset()
+                        aborted = True
+                        break
         pending.clear()
 
     try:
@@ -103,6 +146,8 @@ def agent_events(
             config=config,
             stream_mode="messages",
         ):
+            if aborted:
+                break
             msg = chunk[0] if isinstance(chunk, (list, tuple)) else chunk
 
             if getattr(msg, "tool_call_chunks", None):
@@ -131,16 +176,51 @@ def agent_events(
                         )
             elif isinstance(msg, ToolMessage) and msg.content:
                 yield from flush()
+                if aborted:
+                    break
                 raw = str(msg.content).replace("\n", " ")
                 preview = raw[:TOOL_PREVIEW_LEN]
                 if len(raw) > TOOL_PREVIEW_LEN:
                     preview += "..."
                 yield {"type": "tool_result", "preview": preview}
+                if guard is not None:
+                    sig = guard.observe(
+                        max(step, 1),
+                        output_text=raw[:500],
+                        ctx_chars=_ctx_chars() + len(raw),
+                    )
+                    if sig is not None:
+                        action = recover_strategy(sig)["action"]
+                        loop_alert(sig, ctx_info={"scene": "agent_stream", "mode": mode,
+                                                  "thread_id": req.thread_id})
+                        yield _guard_event(sig, action)
+                        if guard.should_abort(sig):
+                            if action == "reset_context":
+                                guard.reset()
+                            aborted = True
             elif isinstance(msg, AIMessageChunk) and msg.content:
                 yield from flush()
+                if aborted:
+                    break
                 answer_parts.append(msg.content)
                 yield {"type": "delta", "content": msg.content}
-        yield from flush()
+                if guard is not None and isinstance(msg.content, str):
+                    sig = guard.observe(
+                        max(step, 1),
+                        output_text=msg.content,
+                        ctx_chars=_ctx_chars(),
+                    )
+                    if sig is not None:
+                        action = recover_strategy(sig)["action"]
+                        loop_alert(sig, ctx_info={"scene": "agent_stream", "mode": mode,
+                                                  "thread_id": req.thread_id})
+                        yield _guard_event(sig, action)
+                        if guard.should_abort(sig):
+                            if action == "reset_context":
+                                guard.reset()
+                            aborted = True
+        if not aborted:
+            yield from flush()
     except Exception as exc:
         # 递归超限等异常：作为事件回传，不抛给上层（否则会再补一条 error）
         yield {"type": "error", "message": f"Agent 执行中断：{exc}"}

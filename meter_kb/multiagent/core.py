@@ -24,8 +24,9 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
-from ..config import RETRIEVE_MODES
+from ..config import LOOP_GUARD, RETRIEVE_MODES
 from ..llm import make_chat_llm
+from ..loop_guard import LoopGuard, alert
 from ..retriever import build_retriever, rerank_documents
 
 AGENT_NAMES = {
@@ -65,6 +66,8 @@ class AgentState(TypedDict):
     next: str
     iterations: int
     _index: Any  # 检索节点专用（Milvus 资源不进消息流）
+    loop_guard: Any  # 死循环防护器（LoopGuard，按 run 创建）
+    loop_signal: Any  # 触发的死循环信号（dict），非空时强制定稿
 
 
 # 协作事件出口：路由层用 set_event_sink() 绑定到当次运行的队列，SSE 逐条消费；
@@ -228,6 +231,29 @@ async def supervisor_node(state: AgentState) -> dict:
     decision: SupervisorDecision = await llm.ainvoke(prompt)
     _emit(state, "dispatch", "supervisor", f"决策 → {decision.next}：{decision.reason}",
            next=decision.next)
+
+    # 死循环防护：每轮调度做一次 observe，命中 critical 时不再派发，直接定稿
+    guard = state.get("loop_guard")
+    if guard is not None:
+        step_no = int(state.get("iterations", 0)) + 1
+        ctx_chars = sum(len(_message_text(m)) for m in state.get("messages", [])[-8:])
+        sig = guard.observe(
+            step_no,
+            tool="supervisor",
+            output_text=f"{decision.next}|{decision.reason}",
+            ctx_chars=ctx_chars,
+        )
+        if sig is not None:
+            alert(sig, ctx_info={"task": state.get("task", ""),
+                                 "thread_id": state.get("thread_id", "")})
+            if guard.should_abort(sig):
+                _emit(state, "warn", "supervisor",
+                      f"死循环防护触发（{sig.kind}），强制定稿：{sig.detail}")
+                return {
+                    "next": "finalize",
+                    "iterations": int(state.get("iterations", 0)) + 1,
+                    "loop_signal": sig.to_dict(),
+                }
     return {"next": decision.next, "iterations": state.get("iterations", 0) + 1}
 
 
@@ -253,6 +279,9 @@ async def finalize_node(state: AgentState) -> dict:
 
 def _route_after_supervisor(state: AgentState) -> str:
     """Supervisor 决策后的条件路由（含返工次数上限，防止死循环烧 token）。"""
+    # 死循环防护触发：不再派发新任务，直接定稿输出已有答案
+    if state.get("loop_signal"):
+        return "finalize"
     nxt = state.get("next") or "research"
     # 还没有草稿时不得进入评审/定稿，否则 finalize 会输出空答案
     if nxt in ("review", "finalize") and not (state.get("draft") or "").strip():
@@ -315,6 +344,21 @@ GRAPH_SCHEMA = {
 }
 
 
+def _build_loop_guard() -> LoopGuard | None:
+    """按配置构建死循环防护器；关闭时返回 None（保持旧行为）。"""
+    if not LOOP_GUARD.get("enabled", True):
+        return None
+    guard = LoopGuard(
+        max_steps=int(LOOP_GUARD.get("max_steps", 12)),
+        max_same_tool=int(LOOP_GUARD.get("max_same_tool", 4)),
+        max_same_args=int(LOOP_GUARD.get("max_same_args", 3)),
+        timeout_s=float(LOOP_GUARD.get("timeout_s", 180.0)),
+        max_output_chars=int(LOOP_GUARD.get("max_output_chars", 20000)),
+    )
+    guard.start()
+    return guard
+
+
 def new_run_state(task: str, mode: str, thread_id: str, index) -> AgentState:
     """构造初始状态：把 index 挂到 state 的临时字段供检索节点使用。"""
     return {
@@ -330,4 +374,6 @@ def new_run_state(task: str, mode: str, thread_id: str, index) -> AgentState:
         "next": "",
         "iterations": 0,
         "_index": index,
+        "loop_guard": _build_loop_guard(),
+        "loop_signal": None,
     }

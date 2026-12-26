@@ -36,12 +36,15 @@ from routers import (  # noqa: E402
     device,
     eval as eval_router,
     eval_ragas as eval_ragas_router,
+    guardrails,
     harness,
     knowledge,
+    loop_guard as loop_guard_router,
     mcp as mcp_router,
     metrics,
     ops,
     quality,
+    rag_guard,
     search_structured,
     session,
     skills,
@@ -86,9 +89,12 @@ app.include_router(agents.router)
 app.include_router(ops.router)
 app.include_router(device.router)
 app.include_router(metrics.router)
+app.include_router(loop_guard_router.router)
 app.include_router(benchmark.router)
 app.include_router(quality.router)
+app.include_router(rag_guard.router)
 app.include_router(search_structured.router)
+app.include_router(guardrails.router)
 app.include_router(trace.router)
 app.include_router(version.router)
 

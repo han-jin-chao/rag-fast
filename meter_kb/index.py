@@ -103,7 +103,34 @@ def _rel_path(file_path: str) -> str:
         return Path(file_path).name
 
 
-def load_documents():
+def _table_digest(tables) -> str:
+    """把表格结构压成一行摘要（供检索时展示），如 "3 张表；首表：参数|典型值"。"""
+    if not tables:
+        return ""
+    first = tables[0] or {}
+    header = first.get("rows") or []
+    head = "|".join(header[0]) if header else ""
+    return f"{len(tables)} 张表；首表：{head[:80]}"
+
+
+def _attach_layout_metadata(doc) -> None:
+    """为单个文档附加版面摘要 metadata（表格/图片数量与摘要）；失败静默跳过。"""
+    file_path = doc.metadata.get("file_path")
+    if not file_path:
+        return
+    try:
+        from .readers.doc import parse_with_layout
+
+        layout = parse_with_layout(file_path)
+    except Exception:  # noqa: BLE001 版面解析失败不影响入库
+        return
+    meta = layout.get("meta") or {}
+    doc.metadata["table_count"] = meta.get("table_count", 0)
+    doc.metadata["image_count"] = meta.get("image_count", 0)
+    doc.metadata["table_digest"] = _table_digest(layout.get("tables") or [])
+
+
+def load_documents(with_layout: bool = False):
     documents = SimpleDirectoryReader(
         input_dir=DOCS_DIR,
         recursive=True,
@@ -114,6 +141,9 @@ def load_documents():
         file_path = doc.metadata.get("file_path")
         if file_path:
             doc.metadata["rel_path"] = _rel_path(file_path)
+        # 可选：附加表格/图片摘要 metadata（默认关闭，保持原有行为）
+        if with_layout:
+            _attach_layout_metadata(doc)
     return documents
 
 
