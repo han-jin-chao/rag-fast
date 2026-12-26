@@ -9,7 +9,8 @@
   · try_acquire 先剔除过期元素，再判断 `used + weight > limit`，因此窗口滑动时
     只有真正过期（超过 window 秒）的占用才会释放额度；
   · 线程安全：一把 threading.Lock 覆盖所有状态（同步路由 / 线程池都会调用）；
-  · 内存有界：max_keys 达上限时按 LRU 近似淘汰最久未访问的 key。
+  · 内存有界：max_keys 达上限时先清理已过期 key，仍无空间才按 LRU 近似淘汰
+    最久未访问的 key（被淘汰的 key 不会是当前请求的 key，避免丢掉仍在计数的配额）。
 
 纯标准库实现，不依赖任何第三方库。
 """
@@ -43,6 +44,8 @@ class SlidingWindowCounter:
         self._lock = threading.Lock()
         self._hits = 0
         self._rejected = 0
+        # max_keys 达上限时因 LRU 被淘汰的 key 次数（清理过期 key 不计入，供观测）
+        self._evicted = 0
 
     # ------------------------------------------------------------------ #
     # 内部工具（调用方需自行持锁）
@@ -82,13 +85,31 @@ class SlidingWindowCounter:
             return 1
         return value if value > 0 else 1
 
-    def _entry_locked(self, key: str, now: float) -> _Entry:
-        """取（或建）key 对应的 deque，并刷新 LRU 位置；达上限时淘汰最久未访问的 key。"""
+    def _drop_expired_locked(self, now: float, window_s: float) -> int:
+        """清理所有已过期 key（deque 为空，或最早记录 <= now - window_s）；返回清理数量。
+
+        调用方需持锁。`key` 尚未写入，因此不会误删当前请求的 key。
+        """
+        cutoff = now - window_s
+        stale = [k for k, entry in self._windows.items() if not entry or entry[0][0] <= cutoff]
+        for k in stale:
+            del self._windows[k]
+        return len(stale)
+
+    def _entry_locked(self, key: str, now: float, window_s: float) -> _Entry:
+        """取（或建）key 对应的 deque，并刷新 LRU 位置。
+
+        达 max_keys 上限时：先清理已过期的 key 腾出空间；仍无空间才按 LRU 淘汰
+        最久未访问的 key。此时 key 尚未写入，`popitem(last=False)` 不会命中它。
+        """
         entry = self._windows.get(key)
         if entry is None:
             if len(self._windows) >= self.max_keys:
-                # 队首 = 最久未访问；popitem(last=False) 弹出它，避免内存无限增长
-                self._windows.popitem(last=False)
+                self._drop_expired_locked(now, window_s)
+                # 仍达上限 → 队首 = 最久未访问，popitem(last=False) 弹出它，避免内存无限增长
+                while len(self._windows) >= self.max_keys:
+                    self._windows.popitem(last=False)
+                    self._evicted += 1
             entry = deque()
             self._windows[key] = entry
         else:
@@ -140,7 +161,7 @@ class SlidingWindowCounter:
         with self._lock:
             self._hits += 1
             now = time.monotonic()
-            entry = self._entry_locked(key, now)
+            entry = self._entry_locked(key, now, window)
             self._prune(entry, now, window)
             used = self._used_of(entry)
 
@@ -210,6 +231,7 @@ class SlidingWindowCounter:
                 self._windows.clear()
                 self._hits = 0
                 self._rejected = 0
+                self._evicted = 0
             else:
                 self._windows.pop(key, None)
 
@@ -224,3 +246,9 @@ class SlidingWindowCounter:
                 "hits": self._hits,
                 "rejected": self._rejected,
             }
+
+    @property
+    def evicted(self) -> int:
+        """因 max_keys 达上限而被 LRU 淘汰的 key 次数（清理过期 key 不计入）。"""
+        with self._lock:
+            return self._evicted

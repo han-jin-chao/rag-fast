@@ -54,6 +54,20 @@ from meter_kb.mcp_auth import (
 # 是否需要 Bearer 认证：HTTP 传输开启；stdio 为进程内信任（进程归当前用户，无远程暴露）
 _REQUIRE_AUTH = False
 
+# 暴露 HTTP 的传输方式：只有它们需要 Bearer 鉴权
+_HTTP_TRANSPORTS = ("http", "streamable-http")
+
+
+def _resolve_require_auth(transport: str, auth_enabled: bool) -> bool:
+    """判定本次启动是否需要 Bearer 鉴权（纯函数，便于单测）。
+
+    stdio 由父进程拉起子进程，进程内信任，不需要 token；
+    http / streamable-http 会开网络端口，必须显式开启鉴权，否则拒绝启动（fail-closed）。
+    """
+    if transport not in _HTTP_TRANSPORTS:
+        return False
+    return bool(auth_enabled)
+
 # 调用审计：append-only JSONL，字段含 trace 时间戳 / 工具名 / 入参 / 耗时 / 成败
 _audit_path = Path(MCP_AUDIT_LOG)
 
@@ -263,9 +277,18 @@ def main() -> None:
     args = parser.parse_args()
 
     global _REQUIRE_AUTH
-    _REQUIRE_AUTH = args.transport in ("http", "streamable-http") and MCP_AUTH_ENABLED
+    _REQUIRE_AUTH = _resolve_require_auth(args.transport, MCP_AUTH_ENABLED)
 
-    if args.transport in ("http", "streamable-http"):
+    if args.transport in _HTTP_TRANSPORTS:
+        # fail-closed：HTTP 端口暴露在网络，鉴权没开就拒绝启动，避免静默裸奔
+        if not _REQUIRE_AUTH:
+            print(
+                "【MCP 启动失败】以 HTTP 传输启动但未开启鉴权，端口将无鉴权对外开放。"
+                "请设置环境变量 MCP_AUTH_ENABLED=true（并配置 MCP_AUTH_TOKENS），"
+                "或改用 --transport stdio。",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
         mcp.settings.host = args.host
         mcp.settings.port = args.port
         mcp.settings.streamable_http_path = "/mcp"

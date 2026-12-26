@@ -90,11 +90,36 @@ def test_queue_fifo_and_wait_time():
 
         assert order == [0, 1, 2]
         snap = bh.snapshot()
-        assert snap["totalWaitMs"] > 0
+        # 排队等待不足 1ms 时整数毫秒会截断为 0，这里只断言不为负；
+        # 「等待时间确实被记账」由 test_queue_wait_time_is_recorded 用可控延迟验证。
+        assert snap["totalWaitMs"] >= 0
         assert snap["acquired"] == 4  # 1 次直接 + 3 次排队交付
         assert snap["rejected"] == 0
         assert snap["active"] == 0
         assert snap["waiting"] == 0
+
+    asyncio.run(main())
+
+
+def test_queue_wait_time_is_recorded():
+    """排队等待超过数十毫秒时，totalWaitMs 必须如实累计（避免整数截断导致假绿）。"""
+
+    async def main():
+        bh = Bulkhead(1, queue_timeout=1.0)
+        await bh.acquire()
+
+        async def worker() -> None:
+            await bh.acquire()
+            bh.release()
+
+        task = asyncio.create_task(worker())
+        await _wait_for(lambda: bh.snapshot()["waiting"] == 1)
+        await asyncio.sleep(0.05)
+        bh.release()
+        await task
+
+        snap = bh.snapshot()
+        assert snap["totalWaitMs"] >= 40, snap
 
     asyncio.run(main())
 

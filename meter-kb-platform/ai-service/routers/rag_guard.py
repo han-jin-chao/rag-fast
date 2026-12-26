@@ -56,12 +56,19 @@ class ParseReq(BaseModel):
     file: str = Field(default="", description="文件路径（相对 DOCS_DIR 或绝对路径）")
 
 
-def _resolve_file(file: str) -> Path:
-    """把入参解析为实际路径：绝对路径直接用，否则相对 DOCS_DIR。"""
-    path = Path(file)
-    if path.is_absolute():
-        return path
-    return Path(DOCS_DIR) / path
+def _resolve_file(file: str, docs_dir: str | Path | None = None) -> Path:
+    """把入参解析为实际路径：绝对或相对 docs_dir（缺省 DOCS_DIR）。
+
+    归一化后必须位于根目录内，否则视为路径穿越并抛 ValueError。
+    """
+    root = Path(docs_dir or DOCS_DIR).resolve()
+    target = Path(file)
+    if not target.is_absolute():
+        target = root / target
+    resolved = target.resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError("文件路径必须在知识库目录内")
+    return resolved
 
 
 @router.post("/intent")
@@ -112,7 +119,8 @@ def rag_guard_answer(req: VerifyReq) -> dict:
 @router.get("/corpus-review", dependencies=[Depends(require_internal)])
 def rag_corpus_review(docs_dir: str = "") -> dict:
     """知识库质量审核：结构化汇总 + Markdown 报告。"""
-    target = docs_dir or DOCS_DIR
+    # 只允许审核知识库目录内的路径，避免用 docs_dir 列出任意磁盘目录
+    target = _resolve_file(docs_dir) if docs_dir else Path(DOCS_DIR)
     return {
         "summary": review_corpus(target),
         "report": build_quality_report(target),

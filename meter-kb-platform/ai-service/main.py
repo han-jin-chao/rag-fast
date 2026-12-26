@@ -61,7 +61,7 @@ async def lifespan(app: FastAPI):
     # 启动：初始化 LLM / Embedding / 索引 / 记忆 / MCP / 双模式 agent（重量级，只做一次）
     await state.startup(PROJECT_ROOT)
     yield
-    state.shutdown()
+    await state.shutdown()
 
 
 app = FastAPI(title="meter-kb AI service", lifespan=lifespan)

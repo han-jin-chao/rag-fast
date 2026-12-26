@@ -118,6 +118,11 @@ class CompressionResult:
             self.level = CompressionLevel(self.level)
         self.ratio = round(float(self.ratio), 4)
 
+    @property
+    def within_budget(self) -> bool:
+        """正文长度是否在预算内（与真实 text 长度一致，非存储字段）。"""
+        return len(self.text) <= self.budget
+
     def to_dict(self) -> dict:
         """转成可 JSON 序列化的字典（level 取字符串值）。"""
         return {
@@ -584,8 +589,8 @@ def compress_tool_output(
             **kw,
         )
 
-    # L0 原始
-    if original <= TOOL_OUTPUT_SOFT_LIMIT:
+    # L0 原始（必须同时满足软上限与预算，否则小预算下预算形同虚设）
+    if original <= TOOL_OUTPUT_SOFT_LIMIT and original <= budget:
         result = _make(CompressionLevel.L0_RAW, raw)
     else:
         # L1 清洗
@@ -639,6 +644,10 @@ def compress_tool_output(
         result.text = result.text[:TOOL_OUTPUT_HARD_LIMIT]
         if "hard_truncated" not in result.notes:
             result.notes.append("hard_truncated")
+
+    # 预算收口：任意 budget >= 0 都保证 len(text) <= budget（budget==0 → 空串）
+    if len(result.text) > budget:
+        result.text = result.text[:budget]
 
     # 重算压缩后长度与压缩比（正文可能被追加缓存提示 / 截断）
     result.compressed_chars = len(result.text)

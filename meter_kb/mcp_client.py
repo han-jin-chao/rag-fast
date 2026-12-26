@@ -96,6 +96,8 @@ class MCPManager:
             "fallbacks": 0,
             "last_latency_ms": 0,
         }
+        # 当前持有的 MCP 连接；必须在重连前关闭、在 close() 中释放，否则 stdio 子进程泄漏
+        self._client: Any | None = None
 
     @property
     def tool_names(self) -> list[str]:
@@ -118,18 +120,56 @@ class MCPManager:
             "cwd": MCP_CWD,
         }
 
+    @staticmethod
+    async def _close_client(client: Any, reason: str) -> None:
+        """关闭 MCP client：优先 aclose()，兼容只有 __aexit__ 的旧版本，都没有则跳过。
+
+        关闭异常单独吞掉并记录，不能因为释放失败让健康检查 / 连接失败。
+        """
+        if client is None:
+            return
+        try:
+            if hasattr(client, "aclose"):
+                await client.aclose()
+                return
+            if hasattr(client, "__aexit__"):
+                await client.__aexit__(None, None, None)
+                return
+            _audit_client(
+                {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": "close_skipped",
+                 "reason": reason}
+            )
+        except Exception as exc:  # noqa: BLE001 释放失败不影响主流程
+            _audit_client(
+                {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": "close_failed",
+                 "reason": reason, "error": f"{type(exc).__name__}: {exc}"}
+            )
+
+    async def close(self) -> None:
+        """释放当前 MCP 连接（stdio 子进程 / HTTP 会话），并置为未连接。"""
+        client, self._client = self._client, None
+        await self._close_client(client, "close")
+        self.connected = False
+        self.tools = []
+
     async def connect(self) -> list[StructuredTool]:
         """连接 MCP Server，拉取工具清单并包装（带降级）。失败返回空列表（调用方回退本地工具）。"""
         if not self.enabled:
             self.last_error = "MCP_ENABLED=false"
             return []
         try:
+            # 重连前先释放旧连接，避免旧 stdio 子进程残留
+            previous, self._client = self._client, None
+            await self._close_client(previous, "reconnect")
             client = MultiServerMCPClient({MCP_SERVER_NAME: self.connection()})
+            self._client = client
             raw_tools, info = await asyncio.gather(
                 asyncio.wait_for(client.get_tools(), timeout=MCP_CONNECT_TIMEOUT),
                 asyncio.wait_for(client.get_server_info(), timeout=MCP_CONNECT_TIMEOUT),
             )
         except Exception as exc:  # noqa: BLE001 连接失败降级，不阻断服务启动
+            failed, self._client = self._client, None
+            await self._close_client(failed, "connect_failed")
             self.connected = False
             self.tools = []
             self.last_error = f"{type(exc).__name__}: {exc}"
@@ -150,9 +190,10 @@ class MCPManager:
         return self.tools
 
     async def health(self) -> dict:
-        """健康检查：重新握手一次，返回连通性、工具清单与 Server 能力声明。"""
+        """健康检查：重新握手一次，返回连通性、工具清单与 Server 能力声明。探测 client 用完即关。"""
         if not self.enabled:
             return {"enabled": False, "connected": False, "tools": [], "server": {}}
+        client = None
         try:
             client = MultiServerMCPClient({MCP_SERVER_NAME: self.connection()})
             tools, info = await asyncio.gather(
@@ -173,6 +214,9 @@ class MCPManager:
                 "server": {},
                 "error": f"{type(exc).__name__}: {exc}",
             }
+        finally:
+            # 每次探测新建的 client 必须关闭，否则每调一次 health 就多起一个 stdio 子进程
+            await self._close_client(client, "health")
 
     def _wrap(self, tool: StructuredTool) -> StructuredTool:
         """包装 MCP 工具：超时控制 + 传输失败降级到本地实现 + 指标采集。"""

@@ -651,6 +651,7 @@ CONFIG_SCHEMA: dict[str, dict] = {
             {"key": "reserve_ttl_s", "label": "预扣超时(秒)", "type": "number", "min": 10, "max": 3600},
             {"key": "window_s", "label": "滑动窗口(秒)", "type": "number", "min": 1, "max": 600},
             {"key": "backend", "label": "计数后端(memory/redis)", "type": "string"},
+            {"key": "redis_url", "label": "Redis 地址(backend=redis 时生效)", "type": "secret"},
         ],
     },
 }
@@ -669,6 +670,49 @@ def _deep_merge(base: dict, patch: dict) -> None:
             _deep_merge(base[key], value)
         else:
             base[key] = value
+
+
+# 配置中心回显时脱敏的键名：命中后只保留末 4 位，避免 api_key / 口令随配置接口外泄。
+_SECRET_KEY_HINTS = ("api_key", "password", "secret", "token")
+_MASK_PREFIX = "***"
+
+
+def _is_secret_key(key: str) -> bool:
+    lowered = key.lower()
+    if lowered in ("redis_url", "db_url", "dsn"):
+        return True
+    return any(hint in lowered for hint in _SECRET_KEY_HINTS)
+
+
+def _redact_value(key: str, value):
+    """递归脱敏：命中密钥键名的字符串只保留末 4 位。"""
+    if isinstance(value, dict):
+        return {k: _redact_value(k, v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_value(key, item) for item in value]
+    if isinstance(value, str) and value and _is_secret_key(key):
+        # redis://redis:6379/0 这类无凭证 URL 原样回显，带 user:pass@ 的才脱敏
+        if key.lower() == "redis_url" and "@" not in value:
+            return value
+        return f"{_MASK_PREFIX}{value[-4:]}" if len(value) > 4 else _MASK_PREFIX
+    return value
+
+
+def _strip_masked(value):
+    """去掉前端回传的脱敏占位值，避免保存时把 *** 写回真实配置。"""
+    if isinstance(value, dict):
+        return {
+            k: _strip_masked(v)
+            for k, v in value.items()
+            if not (isinstance(v, str) and v.startswith(_MASK_PREFIX))
+        }
+    if isinstance(value, list):
+        return [
+            _strip_masked(item)
+            for item in value
+            if not (isinstance(item, str) and item.startswith(_MASK_PREFIX))
+        ]
+    return value
 
 
 def load_runtime_config(path: str | None = None) -> dict:
@@ -717,6 +761,10 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
         "parent_child": PARENT_CHILD,
         "token": TOKEN_METER,
         "ragas": RAGAS,
+        "agent_failure": AGENT_FAILURE,
+        "agent_tiering": AGENT_TIERING,
+        "agent_concurrency": AGENT_CONCURRENCY,
+        "quota": QUOTA,
     }
     for name, target in simple_map.items():
         if isinstance(patch.get(name), dict):
@@ -792,10 +840,12 @@ def apply_runtime_config(patch: dict | None = None) -> dict:
 def save_runtime_config(patch: dict) -> dict:
     """合并保存到覆盖文件并热更新当前进程，返回落盘内容。"""
     merged = load_runtime_config()
+    patch = _strip_masked(patch)
     for name in _RUNTIME_SECTIONS:
-        if isinstance(patch.get(name), dict):
+        section = patch.get(name)
+        if isinstance(section, dict) and section:
             merged.setdefault(name, {})
-            _deep_merge(merged[name], patch[name])
+            _deep_merge(merged[name], section)
     path = Path(RUNTIME_CONFIG_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
     import json
@@ -807,8 +857,11 @@ def save_runtime_config(patch: dict) -> dict:
 
 
 def effective_config() -> dict:
-    """导出当前生效配置（含覆盖后的值），供配置中心页面回显。"""
-    return {
+    """导出当前生效配置（含覆盖后的值），供配置中心页面回显。
+
+    密钥类字段（api_key / 口令 / 带凭证的 URL）统一脱敏，只保留末 4 位。
+    """
+    data = {
         "chat": dict(CHAT),
         "embedding": dict(EMBEDDING),
         "rerank": dict(RERANK),
@@ -838,6 +891,10 @@ def effective_config() -> dict:
             "system_prompt": SYSTEM_PROMPT,
             "rag_system_prompt": RAG_SYSTEM_PROMPT,
         },
+        "agent_failure": dict(AGENT_FAILURE),
+        "agent_tiering": dict(AGENT_TIERING),
+        "agent_concurrency": dict(AGENT_CONCURRENCY),
+        "quota": dict(QUOTA),
         "web": {
             "searxng_base_url": SEARXNG_BASE_URL,
             "out_of_domain_min_score": OUT_OF_DOMAIN_MIN_SCORE,
@@ -845,6 +902,15 @@ def effective_config() -> dict:
         "schema": CONFIG_SCHEMA,
         "path": str(RUNTIME_CONFIG_PATH),
     }
+    # 只脱敏配置段，schema / path 保持原对象（前端依赖 schema 的结构与引用稳定性）
+    redacted = {
+        key: _redact_value(key, value)
+        for key, value in data.items()
+        if key not in ("schema", "path")
+    }
+    redacted["schema"] = CONFIG_SCHEMA
+    redacted["path"] = data["path"]
+    return redacted
 
 
 apply_runtime_config()

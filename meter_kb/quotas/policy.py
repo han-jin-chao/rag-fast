@@ -239,17 +239,16 @@ class QuotaPolicy:
                     dimensions=dimensions,
                 )
 
-        # 3) TPM（预占，按预计 token 数）
+        # 3) TPM（只读判断，先不落账）
         tpm_key = f"tpm:{uid}"
         tpm_tokens = max(1, int(est_tokens))
-        tpm_res = self._acquire(tpm_key, tpm_tokens, self.tpm_per_user, self.window_s)
-        tpm_used = tpm_res["used"] if tpm_res["used"] is not None else tpm_tokens
+        tpm_used = self._used(tpm_key, self.window_s)
         dimensions["tpm"] = {"used": tpm_used, "limit": self.tpm_per_user}
-        if not tpm_res["allowed"]:
+        if tpm_used + tpm_tokens > self.tpm_per_user:
             return QuotaDecision(
                 action="reject",
-                reason=f"TPM 超限：本窗口预计 {tpm_used} / 上限 {self.tpm_per_user}",
-                retry_after_ms=tpm_res["resetAfterMs"],
+                reason=f"TPM 超限：本窗口预计 {tpm_used + tpm_tokens} / 上限 {self.tpm_per_user}",
+                retry_after_ms=self._peek_reset_ms(tpm_key, self.window_s),
                 dimensions=dimensions,
             )
 
@@ -277,7 +276,7 @@ class QuotaPolicy:
                 dimensions=dimensions,
             )
 
-        # 全部维度通过 → 此时才真正写入 RPM 占用（避免被 TPM 拒绝的请求白占 RPM）
+        # 全部维度通过 → 此时才真正写入 RPM / TPM 占用（先落 RPM：RPM 被拒时不会白扣 TPM）
         rpm_res = self._acquire(rpm_key, 1, self.rpm_per_user, self.window_s)
         if not rpm_res["allowed"]:
             return QuotaDecision(
@@ -288,6 +287,19 @@ class QuotaPolicy:
             )
         rpm_final = rpm_res["used"] if rpm_res["used"] is not None else rpm_used + 1
         dimensions["rpm"] = {"used": rpm_final, "limit": self.rpm_per_user}
+
+        tpm_res = self._acquire(tpm_key, tpm_tokens, self.tpm_per_user, self.window_s)
+        if not tpm_res["allowed"]:
+            return QuotaDecision(
+                action="reject",
+                reason=(
+                    f"TPM 超限：本窗口已用 {tpm_res['used']} / 上限 {self.tpm_per_user}"
+                ),
+                retry_after_ms=tpm_res["resetAfterMs"],
+                dimensions=dimensions,
+            )
+        tpm_final = tpm_res["used"] if tpm_res["used"] is not None else tpm_used + tpm_tokens
+        dimensions["tpm"] = {"used": tpm_final, "limit": self.tpm_per_user}
 
         # 80% 告警：对已用比例达到阈值的维度追加提示（不改变放行结果）
         for name in ("rpm", "tpm", "period"):

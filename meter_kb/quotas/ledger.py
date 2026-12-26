@@ -200,6 +200,26 @@ class ReservationLedger:
                     total += int(rec["reserved"])
             return total
 
+    def held_tokens(self, user_id: str, since: float) -> int:
+        """该用户 held 且创建时间不早于 since 的预扣 token 总量（自动剔除过期）。
+
+        :param user_id: 用户标识。
+        :param since: 只统计 createdAt >= since 的预扣（用于「本窗口内预扣」口径）。
+        :return: 预扣 token 总和；无匹配返回 0。
+        """
+        now = time.time()
+        with self._lock:
+            self._sweep_locked(now)
+            total = 0
+            for rec in self._reservations.values():
+                if (
+                    rec["status"] == "held"
+                    and rec["userId"] == str(user_id)
+                    and rec["createdAt"] >= since
+                ):
+                    total += int(rec["reserved"])
+            return total
+
     def sweep(self) -> int:
         """清理过期未结算的预扣（视为全额退还），返回清理条数。"""
         with self._lock:

@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from meter_kb.config import CHAT, QUOTA
@@ -41,8 +42,23 @@ def _build_counter():
     return SlidingWindowCounter(window)
 
 
-def _period_usage(user_id: str) -> tuple[int, int]:
-    """该用户当前周期的 (已用 token, 配额)；配额中心不可用时返回 (0, 0) 表示不限制。"""
+def _held_tokens(ledger: ReservationLedger | None, user_id: str, window_s: float) -> int:
+    """本窗口内未结算的预扣 token 数；账本不可用或读取失败按 0 处理。"""
+    if ledger is None or window_s <= 0:
+        return 0
+    try:
+        return max(int(ledger.held_tokens(str(user_id), time.time() - window_s)), 0)
+    except Exception:  # noqa: BLE001 预扣账本故障时不做额外拦截
+        return 0
+
+
+def _period_usage(user_id: str, ledger: ReservationLedger | None = None,
+                  window_s: float = 0.0) -> tuple[int, int]:
+    """该用户当前周期的 (已用 token, 配额)；配额中心不可用时返回 (0, 0) 表示不限制。
+
+    已用量 = TokenStore 已落账用量 + 预扣账本 held（否则并发请求都看到 used < limit，
+    周期配额会被击穿）。
+    """
     try:
         from meter_kb.token_meter import get_store
         from meter_kb.token_meter.quota import get_or_create
@@ -53,7 +69,7 @@ def _period_usage(user_id: str) -> tuple[int, int]:
         row = get_or_create(store, user_id)
         key = store.period_key(row["period"])
         used = 0 if row["period_key"] != key else int(row["used"])
-        return used, int(row["quota"])
+        return used + _held_tokens(ledger, user_id, window_s), int(row["quota"])
     except Exception:  # noqa: BLE001 配额中心故障时不做周期拦截
         return 0, 0
 
@@ -66,6 +82,9 @@ class QuotaGate:
         self.counter = counter if counter is not None else _build_counter()
         self.ledger = ledger or ReservationLedger(float(QUOTA.get("reserve_ttl_s") or 600))
         self._in_flight: dict[str, int] = {}
+        # 已结算的预扣凭证，保证 finish 幂等（同一请求被多次 finish 时不会重复递减在飞计数）
+        self._settled: dict[str, None] = {}
+        window_s = float(QUOTA.get("window_s") or 60)
         self.policy = QuotaPolicy(
             rpm_per_user=int(QUOTA.get("rpm_per_user") or 0),
             tpm_per_user=int(QUOTA.get("tpm_per_user") or 0),
@@ -73,9 +92,9 @@ class QuotaGate:
             alert_ratio=float(QUOTA.get("alert_ratio") or 0.8),
             over_quota_action=str(QUOTA.get("over_quota_action") or "reject"),
             degrade_model=str(QUOTA.get("degrade_model") or ""),
-            window_s=float(QUOTA.get("window_s") or 60),
+            window_s=window_s,
             counter=self.counter,
-            period_usage=_period_usage,
+            period_usage=lambda uid: _period_usage(uid, self.ledger, window_s),
         )
         self.degrade_model = str(QUOTA.get("degrade_model") or "").strip()
         self.reserve_output_tokens = int(QUOTA.get("reserve_output_tokens") or 0)
@@ -119,10 +138,16 @@ class QuotaGate:
     def finish(self, reservation_id: str | None, user_id: str, actual_tokens: int = 0,
                *, failed: bool = False) -> dict:
         """请求结束：成功按实际结算，失败释放预扣。返回结算明细（便于前端展示）。"""
+        if not reservation_id:
+            # 未拿到预扣凭证（被拒/未启用）时没有对应的在飞计数，直接跳过，避免误减
+            return {"status": "skipped"}
+        if reservation_id in self._settled:
+            return {"status": "duplicate"}
+        if len(self._settled) >= 10000:
+            self._settled.pop(next(iter(self._settled)))
+        self._settled[reservation_id] = None
         key = user_id or "anonymous"
         self._in_flight[key] = max(self._in_flight.get(key, 0) - 1, 0)
-        if not reservation_id:
-            return {"status": "skipped"}
         if failed:
             return self.ledger.release(reservation_id)
         return self.ledger.settle(reservation_id, max(int(actual_tokens or 0), 0))

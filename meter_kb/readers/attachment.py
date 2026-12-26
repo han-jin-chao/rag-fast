@@ -68,7 +68,12 @@ def _read_office(name: str, data: bytes) -> str:
         reader = PdfReader(io.BytesIO(data))
         return "\n".join((page.extract_text() or "") for page in reader.pages)
 
-    if suffix in (".xlsx", ".xls"):
+    if suffix == ".xls":
+        # openpyxl 只支持 .xlsx；.xls（OLE2 复合文档）需 xlrd 等额外依赖，暂不引入，
+        # 与其抛 openpyxl 的模糊异常，不如显式给出可操作的指引。
+        raise ValueError(f"暂不支持 .xls 旧版表格，请另存为 .xlsx 后再上传：{name}")
+
+    if suffix == ".xlsx":
         import openpyxl
 
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:

@@ -549,40 +549,7 @@ async def supervisor_node(state: AgentState) -> dict:
     _track_cost(state, prompt_chars=len(prompt), completion_chars=len(decision.reason),
                 model=role_model_name("supervisor"))
 
-    # 感知 error 决策：出现新错误时优先按失败策略处置（重试 / 跳过 / 终止）
-    handled = int(state.get("handled_errors", 0) or 0)
-    if len(errors) > handled:
-        try:
-            summary = build_failure_summary(errors[-5:])
-        except Exception:  # noqa: BLE001
-            summary = ""
-        base = {"iterations": iterations + 1, "handled_errors": len(errors),
-                "failure_summary": summary}
-        outcome = None
-        try:
-            outcome = decide_failure_action(
-                _last_failure_record(errors),
-                state.get("retry_policy"), iterations, max_iterations, tracker,
-            )
-        except Exception:  # noqa: BLE001 决策失败不阻塞主流程
-            outcome = None
-        if outcome:
-            action = str(outcome.get("action") or "")
-            target = outcome.get("target_agent") or outcome.get("next") or "supervisor"
-            if action == "retry":
-                _emit(state, "retry", "supervisor",
-                      f"节点失败，重试 {target}：{outcome.get('reason', '')}")
-                return {**base, "next": target}
-            if action == "skip":
-                _emit(state, "skip", "supervisor",
-                      f"跳过失败阶段，用已有信息继续：{outcome.get('reason', '')}")
-                return {**base, "next": "write", "degraded": True}
-            if action == "terminate":
-                reason = str(outcome.get("reason") or "节点连续失败")
-                _emit(state, "terminate", "supervisor", f"终止并定稿：{reason}")
-                return {**base, "next": "finalize", "termination_reason": reason}
-
-    # 死循环防护：每轮调度做一次 observe，命中 critical 时不再派发，直接定稿
+    # 死循环防护：每轮调度（含失败处置轮）各做一次 observe，命中 critical 时不再派发，直接定稿
     guard = state.get("loop_guard")
     if guard is not None:
         step_no = iterations + 1
@@ -617,6 +584,39 @@ async def supervisor_node(state: AgentState) -> dict:
                         patch["partial_result"] = partial.to_dict()
                         patch["partial_object"] = partial
                 return patch
+
+    # 感知 error 决策：出现新错误时优先按失败策略处置（重试 / 跳过 / 终止）
+    handled = int(state.get("handled_errors", 0) or 0)
+    if len(errors) > handled:
+        try:
+            summary = build_failure_summary(errors[-5:])
+        except Exception:  # noqa: BLE001
+            summary = ""
+        base = {"iterations": iterations + 1, "handled_errors": len(errors),
+                "failure_summary": summary}
+        outcome = None
+        try:
+            outcome = decide_failure_action(
+                _last_failure_record(errors),
+                state.get("retry_policy"), iterations, max_iterations, tracker,
+            )
+        except Exception:  # noqa: BLE001 决策失败不阻塞主流程
+            outcome = None
+        if outcome:
+            action = str(outcome.get("action") or "")
+            target = outcome.get("target_agent") or outcome.get("next") or "supervisor"
+            if action == "retry":
+                _emit(state, "retry", "supervisor",
+                      f"节点失败，重试 {target}：{outcome.get('reason', '')}")
+                return {**base, "next": target}
+            if action == "skip":
+                _emit(state, "skip", "supervisor",
+                      f"跳过失败阶段，用已有信息继续：{outcome.get('reason', '')}")
+                return {**base, "next": "write", "degraded": True}
+            if action == "terminate":
+                reason = str(outcome.get("reason") or "节点连续失败")
+                _emit(state, "terminate", "supervisor", f"终止并定稿：{reason}")
+                return {**base, "next": "finalize", "termination_reason": reason}
 
     # LLM 直接输出 retry / terminate 时的归一化兜底
     nxt = decision.next

@@ -5,6 +5,7 @@
 写多读少，后台批量写入，读接口直接查库。
 """
 
+import collections
 import os
 import sqlite3
 import threading
@@ -63,6 +64,9 @@ class TokenStore:
     def __init__(self, db_path: str):
         self.db_path = db_path
         self._lock = threading.RLock()
+        # 幂等去重集合：有界（LRU 淘汰最旧），受 self._lock 保护
+        self._idem_seen: collections.OrderedDict[str, None] = collections.OrderedDict()
+        self._idem_max = 10000
         self._conn = _connect(db_path)
         self._conn.executescript(_SCHEMA)
         # 兼容旧库：早期 token_usage 无 cost 列，补列避免写入报错
@@ -282,8 +286,13 @@ class TokenStore:
             self._conn.commit()
 
     def consume(self, user_id: str, tokens: int, period: str, quota: int,
-                username: str = "", enable: bool = False) -> dict:
-        """校验并累加已用；周期切换时自动清零。enable=False 时只累加不拦截。"""
+                username: str = "", enable: bool = False,
+                idempotency_key: str = "") -> dict:
+        """校验并累加已用；周期切换时自动清零。enable=False 时只累加不拦截。
+
+        idempotency_key 非空时按实例内 LRU 去重：同一 key 重复调用只累加一次，
+        命中则直接返回当前状态，用于抵御上游重试 / 回调重复投递。
+        """
         now = time.time()
         key = self.period_key(period, now)
         with self._lock:
@@ -302,12 +311,22 @@ class TokenStore:
             used = row["used"]
             if row["period_key"] != key:
                 used = 0  # 新周期，已用清零
-            used += int(tokens)
-            self._conn.execute(
-                "UPDATE token_quota SET used=?, period_key=?, updated_at=? WHERE user_id=?",
-                (used, key, now, user_id),
-            )
-            self._conn.commit()
+            duplicate = False
+            if idempotency_key:
+                if idempotency_key in self._idem_seen:
+                    self._idem_seen.move_to_end(idempotency_key)
+                    duplicate = True
+                else:
+                    self._idem_seen[idempotency_key] = None
+                    while len(self._idem_seen) > self._idem_max:
+                        self._idem_seen.popitem(last=False)  # 淘汰最旧项
+            if not duplicate:
+                used += int(tokens)
+                self._conn.execute(
+                    "UPDATE token_quota SET used=?, period_key=?, updated_at=? WHERE user_id=?",
+                    (used, key, now, user_id),
+                )
+                self._conn.commit()
             limit = int(row["quota"] or quota)
             allowed = (not enable) or used <= limit
             return {

@@ -72,6 +72,7 @@ class AppState:
 
     async def reload_mcp(self) -> dict:
         """重连 MCP 并按新工具集重建 Agent（运维热更新用）。"""
+        old = self.mcp
         self.mcp = MCPManager()
         self.mcp_tools = await self.mcp.connect()
         self.agents = {
@@ -84,13 +85,20 @@ class AppState:
             for mode in ("fast", "deep")
         }
         self._skill_agents.clear()
+        if old is not self.mcp:
+            # 关闭旧连接，避免每次热更新泄漏一个 stdio 子进程
+            await old.close()
         return self.mcp.status()
 
-    def shutdown(self) -> None:
+    async def shutdown(self) -> None:
         try:
             token_drain()
         except Exception as exc:
             print(f"  [Token] 落库收尾失败：{exc}", flush=True)
+        try:
+            await self.mcp.close()
+        except Exception as exc:
+            print(f"  [MCP] 连接关闭失败：{exc}", flush=True)
         self._exit_stack.close()
 
     def skill_agent(self, mode: str, skill):

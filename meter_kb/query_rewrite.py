@@ -20,9 +20,13 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # --------------------------------------------------------------------------- #
 # 常量：改写路径 / 术语词典 / 精确查询保护
@@ -401,10 +405,24 @@ def retrieve_multi(
     rw = rewrite(question, paths=paths)
     variants = rw["variants"]
 
+    def _run(v: dict) -> list[dict]:
+        """单路检索：异常只记日志并按空结果处理，不拖累其他路。"""
+        try:
+            return _retrieve_one(index, v["query"], k)
+        except Exception as exc:  # noqa: BLE001 单路故障隔离，避免整条链路失败
+            logger.warning("query_rewrite: 检索路径 %s 失败: %s", v["path"], exc)
+            return []
+
+    # 并发检索：N 路延迟不再线性叠加；pool.map 保证结果顺序与输入 query 顺序一致
+    if variants:
+        with ThreadPoolExecutor(max_workers=min(len(variants), 4)) as pool:
+            results = list(pool.map(_run, variants))
+    else:
+        results = []
+
     per_path: dict[str, list[dict]] = {}
     ranked_lists: list[list[dict]] = []
-    for v in variants:
-        docs = _retrieve_one(index, v["query"], k)
+    for v, docs in zip(variants, results):
         per_path.setdefault(v["path"], []).extend(
             {**d, "query": v["query"]} for d in docs
         )

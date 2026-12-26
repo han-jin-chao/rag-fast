@@ -4,6 +4,7 @@
 一次改造即可覆盖 agent / 摘要压缩 / 技能 / 投标审核 / 视觉 / 评测等全部调用点。
 """
 
+import logging
 import queue
 import threading
 import time
@@ -16,6 +17,8 @@ from ..observability import observe_llm
 from .context import current
 from .store import TokenStore
 from .trim import count_tokens
+
+logger = logging.getLogger(__name__)
 
 _store: TokenStore | None = None
 _queue: queue.Queue | None = None
@@ -40,7 +43,12 @@ def configure(db_path: str | None = None, queue_size: int | None = None,
             def _loop() -> None:
                 while True:
                     time.sleep(interval)
-                    drain(batch)
+                    try:
+                        drain(batch)
+                    except Exception:  # noqa: BLE001 单次异常绝不终止落库线程
+                        logger.exception(
+                            "token 落库线程单次 flush 异常，已忽略并继续下一轮"
+                        )
 
             _flush_thread = threading.Thread(
                 target=_loop, daemon=True, name="token-meter-flush"
@@ -79,7 +87,18 @@ def drain(batch: int | None = None) -> int:
             rows.append(_queue.get_nowait())
         except queue.Empty:
             break
-    n = _store.insert_many(rows)
+    try:
+        n = _store.insert_many(rows)
+    except Exception:  # noqa: BLE001 写库失败不能吞掉已出队的数据
+        # 把已出队的记录尽量放回队列头部（后进先出逆序放回，保持原顺序），
+        # 下一轮 flush 重试；队列满则计入丢弃。
+        logger.exception("token 用量落库失败，%d 条已出队记录回队重试", len(rows))
+        for row in reversed(rows):
+            try:
+                _queue.put_nowait(row)
+            except queue.Full:
+                _dropped += 1
+        return 0
     if _dropped:
         print(f"  [Token] 队列溢出，丢弃 {_dropped} 条用量记录", flush=True)
         _dropped = 0

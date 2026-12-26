@@ -23,9 +23,15 @@ class ConfigUpdateIn(BaseModel):
     embedding: dict | None = None
     rerank: dict | None = None
     rag: dict | None = None
+    parent_child: dict | None = None
     token: dict | None = None
     ragas: dict | None = None
     agent: dict | None = None
+    agent_failure: dict | None = None
+    agent_tiering: dict | None = None
+    agent_concurrency: dict | None = None
+    quota: dict | None = None
+    web: dict | None = None
 
 
 @router.get("")

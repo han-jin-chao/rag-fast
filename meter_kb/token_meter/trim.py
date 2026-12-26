@@ -49,6 +49,9 @@ def trim_nodes(nodes: Iterable, budget: int | None = None) -> dict:
     nodes 需含 .text（llama_index NodeWithScore）。
     """
     budget = int(budget if budget is not None else TOKEN_METER["context_token_budget"])
+    if budget <= 0:
+        # 非正预算不允许保留任何节点，避免首节点兜底 64 token 突破预算
+        return {"nodes": [], "kept": 0, "dropped": 0, "tokens": 0, "budget": budget}
     kept, dropped, used = [], [], 0
     for node in nodes or []:
         text = getattr(node, "text", None)

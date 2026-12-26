@@ -213,7 +213,8 @@ def ensure_version_field() -> dict:
     """确保 meter_docs 有 version 字段；返回报告 dict。
 
     字段 schema：VARCHAR, max_length=64, nullable=True, default_value=''。
-    若新增字段不被支持，则重建 collection（overwrite=True）后重试，并在报告说明。
+    新增字段失败时保留原集合（不重建，避免清空线上索引），置 rebuilt=False /
+    field_present=False 并给出人工备份后重建的提示，然后抛 RuntimeError。
     """
     report = {"field_present": False, "added": False, "rebuilt": False, "message": ""}
     client = make_milvus_client()
@@ -236,20 +237,18 @@ def ensure_version_field() -> dict:
             report["message"] = "已新增 version 字段（VARCHAR/64, nullable, default=''）"
             print(f"  [版本] {report['message']}", flush=True)
             return report
-        except Exception as exc:  # noqa: BLE001 新增字段失败 → 回退重建
-            print(f"  [版本] 新增 version 字段失败（{exc}），回退重建 collection...", flush=True)
-            report["rebuilt"] = True
-            report["message"] = f"新增字段失败（{exc}），已重建 collection"
-            make_vector_store(overwrite=True)
-            try:
-                _add_version_field(client)
-                report["added"] = True
-                report["field_present"] = True
-                report["message"] += "；重建后新增 version 字段成功"
-            except Exception as exc2:  # noqa: BLE001
-                report["message"] += f"；重建后新增字段仍失败（{exc2}）"
+        except Exception as exc:  # noqa: BLE001 新增字段失败 → 保留原集合，交由人工处理
+            report["rebuilt"] = False
+            report["field_present"] = False
+            report["message"] = (
+                f"新增 version 字段失败，已保留原集合，需人工备份后重建"
+                f"（{exc}）"
+            )
             print(f"  [版本] {report['message']}", flush=True)
-            return report
+            raise RuntimeError(
+                f"新增 version 字段失败，已保留原集合 {MILVUS_COLLECTION}，"
+                f"需人工备份后重建；原始异常：{exc}"
+            ) from exc
     finally:
         client.close()
 

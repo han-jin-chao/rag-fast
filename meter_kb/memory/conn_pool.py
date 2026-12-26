@@ -44,7 +44,12 @@ class ConnPool:
 
     @staticmethod
     def _alive(conn) -> bool:
-        """探活：连接已被 SQL Server 断开时返回 False。"""
+        """探活：连接已被 SQL Server 断开时返回 False。
+
+        探活后回滚，清掉上一任使用者可能遗留的未提交事务，避免脏事务随连接
+        归还被下一个借用者继承（锁等待 / 数据串味）。rollback 失败视为连接
+        不可用，返回 False 交给池丢弃逻辑。
+        """
         try:
             cur = conn.cursor()
             try:
@@ -52,6 +57,7 @@ class ConnPool:
                 cur.fetchone()
             finally:
                 cur.close()
+            conn.rollback()
             return True
         except Exception:
             return False
